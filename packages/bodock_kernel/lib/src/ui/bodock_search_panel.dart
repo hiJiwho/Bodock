@@ -7,6 +7,7 @@ import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../theme/bodock_design_system.dart';
+import '../services/bodock_error_sanitizer.dart';
 import 'bodock_integrated_module_view.dart';
 
 class _SearchProvider {
@@ -40,6 +41,7 @@ class BodockSearchPanel extends StatefulWidget {
 class _BodockSearchPanelState extends State<BodockSearchPanel> {
   static const String _historyPrefsKey = 'bodock_search_history_v1';
   static const int _maxQueryLength = 200;
+  static const int _maxHistoryItems = 10;
 
   static const List<_SearchProvider> _providers = <_SearchProvider>[
     _SearchProvider(
@@ -69,6 +71,10 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
   String _query = '';
   List<String> _recentQueries = <String>[];
 
+  /// True once the user records or clears history, so a slow initial
+  /// [SharedPreferences] load can never discard that newer state.
+  bool _historyMutated = false;
+
   @override
   void initState() {
     super.initState();
@@ -81,23 +87,52 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
     super.dispose();
   }
 
+  String _boundQuery(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.length <= _maxQueryLength) return trimmed;
+    return trimmed.substring(0, _maxQueryLength).trim();
+  }
+
+  List<String> _mergeHistory(List<String> primary, List<String> secondary) {
+    final seen = <String>{};
+    final merged = <String>[];
+    for (final candidate in <String>[...primary, ...secondary]) {
+      final clean = bodockSanitizeDisplayText(candidate, fallback: '').trim();
+      if (clean.isEmpty) continue;
+      if (!seen.add(clean.toLowerCase())) continue;
+      merged.add(clean);
+      if (merged.length >= _maxHistoryItems) break;
+    }
+    return merged;
+  }
+
   Future<void> _loadHistory() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_historyPrefsKey);
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return;
+      if (decoded is! List) {
+        debugPrint(
+          '[BodockSearchPanel] Ignoring search history with unexpected shape: ${decoded.runtimeType}',
+        );
+        return;
+      }
+      final stored = decoded
+          .map((e) => bodockSanitizeDisplayText(e?.toString(), fallback: ''))
+          .map(_boundQuery)
+          .where((e) => e.isNotEmpty)
+          .toList();
       if (!mounted) return;
       setState(() {
-        _recentQueries = decoded
-            .map((e) => bodockSanitizeDisplayText(e?.toString(), fallback: ''))
-            .where((e) => e.isNotEmpty)
-            .take(10)
-            .toList();
+        _recentQueries = _historyMutated
+            ? _mergeHistory(_recentQueries, stored)
+            : _mergeHistory(stored, const <String>[]);
       });
     } catch (err) {
-      debugPrint('[BodockSearchPanel] suppressed error: $err');
+      debugPrint(
+        '[BodockSearchPanel] Failed to load search history: ${BodockErrorSanitizer.sanitize(err)}',
+      );
     }
   }
 
@@ -106,28 +141,45 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_historyPrefsKey, jsonEncode(_recentQueries));
     } catch (err) {
-      debugPrint('[BodockSearchPanel] suppressed error: $err');
+      debugPrint(
+        '[BodockSearchPanel] Failed to save search history: ${BodockErrorSanitizer.sanitize(err)}',
+      );
     }
   }
 
   void _recordQuery(String q) {
-    final trimmed = q.trim();
-    if (trimmed.isEmpty) return;
-    final bounded = trimmed.length > _maxQueryLength
-        ? trimmed.substring(0, _maxQueryLength)
-        : trimmed;
+    final bounded = _boundQuery(q);
+    if (bounded.isEmpty) return;
     final lower = bounded.toLowerCase();
     setState(() {
+      _historyMutated = true;
       _recentQueries = <String>[
         bounded,
         ..._recentQueries.where((e) => e.toLowerCase() != lower),
-      ].take(10).toList();
+      ].take(_maxHistoryItems).toList();
     });
     unawaited(_saveHistory());
   }
 
+  void _clearHistory() {
+    setState(() {
+      _historyMutated = true;
+      _recentQueries = <String>[];
+    });
+    unawaited(_saveHistory());
+  }
+
+  void _applyRecentQuery(String q) {
+    final bounded = _boundQuery(q);
+    _queryController.value = TextEditingValue(
+      text: bounded,
+      selection: TextSelection.collapsed(offset: bounded.length),
+    );
+    setState(() => _query = bounded);
+  }
+
   void _launchWebSearch([String? providerId]) {
-    final q = _queryController.text.trim();
+    final q = _boundQuery(_queryController.text);
     if (q.isEmpty) return;
     _recordQuery(q);
     final targetId = providerId ?? _selectedProviderId;
@@ -136,7 +188,14 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
       orElse: () => _providers.first,
     );
     final url = provider.buildUrl(q);
-    final opened = bodockWebOpenExternalUrl(url);
+    bool opened = false;
+    try {
+      opened = bodockWebOpenExternalUrl(url);
+    } catch (err) {
+      debugPrint(
+        '[BodockSearchPanel] Failed to open search URL: ${BodockErrorSanitizer.sanitize(err)}',
+      );
+    }
     if (!opened && mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
@@ -299,10 +358,8 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () {
-                        setState(() => _recentQueries = <String>[]);
-                        unawaited(_saveHistory());
-                      },
+                      key: const Key('bodock_search_clear_history'),
+                      onPressed: _clearHistory,
                       child: const Text('지우기'),
                     ),
                   ],
@@ -321,10 +378,7 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        onPressed: () {
-                          _queryController.text = q;
-                          setState(() => _query = q);
-                        },
+                        onPressed: () => _applyRecentQuery(q),
                       ),
                   ],
                 ),

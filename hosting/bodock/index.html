@@ -3,7 +3,7 @@
 <head>
   <link rel="icon" href="/favicon.ico" />
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Bodock — 차세대 스마트 스쿨 마이크로커널 OS</title>
 <style>
     @font-face {
@@ -30,7 +30,7 @@
         radial-gradient(at 0% 0%, rgba(127, 90, 240, 0.25) 0px, transparent 50%),
         radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.2) 0px, transparent 50%);
       color: var(--text);
-      padding: 24px 20px 64px;
+      padding: calc(24px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(64px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
     }
     .wrap { max-width: 1100px; margin: 0 auto; }
     .nav {

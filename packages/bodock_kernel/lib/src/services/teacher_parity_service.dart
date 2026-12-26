@@ -7,6 +7,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'document_tools_service.dart';
 import '../runtime/bodock_rtdb_config.dart';
 
+/// Robust int parsing for cached/remote JSON values that may be numbers or
+/// numeric strings (a plain `as num?` cast would throw on `"3"`).
+int _asInt(dynamic raw, int fallback) {
+  final parsed = raw is num
+      ? raw.toInt()
+      : int.tryParse(raw?.toString().trim() ?? '');
+  return parsed ?? fallback;
+}
+
+/// Converts any JSON-decoded map to a string-keyed map without throwing.
+Map<String, dynamic>? _stringKeyedMap(dynamic raw) {
+  if (raw is! Map) return null;
+  final out = <String, dynamic>{};
+  for (final entry in raw.entries) {
+    final key = entry.key?.toString() ?? '';
+    if (key.isNotEmpty) out[key] = entry.value;
+  }
+  return out;
+}
+
 /// Represents a teacher-authored timetable adjustment (보강 / 교체 / 자습 / 단축)
 /// for a specific weekday/period (or date) in `TimetableDock` and `Bodock Teacher`.
 class BodockTimetableAdjustment {
@@ -58,10 +78,10 @@ class BodockTimetableAdjustment {
   factory BodockTimetableAdjustment.fromJson(Map<String, dynamic> json) {
     return BodockTimetableAdjustment(
       id: json['id']?.toString() ?? '',
-      grade: (json['grade'] as num?)?.toInt() ?? 1,
-      classNo: (json['classNo'] as num?)?.toInt() ?? 1,
-      weekdayIndex: (json['weekdayIndex'] as num?)?.toInt() ?? 0,
-      period: (json['period'] as num?)?.toInt() ?? 1,
+      grade: _asInt(json['grade'], 1),
+      classNo: _asInt(json['classNo'], 1),
+      weekdayIndex: _asInt(json['weekdayIndex'], 0),
+      period: _asInt(json['period'], 1),
       subject: json['subject']?.toString() ?? '',
       teacher: json['teacher']?.toString() ?? '',
       adjustmentType: json['adjustmentType']?.toString() ?? '교체',
@@ -87,10 +107,12 @@ class BodockTimetableAdjustmentService {
       if (raw == null || raw.isEmpty) return const [];
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return decoded
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
+        final ops = <Map<String, dynamic>>[];
+        for (final e in decoded) {
+          final map = _stringKeyedMap(e);
+          if (map != null) ops.add(map);
+        }
+        return ops;
       }
     } catch (e) {
       debugPrint('[TeacherParity] Failed to read pending ops: $e');
@@ -142,8 +164,8 @@ class BodockTimetableAdjustmentService {
       for (final op in ops) {
         final type = op['op']?.toString() ?? '';
         final slotKey = op['slotKey']?.toString() ?? '';
-        final grade = (op['grade'] as num?)?.toInt() ?? 1;
-        final classNo = (op['classNo'] as num?)?.toInt() ?? 1;
+        final grade = _asInt(op['grade'], 1);
+        final classNo = _asInt(op['classNo'], 1);
         bool ok = false;
         try {
           final uri = buildBodockRtdbUri(
@@ -168,7 +190,8 @@ class BodockTimetableAdjustmentService {
           } else {
             ok = true;
           }
-        } catch (_) {
+        } catch (e) {
+          debugPrint('[TeacherParity] Pending adjustment flush failed: $e');
           ok = false;
         }
         if (ok) {
@@ -191,14 +214,18 @@ class BodockTimetableAdjustmentService {
       if (raw == null || raw.isEmpty) return const [];
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return decoded
-            .whereType<Map>()
-            .map(
-              (m) => BodockTimetableAdjustment.fromJson(
-                Map<String, dynamic>.from(m),
-              ),
-            )
-            .toList();
+        final items = <BodockTimetableAdjustment>[];
+        for (final m in decoded) {
+          final map = _stringKeyedMap(m);
+          if (map == null) continue;
+          try {
+            items.add(BodockTimetableAdjustment.fromJson(map));
+          } catch (e) {
+            // Skip a single malformed cached entry instead of discarding the whole list.
+            debugPrint('[TeacherParity] Skipping malformed adjustment cache entry: $e');
+          }
+        }
+        return items;
       }
     } catch (e) {
       debugPrint('[TeacherParity] Failed to load local cached items: $e');
@@ -261,7 +288,8 @@ class BodockTimetableAdjustmentService {
             )
             .timeout(const Duration(seconds: 6));
         synced = resp.statusCode >= 200 && resp.statusCode < 300;
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[TeacherParity] Adjustment RTDB upsert failed: $e');
         synced = false;
       } finally {
         if (httpClient == null) client.close();
@@ -307,7 +335,8 @@ class BodockTimetableAdjustmentService {
             )
             .timeout(const Duration(seconds: 6));
         synced = resp.statusCode >= 200 && resp.statusCode < 300;
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[TeacherParity] Adjustment RTDB delete failed: $e');
         synced = false;
       } finally {
         if (httpClient == null) client.close();
@@ -358,12 +387,14 @@ class BodockTimetableAdjustmentService {
         if (trimmed.isNotEmpty && trimmed != 'null') {
           final decoded = jsonDecode(trimmed);
           if (decoded is Map) {
-            for (final m in decoded.values.whereType<Map>()) {
-              remote.add(
-                BodockTimetableAdjustment.fromJson(
-                  Map<String, dynamic>.from(m),
-                ),
-              );
+            for (final m in decoded.values) {
+              final map = _stringKeyedMap(m);
+              if (map == null) continue;
+              try {
+                remote.add(BodockTimetableAdjustment.fromJson(map));
+              } catch (e) {
+                debugPrint('[TeacherParity] Skipping malformed remote adjustment: $e');
+              }
             }
           }
         }
@@ -373,12 +404,9 @@ class BodockTimetableAdjustmentService {
           final slotKey = op['slotKey']?.toString() ?? '';
           if (slotKey.isEmpty) continue;
           merged.removeWhere((e) => e.slotKey == slotKey || e.id == slotKey);
-          if (op['op'] == 'upsert' && op['payload'] is Map) {
-            merged.add(
-              BodockTimetableAdjustment.fromJson(
-                Map<String, dynamic>.from(op['payload'] as Map),
-              ),
-            );
+          final payload = _stringKeyedMap(op['payload']);
+          if (op['op'] == 'upsert' && payload != null) {
+            merged.add(BodockTimetableAdjustment.fromJson(payload));
           }
         }
         await saveLocal(merged);
@@ -456,9 +484,9 @@ class BodockSpecialRoomReservation {
       roomId: json['roomId']?.toString() ?? 'room_sci',
       roomName: json['roomName']?.toString() ?? '과학실',
       date: json['date']?.toString() ?? '',
-      period: (json['period'] as num?)?.toInt() ?? 1,
-      grade: (json['grade'] as num?)?.toInt() ?? 1,
-      classNo: (json['classNo'] as num?)?.toInt() ?? 1,
+      period: _asInt(json['period'], 1),
+      grade: _asInt(json['grade'], 1),
+      classNo: _asInt(json['classNo'], 1),
       subject: json['subject']?.toString() ?? '',
       teacherName: json['teacherName']?.toString() ?? '',
     );
@@ -484,10 +512,12 @@ class BodockSpecialRoomService {
       if (raw == null || raw.isEmpty) return const [];
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return decoded
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
+        final ops = <Map<String, dynamic>>[];
+        for (final e in decoded) {
+          final map = _stringKeyedMap(e);
+          if (map != null) ops.add(map);
+        }
+        return ops;
       }
     } catch (e) {
       debugPrint('[TeacherParity] Failed to read pending ops: $e');
@@ -574,7 +604,8 @@ class BodockSpecialRoomService {
           } else {
             ok = true;
           }
-        } catch (_) {
+        } catch (e) {
+          debugPrint('[TeacherParity] Pending reservation flush failed: $e');
           ok = false;
         }
         if (ok) {
@@ -633,14 +664,18 @@ class BodockSpecialRoomService {
       if (raw == null || raw.isEmpty) return const [];
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return decoded
-            .whereType<Map>()
-            .map(
-              (m) => BodockSpecialRoomReservation.fromJson(
-                Map<String, dynamic>.from(m),
-              ),
-            )
-            .toList();
+        final items = <BodockSpecialRoomReservation>[];
+        for (final m in decoded) {
+          final map = _stringKeyedMap(m);
+          if (map == null) continue;
+          try {
+            items.add(BodockSpecialRoomReservation.fromJson(map));
+          } catch (e) {
+            // Skip a single malformed cached reservation instead of dropping the list.
+            debugPrint('[TeacherParity] Skipping malformed reservation cache entry: $e');
+          }
+        }
+        return items;
       }
     } catch (e) {
       debugPrint('[TeacherParity] Failed to load local cached items: $e');
@@ -692,7 +727,8 @@ class BodockSpecialRoomService {
             )
             .timeout(const Duration(seconds: 6));
         synced = resp.statusCode >= 200 && resp.statusCode < 300;
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[TeacherParity] Reservation RTDB add failed: $e');
         synced = false;
       } finally {
         if (httpClient == null) client.close();
@@ -746,7 +782,8 @@ class BodockSpecialRoomService {
             )
             .timeout(const Duration(seconds: 6));
         synced = resp.statusCode >= 200 && resp.statusCode < 300;
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[TeacherParity] Reservation RTDB delete failed: $e');
         synced = false;
       } finally {
         if (httpClient == null) client.close();
@@ -798,12 +835,12 @@ class BodockSpecialRoomService {
           final decoded = jsonDecode(trimmed);
           if (decoded is Map) {
             for (final v in decoded.values) {
-              if (v is Map) {
-                remote.add(
-                  BodockSpecialRoomReservation.fromJson(
-                    Map<String, dynamic>.from(v),
-                  ),
-                );
+              final map = _stringKeyedMap(v);
+              if (map == null) continue;
+              try {
+                remote.add(BodockSpecialRoomReservation.fromJson(map));
+              } catch (e) {
+                debugPrint('[TeacherParity] Skipping malformed remote reservation: $e');
               }
             }
           }
@@ -814,12 +851,9 @@ class BodockSpecialRoomService {
           final id = op['id']?.toString() ?? '';
           if (id.isEmpty) continue;
           merged.removeWhere((r) => r.id == id);
-          if (op['op'] == 'add' && op['payload'] is Map) {
-            merged.add(
-              BodockSpecialRoomReservation.fromJson(
-                Map<String, dynamic>.from(op['payload'] as Map),
-              ),
-            );
+          final payload = _stringKeyedMap(op['payload']);
+          if (op['op'] == 'add' && payload != null) {
+            merged.add(BodockSpecialRoomReservation.fromJson(payload));
           }
         }
         try {
@@ -1237,7 +1271,7 @@ class BodockMealVoteService {
       final decoded = jsonDecode(raw);
       if (decoded is Map) {
         return decoded.map(
-          (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
+          (k, v) => MapEntry(k.toString(), _asInt(v, 0)),
         );
       }
     } catch (e) {
@@ -1269,13 +1303,15 @@ class BodockMealVoteService {
     final code = schoolCode?.trim() ?? '';
     if (code.isNotEmpty) {
       final safeDish = cleanDish.replaceAll(RegExp(r'[.#$\[\]/]'), '_');
+      // `dateKey` comes from UI callers; scrub RTDB-illegal path characters too.
+      final safeDate = dateKey.trim().replaceAll(RegExp(r'[.#$\[\]/]'), '_');
       final client = httpClient ?? http.Client();
       try {
         await client
             .put(
               buildBodockRtdbUri(
                 rtdbBase,
-                'meal_votes/$code/$dateKey/$safeDish.json',
+                'meal_votes/$code/$safeDate/$safeDish.json',
                 idToken: idToken,
               ),
               headers: const {'Content-Type': 'application/json'},

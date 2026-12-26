@@ -3,7 +3,7 @@
 <head>
   <link rel="icon" href="/favicon.ico" />
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <title>Bodock 급식 · 급식 호출 (MealCallDock Web)</title>
   <style>
     :root {
@@ -25,6 +25,9 @@
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+      padding-bottom: env(safe-area-inset-bottom);
     }
     header {
       display: flex;

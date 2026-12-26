@@ -132,8 +132,10 @@ class BodockClassroomIdentityService {
   /// Last HTTP status code from the most recent auth/refresh attempt.
   int? get lastAuthStatusCode => _lastAuthStatusCode;
 
-  /// True when the last auth error should NOT trigger blind fallback/retry
-  /// (disabled account, rate-limited, server failure, or invalid refresh token).
+  /// True when the last auth error should NOT trigger blind sign-in fallback
+  /// (disabled account, rate-limited, or server failure). Refresh-token errors
+  /// such as `INVALID_REFRESH_TOKEN` are intentionally NOT included here: the
+  /// caller falls back to hidden classroom sign-in to recover transparently.
   bool get isNonRetryableAuthFailure {
     final code = _lastAuthErrorCode ?? '';
     final st = _lastAuthStatusCode ?? 0;
@@ -141,6 +143,21 @@ class BodockClassroomIdentityService {
     return code == 'USER_DISABLED' ||
         code == 'TOO_MANY_ATTEMPTS_TRY_LATER' ||
         code == 'OPERATION_NOT_ALLOWED';
+  }
+
+  /// Masks API keys, passwords, and tokens embedded in auth/RTDB URLs before
+  /// they are logged or displayed (e.g. `?key=`, `?auth=`, `refresh_token=`).
+  static String redactAuthUrl(String rawUrl) =>
+      BodockErrorSanitizer.sanitize(rawUrl);
+
+  static int _normalizedExpiresInSeconds(Object? raw) {
+    final parsed = raw is num
+        ? raw.toInt()
+        : int.tryParse((raw ?? '').toString().trim());
+    if (parsed == null || parsed <= 0) return 3600;
+    if (parsed < 60) return 60;
+    if (parsed > 86400) return 86400;
+    return parsed;
   }
 
   static String? parseFirebaseErrorCode(String rawBody) {
@@ -156,7 +173,9 @@ class BodockClassroomIdentityService {
         }
       }
     } catch (e) {
-      debugPrint('[BodockClassroomIdentity] Failed to parse Firebase error JSON: $e');
+      debugPrint(
+        '[BodockClassroomIdentity] Failed to parse Firebase error JSON: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
     return null;
   }
@@ -188,8 +207,11 @@ class BodockClassroomIdentityService {
             body: body,
           )
           .timeout(_authTimeout);
-    } catch (_) {
+    } catch (e) {
       _lastAuthErrorCode = 'NETWORK_ERROR';
+      debugPrint(
+        '[BodockClassroomIdentity] sign-in request failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     }
     _lastAuthStatusCode = signInResp.statusCode;
@@ -219,8 +241,11 @@ class BodockClassroomIdentityService {
             body: body,
           )
           .timeout(_authTimeout);
-    } catch (_) {
+    } catch (e) {
       _lastAuthErrorCode = 'NETWORK_ERROR';
+      debugPrint(
+        '[BodockClassroomIdentity] sign-up request failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     }
     _lastAuthStatusCode = signUpResp.statusCode;
@@ -257,8 +282,11 @@ class BodockClassroomIdentityService {
                 'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(rt)}',
           )
           .timeout(_authTimeout);
-    } catch (_) {
+    } catch (e) {
       _lastAuthErrorCode = 'NETWORK_ERROR';
+      debugPrint(
+        '[BodockClassroomIdentity] token refresh request failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     }
     _lastAuthStatusCode = resp.statusCode;
@@ -274,28 +302,34 @@ class BodockClassroomIdentityService {
       _lastAuthErrorCode = 'INVALID_JSON';
       return null;
     }
-    if (decoded is! Map) return null;
+    if (decoded is! Map) {
+      _lastAuthErrorCode = 'INVALID_RESPONSE';
+      return null;
+    }
     final idToken =
         (decoded['id_token'] ?? decoded['idToken'])?.toString().trim() ?? '';
     final uid =
         (decoded['user_id'] ?? decoded['localId'] ?? fallbackUid)
             .toString()
             .trim();
-    if (idToken.isEmpty || uid.isEmpty) return null;
+    if (idToken.isEmpty || uid.isEmpty) {
+      _lastAuthErrorCode = 'INVALID_RESPONSE';
+      return null;
+    }
     final nextRefresh =
         (decoded['refresh_token'] ?? decoded['refreshToken'] ?? rt)
             .toString()
             .trim();
-    final expiresInSec =
-        int.tryParse((decoded['expires_in'] ?? decoded['expiresIn'])?.toString() ?? '') ??
-            3600;
+    final expiresSec = _normalizedExpiresInSeconds(
+      decoded['expires_in'] ?? decoded['expiresIn'],
+    );
     return BodockClassroomAuthSession(
       uid: uid,
       idToken: idToken,
       refreshToken: nextRefresh.isNotEmpty ? nextRefresh : rt,
       email: fallbackEmail,
       expiresAtMs:
-          DateTime.now().millisecondsSinceEpoch + (expiresInSec * 1000),
+          DateTime.now().millisecondsSinceEpoch + (expiresSec * 1000),
     );
   }
 
@@ -310,19 +344,24 @@ class BodockClassroomIdentityService {
       _lastAuthErrorCode = 'INVALID_JSON';
       return null;
     }
-    if (decoded is! Map) return null;
+    if (decoded is! Map) {
+      _lastAuthErrorCode = 'INVALID_RESPONSE';
+      return null;
+    }
     final idToken = decoded['idToken']?.toString() ?? '';
     final uid = decoded['localId']?.toString() ?? '';
-    if (idToken.isEmpty || uid.isEmpty) return null;
-    final expiresInSec = int.tryParse(decoded['expiresIn']?.toString() ?? '') ??
-        3600;
+    if (idToken.isEmpty || uid.isEmpty) {
+      _lastAuthErrorCode = 'INVALID_RESPONSE';
+      return null;
+    }
+    final expiresSec = _normalizedExpiresInSeconds(decoded['expiresIn']);
     return BodockClassroomAuthSession(
       uid: uid,
       idToken: idToken,
       refreshToken: decoded['refreshToken']?.toString() ?? '',
       email: decoded['email']?.toString() ?? fallbackEmail,
       expiresAtMs:
-          DateTime.now().millisecondsSinceEpoch + (expiresInSec * 1000),
+          DateTime.now().millisecondsSinceEpoch + (expiresSec * 1000),
     );
   }
 
@@ -348,6 +387,7 @@ class BodockClassroomIdentityService {
     final authQuery = (idToken != null && idToken.trim().isNotEmpty)
         ? '?auth=${Uri.encodeQueryComponent(idToken.trim())}'
         : '';
+    // Never log [uri] directly: it carries the Firebase ID token in `?auth=`.
     final uri = Uri.parse(
       '$cleanBase/${identity.fcmTokenRtdbPath}.json$authQuery',
     );
@@ -366,7 +406,10 @@ class BodockClassroomIdentityService {
           )
           .timeout(_authTimeout);
       return resp.statusCode >= 200 && resp.statusCode < 300;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockClassroomIdentity] FCM token registration failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return false;
     }
   }

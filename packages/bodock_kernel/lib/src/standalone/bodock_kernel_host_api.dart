@@ -1,7 +1,29 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../runtime/bodock_module_manager.dart';
 import '../services/bell_schedule_calculator.dart';
+import '../services/bodock_url_policy.dart';
 import '../services/document_tools_service.dart';
 import 'bodock_host_api.dart';
+
+/// Error envelope returned when an L0 IPC service/method yields no usable value.
+Map<String, dynamic> _emptyHostResponse() => <String, dynamic>{
+      'ok': false,
+      'code': 'E_HOST_EMPTY_RESPONSE',
+      'error': 'empty_host_response',
+    };
+
+/// Converts any [Map] to a `Map<String, dynamic>` without throwing on
+/// non-string keys (e.g. malformed IPC payloads with integer keys).
+Map<String, dynamic> _stringKeyedMap(Map<dynamic, dynamic> raw) {
+  final result = <String, dynamic>{};
+  for (final entry in raw.entries) {
+    final key = entry.key?.toString() ?? '';
+    if (key.isEmpty) continue;
+    result[key] = entry.value;
+  }
+  return result;
+}
 
 /// Full Bo-dock Host implementation of [BodockHostApi] delegating all domain
 /// calls to a live [BodockModuleManager] and its L0 [BodockSyscalls].
@@ -9,6 +31,48 @@ class BodockKernelHostApi implements BodockHostApi {
   BodockKernelHostApi(this.manager);
 
   final BodockModuleManager manager;
+
+  /// Canonical host capability names plus the legacy aliases used by
+  /// [BodockHostMode.bodockHost.defaultCapabilities] and
+  /// [BodockHostApiDispatcher]. Any other capability is reported unsupported.
+  static const Set<String> supportedCapabilities = <String>{
+    'school',
+    'sys-school',
+    'neis',
+    'sys-neis',
+    'timetable',
+    'sys-timetable',
+    'sys-comcigan',
+    'comcigan',
+    'cloud',
+    'cloud-core',
+    'sys-cloud',
+    'sys-drive',
+    'drive',
+    'rtdb',
+    'sys-rtdb',
+    'auth',
+    'sys-auth',
+    'store',
+    'sys-store',
+    'tbp',
+    'tbp-viewer',
+    'sys-tbp',
+    'pdf',
+    'pdf-viewer',
+    'sys-pdf',
+    'ppt-overlay',
+    'pptoverlay',
+    'sys-ppt-overlay',
+    'hwp',
+    'sys-hwp',
+    'kv',
+    'storage',
+    'theme',
+    'toast',
+    'host',
+    'bridge.hostmode',
+  };
 
   late final _KernelSchoolHostApi _school = _KernelSchoolHostApi(manager);
   late final _KernelTimetableHostApi _timetable =
@@ -44,9 +108,13 @@ class BodockKernelHostApi implements BodockHostApi {
 
   @override
   Future<bool> openExternalUrl(String url) async {
+    // Reject empty, control-character, and non-allowlisted schemes (file:, javascript:,
+    // data:, intent:, ...) before delegating to the deep-link handler.
+    final sanitized = BodockUrlPolicy.sanitizeExternalUrl(url);
+    if (sanitized == null) return false;
     final handler = manager.syscalls.onOpenDeepLink;
     if (handler != null) {
-      return handler(url);
+      return handler(sanitized);
     }
     return false;
   }
@@ -54,7 +122,7 @@ class BodockKernelHostApi implements BodockHostApi {
   @override
   bool supportsCapability(String capability) {
     final cap = capability.trim().toLowerCase();
-    return cap.isNotEmpty;
+    return cap.isNotEmpty && supportedCapabilities.contains(cap);
   }
 
   @override
@@ -65,25 +133,27 @@ class BodockKernelHostApi implements BodockHostApi {
 }
 
 Map<String, dynamic> _asMap(dynamic value) {
+  if (value == null) return _emptyHostResponse();
   if (value is Map<String, dynamic>) return value;
-  if (value is Map) return Map<String, dynamic>.from(value);
+  if (value is Map) return _stringKeyedMap(value);
   return <String, dynamic>{'ok': true, 'data': value};
 }
 
 List<Map<String, dynamic>> _asMapList(dynamic value) {
+  Iterable<dynamic>? source;
   if (value is List) {
-    return value
-        .whereType<Map>()
-        .map((m) => Map<String, dynamic>.from(m))
-        .toList(growable: false);
+    source = value;
+  } else if (value is Map && value['files'] is List) {
+    source = value['files'] as List;
   }
-  if (value is Map && value['files'] is List) {
-    return (value['files'] as List)
-        .whereType<Map>()
-        .map((m) => Map<String, dynamic>.from(m))
-        .toList(growable: false);
+  if (source == null) return const <Map<String, dynamic>>[];
+  final result = <Map<String, dynamic>>[];
+  for (final item in source) {
+    if (item is Map) {
+      result.add(_stringKeyedMap(item));
+    }
   }
-  return const <Map<String, dynamic>>[];
+  return List<Map<String, dynamic>>.unmodifiable(result);
 }
 
 class _KernelSchoolHostApi implements BodockSchoolHostApi {
@@ -295,12 +365,20 @@ class _KernelPdfHostApi implements BodockPdfHostApi {
     final parsed = <int, List<BodockPdfStroke>>{};
     for (final entry in pages.entries) {
       final pageNum = int.tryParse(entry.key);
-      if (pageNum == null) continue;
+      if (pageNum == null || pageNum < 1) continue;
       final rawList = entry.value is List ? entry.value as List : const [];
-      parsed[pageNum] = rawList
-          .whereType<Map>()
-          .map((m) => BodockPdfStroke.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
+      final strokes = <BodockPdfStroke>[];
+      for (final item in rawList) {
+        if (item is! Map) continue;
+        try {
+          strokes.add(BodockPdfStroke.fromJson(Map<String, dynamic>.from(item)));
+        } catch (err) {
+          debugPrint(
+            '[BodockKernelHostApi] Skipping malformed PDF stroke on page $pageNum: $err',
+          );
+        }
+      }
+      parsed[pageNum] = strokes;
     }
     await BodockPdfAnnotatorService.saveSidecar(
       pdfPath: pdfPath,

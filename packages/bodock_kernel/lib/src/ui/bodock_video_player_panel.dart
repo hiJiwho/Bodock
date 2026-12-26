@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../theme/bodock_design_system.dart';
+import '../services/bodock_error_sanitizer.dart';
 
 /// Parsed YouTube video metadata for VideoDock.
 class BodockParsedYouTubeVideo {
@@ -121,15 +122,22 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
   final TextEditingController _urlController = TextEditingController();
   final TextEditingController _titleController = TextEditingController();
 
+  static const int _maxPlaylistItems = 15;
+  static const int _maxTitleLength = 100;
+
   BodockParsedYouTubeVideo? _activeVideo;
   String _activeTitle = '';
   String? _validationError;
   List<_SavedVideoEntry> _playlist = <_SavedVideoEntry>[];
 
+  /// Set as soon as the user changes the playlist (play/remove/clear) so a
+  /// slow initial [SharedPreferences] load can never overwrite those changes.
+  bool _playlistMutated = false;
+
   @override
   void initState() {
     super.initState();
-    _loadPlaylist();
+    unawaited(_loadPlaylist());
   }
 
   @override
@@ -145,18 +153,40 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
       final raw = prefs.getString(_prefsKey);
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return;
-      final items = <_SavedVideoEntry>[];
+      if (decoded is! List) {
+        debugPrint(
+          '[BodockVideoPlayerPanel] Ignoring playlist payload with unexpected shape: ${decoded.runtimeType}',
+        );
+        return;
+      }
+      final loaded = <_SavedVideoEntry>[];
       for (final entry in decoded) {
-        final parsed = _SavedVideoEntry.fromJson(entry);
-        if (parsed != null) items.add(parsed);
+        try {
+          final parsed = _SavedVideoEntry.fromJson(entry);
+          if (parsed != null) loaded.add(parsed);
+        } catch (err) {
+          debugPrint('[BodockVideoPlayerPanel] Skipping malformed playlist entry: $err');
+        }
       }
       if (!mounted) return;
       setState(() {
-        _playlist = items;
+        if (_playlistMutated) {
+          // Merge: keep the user's newest entries first, then append stored
+          // entries that are not already present (dedupe by videoId, cap 15).
+          final seen = _playlist.map((e) => e.videoId).toSet();
+          final merged = <_SavedVideoEntry>[
+            ..._playlist,
+            ...loaded.where((e) => seen.add(e.videoId)),
+          ];
+          _playlist = merged.take(_maxPlaylistItems).toList();
+        } else {
+          _playlist = loaded.take(_maxPlaylistItems).toList();
+        }
       });
     } catch (err) {
-      debugPrint('[BodockVideoPlayerPanel] suppressed error: $err');
+      debugPrint(
+        '[BodockVideoPlayerPanel] Failed to load playlist: ${BodockErrorSanitizer.sanitize(err)}',
+      );
     }
   }
 
@@ -168,8 +198,24 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
         jsonEncode(_playlist.map((e) => e.toJson()).toList()),
       );
     } catch (err) {
-      debugPrint('[BodockVideoPlayerPanel] suppressed error: $err');
+      debugPrint(
+        '[BodockVideoPlayerPanel] Failed to save playlist: ${BodockErrorSanitizer.sanitize(err)}',
+      );
     }
+  }
+
+  static String _boundedTitle(String rawTitle, String videoId) {
+    final trimmed = rawTitle.trim();
+    if (trimmed.isEmpty) return 'YouTube 영상 ($videoId)';
+    if (trimmed.length <= _maxTitleLength) return trimmed;
+    return '${trimmed.substring(0, _maxTitleLength).trim()}…';
+  }
+
+  static void _setControllerText(TextEditingController controller, String text) {
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 
   void _playFromInput({bool saveToList = true}) {
@@ -181,15 +227,13 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
       });
       return;
     }
-    final customTitle = _titleController.text.trim();
-    final title = customTitle.isNotEmpty
-        ? customTitle
-        : 'YouTube 영상 (${parsed.videoId})';
+    final title = _boundedTitle(_titleController.text, parsed.videoId);
     setState(() {
       _validationError = null;
       _activeVideo = parsed;
       _activeTitle = title;
       if (saveToList) {
+        _playlistMutated = true;
         _playlist = <_SavedVideoEntry>[
           _SavedVideoEntry(
             videoId: parsed.videoId,
@@ -197,7 +241,7 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
             watchUrl: parsed.watchUrl,
           ),
           ..._playlist.where((e) => e.videoId != parsed.videoId),
-        ].take(15).toList();
+        ].take(_maxPlaylistItems).toList();
       }
     });
     if (saveToList) {
@@ -207,31 +251,64 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
 
   void _selectSaved(_SavedVideoEntry entry) {
     final parsed = BodockYouTubeUrlParser.parse(entry.videoId);
-    if (parsed == null) return;
+    if (parsed == null) {
+      setState(() {
+        _validationError = '저장된 영상 링크를 다시 확인할 수 없습니다. 주소를 새로 입력해 주세요.';
+      });
+      return;
+    }
     setState(() {
       _validationError = null;
       _activeVideo = parsed;
       _activeTitle = entry.title;
-      _urlController.text = entry.watchUrl;
-      _titleController.text = entry.title;
+      _setControllerText(_urlController, parsed.watchUrl);
+      _setControllerText(_titleController, entry.title);
     });
   }
 
   void _removeSaved(String videoId) {
     setState(() {
+      _playlistMutated = true;
       _playlist = _playlist.where((e) => e.videoId != videoId).toList();
     });
     unawaited(_savePlaylist());
   }
 
+  void _clearPlaylist() {
+    setState(() {
+      _playlistMutated = true;
+      _playlist = <_SavedVideoEntry>[];
+    });
+    unawaited(_savePlaylist());
+  }
+
   Future<void> _openExternal(String url) async {
-    final opened = bodockWebOpenExternalUrl(url);
+    bool opened = false;
+    try {
+      opened = bodockWebOpenExternalUrl(url);
+    } catch (err) {
+      debugPrint(
+        '[BodockVideoPlayerPanel] Failed to open external URL: ${BodockErrorSanitizer.sanitize(err)}',
+      );
+    }
     if (!opened) {
-      await Clipboard.setData(ClipboardData(text: url));
+      var copied = false;
+      try {
+        await Clipboard.setData(ClipboardData(text: url));
+        copied = true;
+      } catch (err) {
+        debugPrint(
+          '[BodockVideoPlayerPanel] Failed to copy video URL: ${BodockErrorSanitizer.sanitize(err)}',
+        );
+      }
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('영상 주소를 클립보드에 복사했습니다.'),
+        SnackBar(
+          content: Text(
+            copied
+                ? '영상 주소를 클립보드에 복사했습니다.'
+                : '영상 주소를 열거나 복사하지 못했습니다. 주소를 직접 확인해 주세요.',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -493,10 +570,8 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
                   ),
                   if (_playlist.isNotEmpty)
                     TextButton(
-                      onPressed: () {
-                        setState(() => _playlist = <_SavedVideoEntry>[]);
-                        unawaited(_savePlaylist());
-                      },
+                      key: const Key('bodock_video_clear_all'),
+                      onPressed: _clearPlaylist,
                       child: const Text('전체 비우기'),
                     ),
                 ],
@@ -539,6 +614,7 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
                           ),
                         ),
                         trailing: IconButton(
+                          key: Key('bodock_video_remove_${entry.videoId}'),
                           tooltip: '목록에서 제거',
                           onPressed: () => _removeSaved(entry.videoId),
                           icon: const Icon(

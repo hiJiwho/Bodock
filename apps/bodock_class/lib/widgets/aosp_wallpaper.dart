@@ -122,7 +122,7 @@ class _MaterialYouWallpaperPainter extends CustomPainter {
       ..shader = LinearGradient(
         colors: [
           preset.baseColor,
-          Color.lerp(preset.baseColor, preset.blobA, 0.28)!,
+          Color.lerp(preset.baseColor, preset.blobA, 0.28) ?? preset.baseColor,
           preset.baseColor,
         ],
         begin: Alignment.topLeft,

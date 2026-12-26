@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bodock_domains.dart';
+import '../services/bodock_error_sanitizer.dart';
 
 /// Standard desktop browser User-Agent used for Boardest / NEIS / Comcigan / GitHub requests
 /// so school firewalls and API gateways do not reject Dart's default `Dart/3.x` header.
@@ -367,19 +368,34 @@ Future<http.Response> bodockHttpGet(
         if (ownsClient) activeClient.close();
       }
     } on TimeoutException catch (e) {
-      debugPrint('[BodockHttpGet] attempt ${attempt + 1} timed out ($uri): $e');
+      debugPrint(
+        '[BodockHttpGet] attempt ${attempt + 1} timed out '
+        '(${BodockErrorSanitizer.sanitize(uri)}): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (attempt >= retries) rethrow;
     } on SocketException catch (e) {
-      debugPrint('[BodockHttpGet] attempt ${attempt + 1} socket error ($uri): $e');
+      debugPrint(
+        '[BodockHttpGet] attempt ${attempt + 1} socket error '
+        '(${BodockErrorSanitizer.sanitize(uri)}): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (attempt >= retries) rethrow;
     } on HandshakeException catch (e) {
-      debugPrint('[BodockHttpGet] attempt ${attempt + 1} handshake error ($uri): $e');
+      debugPrint(
+        '[BodockHttpGet] attempt ${attempt + 1} handshake error '
+        '(${BodockErrorSanitizer.sanitize(uri)}): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (attempt >= retries) rethrow;
     } on TlsException catch (e) {
-      debugPrint('[BodockHttpGet] attempt ${attempt + 1} TLS error ($uri): $e');
+      debugPrint(
+        '[BodockHttpGet] attempt ${attempt + 1} TLS error '
+        '(${BodockErrorSanitizer.sanitize(uri)}): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (attempt >= retries) rethrow;
     } on http.ClientException catch (e) {
-      debugPrint('[BodockHttpGet] attempt ${attempt + 1} client error ($uri): $e');
+      debugPrint(
+        '[BodockHttpGet] attempt ${attempt + 1} client error '
+        '(${BodockErrorSanitizer.sanitize(uri)}): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (attempt >= retries) rethrow;
     }
     attempt++;
@@ -543,6 +559,24 @@ class BodockKernelUpdateService {
     );
   }
 
+  /// Returns [raw] as a string-keyed map when it is a JSON object, else `{}`.
+  static Map<String, dynamic> _mapAt(dynamic raw) {
+    if (raw is! Map) return const <String, dynamic>{};
+    final out = <String, dynamic>{};
+    for (final entry in raw.entries) {
+      final key = entry.key?.toString() ?? '';
+      if (key.isNotEmpty) out[key] = entry.value;
+    }
+    return out;
+  }
+
+  static int _intAt(dynamic raw, int fallback) {
+    final parsed = raw is num
+        ? raw.toInt()
+        : int.tryParse(raw?.toString().trim() ?? '');
+    return parsed ?? fallback;
+  }
+
   static Future<BodockKernelUpdateInfo?> _checkVersionJson({
     required String edition,
     required String versionUrl,
@@ -556,11 +590,12 @@ class BodockKernelUpdateService {
         client: client,
       );
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final decodedBody = jsonDecode(resp.body);
+      if (decodedBody is! Map) return null;
+      final data = _mapAt(decodedBody);
       final latestVersion =
           (data['latestVersion'] ?? installedVersion).toString();
-      final latestBuild =
-          (data['buildNumber'] as num?)?.toInt() ?? currentBuildNumber;
+      final latestBuild = _intAt(data['buildNumber'], currentBuildNumber);
 
       if (!_isNewer(
         latestVersion,
@@ -571,9 +606,8 @@ class BodockKernelUpdateService {
       }
 
       final osKey = _currentOsKey();
-      final downloads = data['downloads'] as Map<String, dynamic>? ?? const {};
-      final editionMap =
-          downloads[edition] as Map<String, dynamic>? ?? const {};
+      final downloads = _mapAt(data['downloads']);
+      final editionMap = _mapAt(downloads[edition]);
       final rawUrl =
           (editionMap[osKey] ?? BodockDomains.portalBaseUrl).toString();
       final parsedUrl = Uri.tryParse(rawUrl);
@@ -581,9 +615,8 @@ class BodockKernelUpdateService {
         return null;
       }
       final url = rawUrl;
-      final sha256Root = data['sha256'] as Map<String, dynamic>? ?? const {};
-      final sha256Edition =
-          sha256Root[edition] as Map<String, dynamic>? ?? const {};
+      final sha256Root = _mapAt(data['sha256']);
+      final sha256Edition = _mapAt(sha256Root[edition]);
       final resolvedSha256 = normalizeSha256Digest(
         sha256Edition[osKey]?.toString(),
       );
@@ -599,7 +632,9 @@ class BodockKernelUpdateService {
         source: 'bdo',
       );
     } catch (e) {
-      debugPrint('[BodockKernelUpdateService] _checkVersionJson failed: $e');
+      debugPrint(
+        '[BodockKernelUpdateService] _checkVersionJson failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     }
   }
@@ -617,10 +652,13 @@ class BodockKernelUpdateService {
       );
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
       final decoded = jsonDecode(resp.body);
-      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return _mapAt(decoded);
       return null;
     } catch (e) {
-      debugPrint('[BodockKernelUpdateService] _fetchGithubReleaseJson failed ($url): $e');
+      debugPrint(
+        '[BodockKernelUpdateService] _fetchGithubReleaseJson failed '
+        '(${BodockErrorSanitizer.sanitize(url)}): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     }
   }
@@ -678,9 +716,13 @@ class BodockKernelUpdateService {
 
       if (!isUpdateAvailable) return null;
 
-      final assets = (data['assets'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
+      final rawAssets = data['assets'];
+      final assets = <Map<String, dynamic>>[];
+      if (rawAssets is List) {
+        for (final item in rawAssets) {
+          if (item is Map) assets.add(_mapAt(item));
+        }
+      }
       final selectedAsset = _pickAssetForCurrentOs(assets, edition);
       final downloadUrl = selectedAsset?['browser_download_url']?.toString();
       if (downloadUrl == null || downloadUrl.trim().isEmpty) {
@@ -734,7 +776,9 @@ class BodockKernelUpdateService {
         source: 'github',
       );
     } catch (e) {
-      debugPrint('[BodockKernelUpdateService] _checkGithubLatestRelease failed: $e');
+      debugPrint(
+        '[BodockKernelUpdateService] _checkGithubLatestRelease failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     }
   }
@@ -756,7 +800,12 @@ class BodockKernelUpdateService {
               (nameLower.endsWith('.zip') || nameLower.endsWith('.dmg'));
         case 'windows':
         default:
-          return (nameLower.contains('win') || !nameLower.contains('mac')) &&
+          // Never pick a macOS or Linux package as a Windows update (a plain
+          // `*linux*.zip` name has neither 'win' nor 'mac' in it).
+          final isMacOrLinux = nameLower.contains('mac') ||
+              nameLower.contains('darwin') ||
+              nameLower.contains('linux');
+          return (nameLower.contains('win') || !isMacOrLinux) &&
               (nameLower.endsWith('.zip') || nameLower.endsWith('.exe'));
       }
     }

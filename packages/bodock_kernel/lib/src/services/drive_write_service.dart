@@ -543,12 +543,13 @@ class BodockDriveWriteService {
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final json = jsonDecode(resp.body) as Map<String, dynamic>;
+          final decoded = jsonDecode(resp.body);
+          final json = decoded is Map ? decoded : const <String, dynamic>{};
           final newAccess = json['access_token']?.toString().trim() ?? '';
           if (newAccess.isNotEmpty) {
             return BodockTokenRefreshResult(
               accessToken: newAccess,
-              expiresInSeconds: (json['expires_in'] as num?)?.toInt() ?? 3600,
+              expiresInSeconds: _parseExpiresIn(json['expires_in']),
               refreshToken: json['refresh_token']?.toString(),
             );
           }
@@ -590,7 +591,8 @@ class BodockDriveWriteService {
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final json = jsonDecode(resp.body) as Map<String, dynamic>;
+          final decoded = jsonDecode(resp.body);
+          final json = decoded is Map ? decoded : const <String, dynamic>{};
           final newAccess = (json['accessToken'] ?? json['access_token'])
                   ?.toString()
                   .trim() ??
@@ -713,10 +715,10 @@ class BodockDriveWriteService {
     } on FormatException {
       return null;
     }
-    if (decoded is Map<String, dynamic>) {
-      final files = decoded['files'] as List<dynamic>? ?? const [];
-      if (files.isNotEmpty && files.first is Map) {
-        final id = (files.first as Map)['id']?.toString();
+    if (decoded is Map) {
+      final rawFiles = decoded['files'];
+      if (rawFiles is List && rawFiles.isNotEmpty && rawFiles.first is Map) {
+        final id = (rawFiles.first as Map)['id']?.toString();
         if (id != null && id.isNotEmpty) return id;
       }
     }
@@ -744,7 +746,7 @@ class BodockDriveWriteService {
     if (createResp.statusCode >= 200 && createResp.statusCode < 300) {
       try {
         final created = jsonDecode(createResp.body);
-        if (created is Map<String, dynamic>) {
+        if (created is Map) {
           return created['id']?.toString();
         }
       } on FormatException {
@@ -841,10 +843,15 @@ class BodockDriveWriteService {
       );
 
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        final decoded = jsonDecode(resp.body);
-        final map = decoded is Map<String, dynamic>
-            ? decoded
-            : const <String, dynamic>{};
+        Map<dynamic, dynamic> map = const <String, dynamic>{};
+        try {
+          final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+          if (decoded is Map) map = decoded;
+        } on FormatException catch (e) {
+          debugPrint(
+            '[BodockDriveWriteService] Upload response was not valid UTF-8 JSON: ${BodockErrorSanitizer.sanitize(e)}',
+          );
+        }
         return BodockDriveUploadResult(
           ok: true,
           fileId: map['id']?.toString(),
@@ -924,8 +931,15 @@ class BodockDriveWriteService {
       );
 
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        final decoded =
-            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+        Map<dynamic, dynamic> decoded = const <String, dynamic>{};
+        try {
+          final parsed = jsonDecode(utf8.decode(resp.bodyBytes));
+          if (parsed is Map) decoded = parsed;
+        } on FormatException catch (e) {
+          debugPrint(
+            '[BodockDriveWriteService] Rename response was not valid UTF-8 JSON: ${BodockErrorSanitizer.sanitize(e)}',
+          );
+        }
         return BodockDriveRenameResult(
           ok: true,
           fileId: decoded['id']?.toString() ?? trimmedId,
@@ -982,7 +996,10 @@ class BodockDriveWriteService {
       return resp.statusCode == 204 ||
           resp.statusCode == 200 ||
           resp.statusCode == 404;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockDriveWriteService] deleteFile failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return false;
     }
   }
@@ -1030,7 +1047,7 @@ class BodockDriveWriteService {
               .timeout(const Duration(seconds: 12)),
         );
         if (contentResp.statusCode == 200) {
-          final decoded = jsonDecode(contentResp.body);
+          final decoded = jsonDecode(utf8.decode(contentResp.bodyBytes));
           if (decoded is Map<String, dynamic>) {
             resolvedPointer = decoded;
           } else {
@@ -1041,7 +1058,9 @@ class BodockDriveWriteService {
         }
       } catch (e) {
         pointerFetchFailed = true;
-        debugPrint('[BodockDriveWriteService] Failed to resolve Drive pointer JSON: $e');
+        debugPrint(
+          '[BodockDriveWriteService] Failed to resolve Drive pointer JSON: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
     }
 

@@ -35,31 +35,51 @@ class FolderDialog extends StatefulWidget {
 }
 
 class _FolderDialogState extends State<FolderDialog> {
+  static const int _maxNameLength = 40;
+
   late final TextEditingController _nameController;
   late final PageController _pageController;
   int _pageIndex = 0;
   bool _submitted = false;
+  bool _nameIsEmpty = false;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.folder.title);
+    _nameController.addListener(_handleNameChanged);
     _pageController = PageController();
   }
 
   @override
   void dispose() {
+    _nameController.removeListener(_handleNameChanged);
     _nameController.dispose();
     _pageController.dispose();
     super.dispose();
+  }
+
+  void _handleNameChanged() {
+    final isEmpty = _nameController.text.trim().isEmpty;
+    if (isEmpty != _nameIsEmpty) {
+      setState(() => _nameIsEmpty = isEmpty);
+    }
   }
 
   void _commitNameIfChanged() {
     if (_submitted) return;
     _submitted = true;
     final next = _nameController.text.trim();
-    if (next.isNotEmpty && next != widget.folder.title) {
-      widget.onRenameFolder(next);
+    // Empty names never rename the folder (the original title is kept);
+    // repeated whitespace is collapsed and the length is capped to the field's
+    // max length so the stored title always fits the folder caption.
+    if (next.isEmpty) return;
+    final collapsed = next.replaceAll(RegExp(r'\s+'), ' ');
+    final bounded = collapsed.length > _maxNameLength
+        ? collapsed.substring(0, _maxNameLength).trim()
+        : collapsed;
+    if (bounded.isNotEmpty && bounded != widget.folder.title) {
+      widget.onRenameFolder(bounded);
     }
   }
 
@@ -252,29 +272,56 @@ class _FolderDialogState extends State<FolderDialog> {
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 20 * s),
                   child: Center(
-                    child: Semantics(
-                      label: '폴더 이름 편집',
-                      textField: true,
-                      child: TextField(
-                      key: const Key('folder_name_edit_field'),
-                      controller: _nameController,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      textInputAction: TextInputAction.done,
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: folderTextSize,
-                        fontWeight: boldText ? FontWeight.w700 : FontWeight.w500,
-                      ),
-                      decoration: InputDecoration(
-                        border: InputBorder.none,
-                        hintText: '폴더 이름 편집',
-                        hintStyle: TextStyle(color: hint),
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(vertical: 8 * s),
-                      ),
-                      onSubmitted: (_) => _commitNameIfChanged(),
-                      ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Semantics(
+                          label: '폴더 이름 편집',
+                          textField: true,
+                          child: TextField(
+                            key: const Key('folder_name_edit_field'),
+                            controller: _nameController,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            maxLength: _maxNameLength,
+                            inputFormatters: <TextInputFormatter>[
+                              LengthLimitingTextInputFormatter(_maxNameLength),
+                            ],
+                            textInputAction: TextInputAction.done,
+                            style: TextStyle(
+                              color: fg,
+                              fontSize: folderTextSize,
+                              fontWeight: boldText
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              counterText: '',
+                              hintText: '폴더 이름 편집',
+                              hintStyle: TextStyle(color: hint),
+                              isDense: true,
+                              contentPadding:
+                                  EdgeInsets.symmetric(vertical: 8 * s),
+                            ),
+                            onSubmitted: (_) => _commitNameIfChanged(),
+                          ),
+                        ),
+                        if (_nameIsEmpty)
+                          Padding(
+                            padding: EdgeInsets.only(bottom: 6 * s),
+                            child: Text(
+                              '폴더 이름은 비워 둘 수 없어요. 닫으면 원래 이름이 유지됩니다.',
+                              key: const Key('folder_name_empty_hint'),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: hint,
+                                fontSize: 11.5 * s,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
