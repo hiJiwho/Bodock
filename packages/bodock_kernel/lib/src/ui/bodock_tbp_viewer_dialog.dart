@@ -146,8 +146,7 @@ class BodockTbpPageDHash {
     if (!_hex16.hasMatch(hexA) || !_hex16.hasMatch(hexB)) return 64;
     final lowerA = hexA.toLowerCase();
     final lowerB = hexB.toLowerCase();
-    if (lowerA == '0000000000000000' ||
-        lowerB == '0000000000000000') {
+    if (lowerA == '0000000000000000' || lowerB == '0000000000000000') {
       return 64;
     }
     final hiA = int.parse(hexA.substring(0, 8), radix: 16);
@@ -179,14 +178,18 @@ class BodockTbpPageDHash {
             await image.toByteData(format: ui.ImageByteFormat.rawRgba);
         if (byteData == null) return null;
         return computeFromRgba(
-          byteData.buffer.asUint8List(),
+          byteData.buffer.asUint8List(
+            byteData.offsetInBytes,
+            byteData.lengthInBytes,
+          ),
           image.width,
           image.height,
         );
       } finally {
         image.dispose();
       }
-    } catch (_) {
+    } catch (err) {
+      debugPrint('[BodockTbpPageDHash] computeFromBoundary failed: $err');
       return null;
     }
   }
@@ -556,18 +559,24 @@ class BodockTbpViewerStateData {
         }
       }
     }
-    final bookmarksOut = <BodockTbpBookmark>[];
+    final bookmarkByPage = <int, BodockTbpBookmark>{};
     final rawBookmarks = json['bookmarks'];
     if (rawBookmarks is List) {
       for (final item in rawBookmarks) {
         if (item is Map) {
           final parsed =
               BodockTbpBookmark.fromJson(Map<String, dynamic>.from(item));
-          if (parsed != null) bookmarksOut.add(parsed);
+          if (parsed != null) {
+            final existing = bookmarkByPage[parsed.page];
+            if (existing == null || parsed.createdAtMs >= existing.createdAtMs) {
+              bookmarkByPage[parsed.page] = parsed;
+            }
+          }
         }
       }
     }
-    bookmarksOut.sort((a, b) => a.page.compareTo(b.page));
+    final bookmarksOut = bookmarkByPage.values.toList()
+      ..sort((a, b) => a.page.compareTo(b.page));
 
     final hotspotsOut = <BodockTbpHotspot>[];
     final seenHotspotIds = <String>{};
@@ -617,10 +626,21 @@ class BodockTbpViewerStateData {
         hotspotById[h.id] = h;
       }
     }
-    final bookmarkById = <String, BodockTbpBookmark>{
-      for (final b in cloud.bookmarks) '${b.page}::${b.label}': b,
-      for (final b in local.bookmarks) '${b.page}::${b.label}': b,
-    };
+    final bookmarkByPage = <int, BodockTbpBookmark>{};
+    for (final b in cloud.bookmarks) {
+      final existing = bookmarkByPage[b.page];
+      if (existing == null || b.createdAtMs >= existing.createdAtMs) {
+        bookmarkByPage[b.page] = b;
+      }
+    }
+    for (final b in local.bookmarks) {
+      final existing = bookmarkByPage[b.page];
+      if (existing == null || b.createdAtMs >= existing.createdAtMs) {
+        bookmarkByPage[b.page] = b;
+      }
+    }
+    final mergedBookmarks = bookmarkByPage.values.toList()
+      ..sort((a, b) => a.page.compareTo(b.page));
     final mergedClasses = <String>{
       ...defaultClasses,
       ...local.availableClasses,
@@ -655,7 +675,7 @@ class BodockTbpViewerStateData {
         ...cloud.pageDhashStrokesJson,
         ...local.pageDhashStrokesJson,
       },
-      bookmarks: bookmarkById.values.toList(growable: false),
+      bookmarks: List<BodockTbpBookmark>.unmodifiable(mergedBookmarks),
       hotspots: hotspotById.values.toList(growable: false),
       pageTurnMode: local.pageTurnMode ?? cloud.pageTurnMode,
     );
@@ -665,11 +685,19 @@ class BodockTbpViewerStateData {
 /// SharedPreferences store for per-URL, per-page/hash TBP annotations,
 /// bookmarks, and BBplus hotspots.
 class BodockTbpAnnotationStore {
+  static int _imul32(int a, int b) {
+    final aLo = a & 0xFFFF;
+    final aHi = (a >>> 16) & 0xFFFF;
+    final bLo = b & 0xFFFF;
+    final bHi = (b >>> 16) & 0xFFFF;
+    return (aLo * bLo + (((aHi * bLo + aLo * bHi) & 0xFFFF) << 16)) & 0xFFFFFFFF;
+  }
+
   static String stableUrlDigest(String url) {
     var hash = 0x811c9dc5;
     for (final unit in url.trim().codeUnits) {
       hash ^= unit;
-      hash = (hash * 0x01000193) & 0xFFFFFFFF;
+      hash = _imul32(hash, 0x01000193);
     }
     return hash.toRadixString(16).padLeft(8, '0');
   }
@@ -1107,6 +1135,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     if (_ownsWebViewController) {
       _webViewController.dispose();
     }
+    _pageStrokesMemory.clear();
     if (_ownsPenController) {
       _penController.dispose();
     }
@@ -1424,27 +1453,31 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final targetClass = _selectedClass;
     final strokeJson = _penController.exportJson();
 
+    final storageKeyUrl = _storageKeyUrl;
+    final cloudSaver = widget.onCloudSave;
+    final tbpFolderPath = _tbpFolderPath;
+    final storage = _storage;
     final run = _saveQueue.then((_) async {
-      await BodockTbpAnnotationStore.save(_storageKeyUrl, snapshot);
-      final cloudSaver = widget.onCloudSave;
-      if (cloudSaver != null) {
-        try {
-          await cloudSaver(_storageKeyUrl, snapshot.toJson());
-        } catch (err) {
-          debugPrint('[BodockTbpViewerDialog] cloud save skipped: $err');
-        }
-      }
-      if (_tbpFolderPath.isNotEmpty) {
-        await _storage.saveStrokeJson(
-          tbpFolderPath: _tbpFolderPath,
+      await BodockTbpAnnotationStore.save(storageKeyUrl, snapshot);
+      if (tbpFolderPath.isNotEmpty) {
+        await storage.saveStrokeJson(
+          tbpFolderPath: tbpFolderPath,
           dHash: targetHash,
           classId: targetClass,
           strokeJson: strokeJson,
         );
-        await _storage.saveHotspotsJson(
-          tbpFolderPath: _tbpFolderPath,
+        await storage.saveHotspotsJson(
+          tbpFolderPath: tbpFolderPath,
           dHash: targetHash,
           hotspots: activeSpots,
+        );
+      }
+      if (cloudSaver != null) {
+        unawaited(
+          Future<void>.sync(() => cloudSaver(storageKeyUrl, snapshot.toJson()))
+              .catchError((Object err) {
+            debugPrint('[BodockTbpViewerDialog] cloud save skipped: $err');
+          }),
         );
       }
       if (showToast && mounted) {
@@ -1621,10 +1654,12 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final imgBytes =
         isImage ? await BodockTbpDownloadInterceptor.readLocalFileBytes(filePath) : null;
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        key: const Key('bodock_tbp_embedded_file_dialog'),
+    await _withSubModal(
+      () => showDialog<void>(
+        context: context,
+        useRootNavigator: false,
+        builder: (ctx) => AlertDialog(
+          key: const Key('bodock_tbp_embedded_file_dialog'),
         title: Row(
           children: [
             const Icon(Icons.description_rounded, size: 20),
@@ -1681,6 +1716,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -1731,7 +1767,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     unawaited(_saveCurrentState());
   }
 
+  int _pageDhashCaptureGen = 0;
+
   void _schedulePageDhashCapture() {
+    _pageDhashCaptureGen++;
     _pageDhashDebounce?.cancel();
     _pageDhashDebounce = Timer(const Duration(milliseconds: 400), () {
       if (!mounted || _isClosing) return;
@@ -1741,6 +1780,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   Future<void> _capturePageDhash64() async {
     if (!mounted || _isClosing) return;
+    final gen = _pageDhashCaptureGen;
+    final targetPage = _currentPage;
+    final targetDhash = _currentDhash;
     try {
       final boundary =
           (_pageOnlyKey.currentContext?.findRenderObject() as RenderRepaintBoundary?) ??
@@ -1749,6 +1791,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       final computed = await BodockTbpPageDHash.computeFromBoundary(boundary);
       if (!mounted ||
           _isClosing ||
+          gen != _pageDhashCaptureGen ||
+          targetPage != _currentPage ||
+          targetDhash != _currentDhash ||
           computed == null ||
           !BodockTbpDhashEngine.isValidPerceptualHex64(computed)) {
         return;
@@ -2166,6 +2211,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _laserFadeTimer = null;
     _feedbackTimer?.cancel();
     _feedbackTimer = null;
+    _pageDhashCaptureGen++;
+    _pageDhashDebounce?.cancel();
+    _pageDhashDebounce = null;
     for (final t in _postJumpCheckTimers) {
       t.cancel();
     }
@@ -2561,8 +2609,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     String? initialType,
   }) async {
     final isEdit = existing != null;
-    final clampedRx = rx.clamp(0.0, 1.0);
-    final clampedRy = ry.clamp(0.0, 1.0);
+    final clampedRx = rx.isFinite ? rx.clamp(0.0, 1.0) : 0.5;
+    final clampedRy = ry.isFinite ? ry.clamp(0.0, 1.0) : 0.5;
     final initialSelectedType =
         BodockTbpHotspotMeta.resolve(existing?.type ?? initialType).$1;
 

@@ -765,17 +765,17 @@ class BodockTbpDhashEngine {
             attributeFilter: ['class', 'style', 'src', 'data-page', 'aria-current']
           });
           window.__bstMutationObserver = mo;
-          window.__bstCleanup = function() {
-            try { if (window.__bstIntervalId) { clearInterval(window.__bstIntervalId); window.__bstIntervalId = null; } } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
-            try { if (window.__bstMutationObserver) { window.__bstMutationObserver.disconnect(); window.__bstMutationObserver = null; } } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
-            try {
-              var timers = window.__bstBurstTimers || [];
-              for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
-              window.__bstBurstTimers = [];
-            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
-          };
         } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
       }
+      window.__bstCleanup = function() {
+        try { if (window.__bstIntervalId) { clearInterval(window.__bstIntervalId); window.__bstIntervalId = null; } } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
+        try { if (window.__bstMutationObserver) { window.__bstMutationObserver.disconnect(); window.__bstMutationObserver = null; } } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
+        try {
+          var timers = window.__bstBurstTimers || [];
+          for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+          window.__bstBurstTimers = [];
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
+      };
     })();
     ''';
   }

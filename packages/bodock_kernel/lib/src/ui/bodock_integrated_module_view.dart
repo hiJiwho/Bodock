@@ -673,7 +673,8 @@ class _BodockIntegratedModuleViewState
   }
 
   DateTime _mondayOfWeek(DateTime date) {
-    final normalized = DateTime(date.year, date.month, date.day);
+    final kst = date.isUtc ? date.add(const Duration(hours: 9)) : date;
+    final normalized = DateTime(kst.year, kst.month, kst.day);
     return normalized.subtract(Duration(days: normalized.weekday - 1));
   }
 

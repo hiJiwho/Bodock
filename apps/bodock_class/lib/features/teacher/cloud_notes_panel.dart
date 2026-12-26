@@ -148,12 +148,14 @@ class _CloudNotesSaveSnapshot {
   const _CloudNotesSaveSnapshot({
     required this.roomKey,
     required this.gen,
+    required this.authGen,
     required this.notes,
     required this.tombstones,
   });
 
   final String roomKey;
   final int gen;
+  final int authGen;
   final List<Map<String, String>> notes;
   final Map<String, String> tombstones;
 }
@@ -278,7 +280,9 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     SharedPreferences? prefs;
     try {
       prefs = await SharedPreferences.getInstance();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[CloudNotesPanel] SharedPreferences init failed: $e');
+    }
     if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
       return;
     }
@@ -298,7 +302,9 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
             }
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[CloudNotesPanel] local notes parse failed: $e');
+      }
 
       try {
         final rawTomb = prefs.getString(_scopedTombstoneKey(roomKey));
@@ -314,7 +320,9 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
             }
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[CloudNotesPanel] local tombstones parse failed: $e');
+      }
     }
 
     var nextNotes = localNotes;
@@ -390,11 +398,18 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
                   _scopedPrefKey(roomKey),
                   jsonEncode(nextNotes),
                 );
+                if (!mounted ||
+                    gen != _loadGeneration ||
+                    roomKey != _activeRoomKey) {
+                  return;
+                }
                 await prefs.setString(
                   _scopedTombstoneKey(roomKey),
                   jsonEncode(nextTombstones),
                 );
-              } catch (_) {}
+              } catch (e) {
+                debugPrint('[CloudNotesPanel] merged notes persist failed: $e');
+              }
             }
           }
         }
@@ -424,6 +439,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     _pendingRoomSnapshots[roomKey] = _CloudNotesSaveSnapshot(
       roomKey: roomKey,
       gen: _loadGeneration,
+      authGen: widget.manager.classroomAuthGeneration,
       notes: _notes.map((n) => Map<String, String>.from(n)).toList(growable: false),
       tombstones: Map<String, String>.from(_tombstones),
     );
@@ -454,6 +470,10 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
         _scopedTombstoneKey(roomKey),
         jsonEncode(tombstonesSnapshot),
       );
+      if (snapshot.authGen != widget.manager.classroomAuthGeneration) {
+        debugPrint('[CloudNotesPanel] skipping RTDB save for stale auth session ($roomKey)');
+        return;
+      }
       if (roomKey.isNotEmpty && widget.manager.syscalls.hasService('sys-rtdb')) {
         final Object? payload = (notesSnapshot.isEmpty && tombstonesSnapshot.isEmpty)
             ? null

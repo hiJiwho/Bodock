@@ -308,16 +308,7 @@ class WindowsDesktopShellService {
           final fileName = entity.uri.pathSegments.last;
           final name = fileName.substring(0, fileName.length - 4);
           if (name.toLowerCase().contains('uninstall')) continue;
-          final compact = name
-              .trim()
-              .toLowerCase()
-              .replaceAll(RegExp(r'[\s_-]+'), '');
-          final normPath = entity.path.trim().toLowerCase().replaceAll('/', '\\');
-          if (compact == 'bodock' ||
-              normPath.endsWith('\\bo-dock.lnk') ||
-              normPath.endsWith('\\bodock.lnk') ||
-              normPath.endsWith('\\bo-dock.exe') ||
-              normPath.endsWith('\\bodock.exe')) {
+          if (isSelfBodockShortcut(entity.path)) {
             continue;
           }
           if (seen.add(name.toLowerCase())) {
@@ -328,6 +319,45 @@ class WindowsDesktopShellService {
     }
     apps.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return apps;
+  }
+
+  /// BDK-R42-07: Unified self-shortcut filter (handles `Bo-dock`, `Bodock`,
+  /// `Bo-dock (Legacy)`, `Bo-dock Class`, and optional `.lnk` target path).
+  static bool isSelfBodockShortcut(
+    String shortcutPath, {
+    String? targetPath,
+  }) {
+    final normPath = shortcutPath.trim().toLowerCase().replaceAll('/', '\\');
+    if (normPath.endsWith('\\bo-dock.lnk') ||
+        normPath.endsWith('\\bodock.lnk') ||
+        normPath.endsWith('\\bo-dock (legacy).lnk') ||
+        normPath.endsWith('\\bodock (legacy).lnk') ||
+        normPath.endsWith('\\bo-dock.exe') ||
+        normPath.endsWith('\\bodock.exe')) {
+      return true;
+    }
+    final lastSegment = normPath.split('\\').last;
+    final baseName = lastSegment.endsWith('.lnk')
+        ? lastSegment.substring(0, lastSegment.length - 4)
+        : (lastSegment.endsWith('.exe')
+            ? lastSegment.substring(0, lastSegment.length - 4)
+            : lastSegment);
+    final compact = baseName.replaceAll(RegExp(r'[\s_()\-]+'), '');
+    if (compact == 'bodock' ||
+        compact == 'bodocklegacy' ||
+        compact == 'bodockclass') {
+      return true;
+    }
+    if (targetPath != null && targetPath.trim().isNotEmpty) {
+      final normTarget =
+          targetPath.trim().toLowerCase().replaceAll('/', '\\');
+      if (normTarget.endsWith('\\bo-dock.exe') ||
+          normTarget.endsWith('\\bodock.exe') ||
+          normTarget.endsWith('\\launcher3_app.exe')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static Future<void> launchWindowsApp(String path) async {

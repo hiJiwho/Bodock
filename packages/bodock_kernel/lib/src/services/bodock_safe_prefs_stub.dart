@@ -71,9 +71,17 @@ class BodockSafePrefsGuard {
   }) =>
       null;
 
+  static const String splitMergedMtimeKey =
+      'flutter.bodock_split_prefs_merged_mtime_ms';
+  static const String splitMergedLengthKey =
+      'flutter.bodock_split_prefs_merged_len';
+
   static bool migrateSplitProductPrefsSync({
     String? canonicalPrefsPath,
     String? splitPrefsPath,
+    DateTime Function()? now,
+    bool writeRecoveryLog = true,
+    String? recoveryLogPath,
   }) =>
       false;
 

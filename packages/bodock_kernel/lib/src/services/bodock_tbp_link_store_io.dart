@@ -1,5 +1,8 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'bodock_safe_prefs_io.dart';
 import 'bodock_tbp_link_service.dart';
@@ -52,32 +55,53 @@ class BodockTbpLinkStore {
     return File(path).exists();
   }
 
-  Future<List<BodockTbpLink>> loadLinks() async {
+  Future<void> _opQueue = Future<void>.value();
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opQueue = _opQueue.catchError((Object err) {
+      debugPrint('[BodockTbpLinkStore] prior op error ignored: $err');
+    }).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<List<BodockTbpLink>> _readLinksStrict() async {
     final path = _resolvedPath;
     if (path == null || path.isEmpty) return const <BodockTbpLink>[];
-    try {
-      final file = File(path);
-      if (!await file.exists()) return const <BodockTbpLink>[];
-      final raw = await file.readAsString();
-      if (raw.trim().isEmpty) return const <BodockTbpLink>[];
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        final linksRaw = decoded['links'];
-        if (linksRaw is List) {
-          return _parseList(linksRaw);
-        }
-        return const <BodockTbpLink>[];
-      }
-      if (decoded is List) {
-        return _parseList(decoded);
+    final file = File(path);
+    if (!await file.exists()) return const <BodockTbpLink>[];
+    final raw = await file.readAsString();
+    if (raw.trim().isEmpty) return const <BodockTbpLink>[];
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) {
+      final linksRaw = decoded['links'];
+      if (linksRaw is List) {
+        return _parseList(linksRaw);
       }
       return const <BodockTbpLink>[];
-    } catch (_) {
+    }
+    if (decoded is List) {
+      return _parseList(decoded);
+    }
+    return const <BodockTbpLink>[];
+  }
+
+  Future<List<BodockTbpLink>> loadLinks() async {
+    try {
+      return await _readLinksStrict();
+    } catch (e) {
+      debugPrint('[BodockTbpLinkStore] loadLinks failed: $e');
       return const <BodockTbpLink>[];
     }
   }
 
-  Future<void> saveAll(List<BodockTbpLink> links) async {
+  Future<void> _saveAllUnlocked(List<BodockTbpLink> links) async {
     final path = _resolvedPath;
     if (path == null || path.isEmpty) return;
     final payload = jsonEncode(<String, dynamic>{
@@ -88,27 +112,32 @@ class BodockTbpLinkStore {
     await BodockSafePrefsGuard.writeJsonAtomic(path, payload);
   }
 
-  /// Read-merge-write upsert so two separate processes sharing `tbp_links.json`
-  /// preserve each other's links without lost updates.
-  Future<List<BodockTbpLink>> upsertLink(BodockTbpLink link) async {
-    final existing = (await loadLinks()).toList();
-    final idx = existing.indexWhere((e) => e.id == link.id);
-    if (idx >= 0) {
-      existing[idx] = link;
-    } else {
-      existing.insert(0, link);
-    }
-    await saveAll(existing);
-    return existing;
-  }
+  Future<void> saveAll(List<BodockTbpLink> links) =>
+      _serialized(() => _saveAllUnlocked(links));
 
-  /// Read-merge-write delete so concurrent process updates are preserved.
-  Future<List<BodockTbpLink>> deleteLink(String id) async {
-    final existing = (await loadLinks()).toList();
-    existing.removeWhere((e) => e.id == id);
-    await saveAll(existing);
-    return existing;
-  }
+  /// Read-merge-write upsert serialized in-process so concurrent calls preserve
+  /// each other's links and corrupt/locked files are never silently clobbered.
+  Future<List<BodockTbpLink>> upsertLink(BodockTbpLink link) =>
+      _serialized(() async {
+        final existing = (await _readLinksStrict()).toList();
+        final idx = existing.indexWhere((e) => e.id == link.id);
+        if (idx >= 0) {
+          existing[idx] = link;
+        } else {
+          existing.insert(0, link);
+        }
+        await _saveAllUnlocked(existing);
+        return existing;
+      });
+
+  /// Read-merge-write delete serialized in-process so concurrent updates are preserved.
+  Future<List<BodockTbpLink>> deleteLink(String id) =>
+      _serialized(() async {
+        final existing = (await _readLinksStrict()).toList();
+        existing.removeWhere((e) => e.id == id);
+        await _saveAllUnlocked(existing);
+        return existing;
+      });
 
   static List<BodockTbpLink> _parseList(List<dynamic> rawList) {
     final out = <BodockTbpLink>[];

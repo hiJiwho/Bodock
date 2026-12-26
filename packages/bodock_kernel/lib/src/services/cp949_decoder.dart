@@ -72,7 +72,9 @@ class BodockCp949Decoder {
             continue;
           }
         }
-        i += 2;
+        // If b2 is ASCII (< 0x80), advance only by 1 so JSON delimiters
+        // like '"', ',', '}' are never swallowed by a stray invalid lead byte.
+        i += b2 < 0x80 ? 1 : 2;
         continue;
       }
       i++;
