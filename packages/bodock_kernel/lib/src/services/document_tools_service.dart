@@ -222,7 +222,7 @@ typedef BodockProcessRunner = Future<ProcessResult> Function(
 );
 
 /// Injectable process starter that returns a killable [Process] handle.
-typedef BodockProcessStarter = Future<Process> Function(
+typedef BodockDocProcessStarter = Future<Process> Function(
   String executable,
   List<String> arguments,
 );
@@ -232,7 +232,7 @@ Future<ProcessResult> _runProcessWithTimeout({
   required List<String> arguments,
   required Duration timeout,
   BodockProcessRunner? processRunner,
-  BodockProcessStarter? processStarter,
+  BodockDocProcessStarter? processStarter,
 }) async {
   if (processRunner != null) {
     return processRunner(executable, arguments).timeout(timeout);
@@ -267,7 +267,7 @@ Future<ProcessResult> _runProcessWithTimeout({
 class BodockPowerPointBridge {
   BodockPowerPointBridge({
     BodockProcessRunner? processRunner,
-    BodockProcessStarter? processStarter,
+    BodockDocProcessStarter? processStarter,
     bool? isWindowsOverride,
     Duration commandTimeout = const Duration(seconds: 10),
   })  : _processRunner = processRunner,
@@ -276,7 +276,7 @@ class BodockPowerPointBridge {
         _commandTimeout = commandTimeout;
 
   final BodockProcessRunner? _processRunner;
-  final BodockProcessStarter? _processStarter;
+  final BodockDocProcessStarter? _processStarter;
   final bool? _isWindowsOverride;
   final Duration _commandTimeout;
 
@@ -394,7 +394,7 @@ try {
 class BodockDocumentConverter {
   BodockDocumentConverter({
     BodockProcessRunner? processRunner,
-    BodockProcessStarter? processStarter,
+    BodockDocProcessStarter? processStarter,
     bool? isWindowsOverride,
     Duration commandTimeout = const Duration(seconds: 45),
   })  : _processRunner = processRunner,
@@ -403,7 +403,7 @@ class BodockDocumentConverter {
         _commandTimeout = commandTimeout;
 
   final BodockProcessRunner? _processRunner;
-  final BodockProcessStarter? _processStarter;
+  final BodockDocProcessStarter? _processStarter;
   final bool? _isWindowsOverride;
   final Duration _commandTimeout;
 
