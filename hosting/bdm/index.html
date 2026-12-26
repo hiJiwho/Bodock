@@ -3,7 +3,7 @@
 <head>
   <link rel="icon" href="/favicon.ico" />
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>BDM — Bodock Web Module Runtime</title>
 <style>
     @font-face {
@@ -32,6 +32,9 @@
       color: var(--text);
       display: flex; flex-direction: column;
       overflow-x: hidden;
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+      padding-bottom: env(safe-area-inset-bottom);
     }
     html.embed-mode .bar { display: none !important; }
     .bar {
@@ -881,6 +884,17 @@
         displayPath = `/mod/${modId}`;
       }
       const session = getRuntimeSession();
+      const hasExplicitRoute = parts.length > 0 || q.get('module') || q.get('mod');
+      // R49: opening bdm.753210.xyz/ directly (no launcher session, no route) used to render an
+      // empty CLOUD list. Show a short guide with links to the built-in modules instead.
+      if (!hasExplicitRoute && !session.classCode) {
+        document.getElementById('routeBadge').textContent = '안내';
+        document.getElementById('modTitle').textContent = 'BDM 웹 런타임';
+        document.getElementById('modMeta').textContent = '보독 모듈을 브라우저에서 바로 여는 주소입니다. 보독 런처에서 열면 학교·학급(class)과 역할(role)이 함께 전달됩니다.';
+        const landingBody = document.getElementById('modBody');
+        landingBody.innerHTML = '<div class="box"><p style="font-size:13px; color:var(--text-sub); margin-bottom:12px;">체험할 모듈을 골라 보세요. 교사용 화면은 주소 끝에 ?role=teacher 를 붙여 열 수 있습니다.</p><div class="row" style="margin-bottom:0;"><a class="btn btn-teal" href="/mod/clock">시계</a><a class="btn" href="/mod/timetable">시간표</a><a class="btn" href="/mod/meal">급식</a><a class="btn" href="/mod/msg">쪽지</a><a class="btn" href="/mod/qr">QR 세션</a><a class="btn" href="/mod/pendock">판서</a><a class="btn" href="/mod/random">랜덤</a></div></div>';
+        return;
+      }
       document.getElementById('routeBadge').textContent = displayPath;
       document.getElementById('modTitle').textContent = `${modId.toUpperCase()} — ${ROLE_LABELS[role] || role}`;
       const modMetaEl = document.getElementById('modMeta');

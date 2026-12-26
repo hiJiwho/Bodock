@@ -549,6 +549,17 @@ class BodockPluginBrand {
     ),
   };
 
+  /// Deprecated hidden legacy aliases (old DriveManager name) that must never
+  /// resolve to the canonical `cloud` (CloudDock) brand.
+  static bool isDeprecatedBrandAlias(String lowerAlias) {
+    return lowerAlias == 'drive-manager' ||
+        lowerAlias == 'mod-drive-manager' ||
+        lowerAlias == 'drive_manager' ||
+        lowerAlias == 'mod_drive_manager' ||
+        lowerAlias == 'drivemanager' ||
+        lowerAlias == 'mod-drivemanager';
+  }
+
   /// Resolves the brand for [moduleId], with a clean Cobalt/Indigo fallback.
   static BodockPluginBrand of(String moduleId, {String? fallbackName}) {
     final normalized = moduleId.trim().toLowerCase();
@@ -563,14 +574,7 @@ class BodockPluginBrand {
       // `cloud` never resolves to `DriveManager`.
       for (final alias in BodockModuleIds.aliasesFor(normalized)) {
         final lower = alias.toLowerCase();
-        if (lower == 'drive-manager' ||
-            lower == 'mod-drive-manager' ||
-            lower == 'drive_manager' ||
-            lower == 'mod_drive_manager' ||
-            lower == 'drivemanager' ||
-            lower == 'mod-drivemanager') {
-          continue;
-        }
+        if (isDeprecatedBrandAlias(lower)) continue;
         direct = registry[lower];
         if (direct != null) break;
       }
@@ -640,14 +644,7 @@ String bodockDisplayName(String moduleId, {String? fallback}) {
   if (brand == null) {
     for (final alias in BodockModuleIds.aliasesFor(normalized)) {
       final lower = alias.toLowerCase();
-      if (lower == 'drive-manager' ||
-          lower == 'mod-drive-manager' ||
-          lower == 'drive_manager' ||
-          lower == 'mod_drive_manager' ||
-          lower == 'drivemanager' ||
-          lower == 'mod-drivemanager') {
-        continue;
-      }
+      if (BodockPluginBrand.isDeprecatedBrandAlias(lower)) continue;
       brand = BodockPluginBrand.registry[lower];
       if (brand != null) break;
     }
@@ -675,8 +672,9 @@ class BodockPluginLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     final brand = BodockPluginBrand.of(moduleId);
     final radius = size * 0.28;
-    final hasBadge =
-        showBadge && brand.badgeText != null && brand.badgeText!.isNotEmpty;
+    final badgeText = brand.badgeText;
+    final hasBadge = showBadge && badgeText != null && badgeText.isNotEmpty;
+    final displayBadge = hasBadge ? badgeText : null;
 
     return SizedBox(
       width: size,
@@ -710,7 +708,7 @@ class BodockPluginLogo extends StatelessWidget {
               ),
             ),
           ),
-          if (hasBadge)
+          if (displayBadge != null)
             Positioned(
               right: -3,
               bottom: -3,
@@ -728,7 +726,7 @@ class BodockPluginLogo extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  brand.badgeText!,
+                  displayBadge,
                   style: TextStyle(
                     color: BodockColors.textPrimary,
                     fontSize: size >= 40 ? 8.5 : 7.5,
@@ -768,11 +766,14 @@ class BodockModuleHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final brand = BodockPluginBrand.of(moduleId, fallbackName: title);
+    final rawTitle = title?.trim() ?? '';
     final effectiveTitle =
-        (title != null && title!.trim().isNotEmpty) ? title! : brand.displayName;
-    final effectiveSubtitle = (subtitle != null && subtitle!.trim().isNotEmpty)
-        ? subtitle!
-        : brand.tagline;
+        rawTitle.isNotEmpty ? rawTitle : brand.displayName;
+    final rawSubtitle = subtitle?.trim() ?? '';
+    final effectiveSubtitle =
+        rawSubtitle.isNotEmpty ? rawSubtitle : brand.tagline;
+
+    final badgeWidget = badge;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -850,9 +851,9 @@ class BodockModuleHeader extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (badge != null) ...[
+                    if (badgeWidget != null) ...[
                       const SizedBox(width: 8),
-                      badge!,
+                      badgeWidget,
                     ],
                   ],
                 ),
@@ -887,7 +888,9 @@ String bodockDisplayDescription(String moduleId, {String fallback = ''}) {
   BodockPluginBrand? direct = BodockPluginBrand.registry[normalized];
   if (direct == null) {
     for (final alias in BodockModuleIds.aliasesFor(normalized)) {
-      direct = BodockPluginBrand.registry[alias.toLowerCase()];
+      final lower = alias.toLowerCase();
+      if (BodockPluginBrand.isDeprecatedBrandAlias(lower)) continue;
+      direct = BodockPluginBrand.registry[lower];
       if (direct != null) break;
     }
   }

@@ -47,7 +47,11 @@ class BodockCustomTitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final effectiveDoubleTap =
         onDoubleTapTitle ?? (showMaximize ? onToggleMaximize : null);
-    final hasSubtitle = subtitle != null && subtitle!.trim().isNotEmpty;
+    final subtitleText = subtitle?.trim() ?? '';
+    final hasSubtitle = subtitleText.isNotEmpty;
+    final dragStart = onDragStart;
+    final leadingWidget = leading;
+    final badgeWidget = badge;
 
     return Material(
       color: BodockSurfaceTokens.surface,
@@ -68,15 +72,15 @@ class BodockCustomTitleBar extends StatelessWidget {
               child: GestureDetector(
                 key: const Key('bodock_titlebar_drag_region'),
                 behavior: HitTestBehavior.opaque,
-                onPanStart: onDragStart != null ? (_) => onDragStart!() : null,
+                onPanStart: dragStart != null ? (_) => dragStart() : null,
                 onDoubleTap: effectiveDoubleTap,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      if (leading != null) ...[
-                        leading!,
+                      if (leadingWidget != null) ...[
+                        leadingWidget,
                         const SizedBox(width: 8),
                       ],
                       Flexible(
@@ -98,7 +102,7 @@ class BodockCustomTitleBar extends StatelessWidget {
                             ),
                             if (hasSubtitle)
                               Text(
-                                subtitle!,
+                                subtitleText,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -111,9 +115,9 @@ class BodockCustomTitleBar extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (badge != null) ...[
+                      if (badgeWidget != null) ...[
                         const SizedBox(width: 8),
-                        badge!,
+                        badgeWidget,
                       ],
                     ],
                   ),

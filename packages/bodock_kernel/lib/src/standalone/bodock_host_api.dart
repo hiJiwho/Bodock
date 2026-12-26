@@ -229,6 +229,14 @@ abstract class BodockHostApi {
 
 /// Shared IPC router that binds any [BodockHostApi] (Bo-dock Host or Standalone
 /// Host) to both [BodockRootBridge.onFallbackIpc] and [BodockSyscalls].
+int _asPositiveInt(dynamic raw, int fallback) {
+  final parsed = raw is num
+      ? raw.toInt()
+      : int.tryParse(raw?.toString().trim() ?? '');
+  if (parsed == null || parsed < 1) return fallback;
+  return parsed;
+}
+
 class BodockHostApiDispatcher {
   BodockHostApiDispatcher(this.hostApi);
 
@@ -275,7 +283,12 @@ class BodockHostApiDispatcher {
     try {
       final decoded = jsonDecode(payloadJson);
       if (decoded is Map) {
-        params = Map<String, dynamic>.from(decoded);
+        final normalized = <String, dynamic>{};
+        for (final entry in decoded.entries) {
+          final key = entry.key?.toString() ?? '';
+          if (key.isNotEmpty) normalized[key] = entry.value;
+        }
+        params = normalized;
       }
     } catch (e) {
       debugPrint('[BodockHostApi] Failed to decode IPC payload JSON: $e');
@@ -285,7 +298,18 @@ class BodockHostApiDispatcher {
     final service = dotIdx > 0 ? trimmed.substring(0, dotIdx) : trimmed;
     final method = dotIdx > 0 ? trimmed.substring(dotIdx + 1) : '';
 
-    final result = await dispatch(service, method, params);
+    dynamic result;
+    try {
+      result = await dispatch(service, method, params);
+    } catch (e) {
+      debugPrint('[BodockHostApi] IPC dispatch failed for $trimmed: $e');
+      return jsonEncode({
+        'ok': false,
+        'hostMode': hostApi.hostMode.id,
+        'error': 'ipc_dispatch_failed',
+        'message': '호스트 IPC 처리 중 오류가 발생했습니다.',
+      });
+    }
     if (result == null) return null;
 
     if (result is Map<String, dynamic> && result['ok'] == false) {
@@ -604,13 +628,17 @@ class BodockHostApiDispatcher {
         );
       case 'saveAnnotations':
         final rawPages = params['pages'];
-        final pages = rawPages is Map
-            ? Map<String, dynamic>.from(rawPages)
-            : const <String, dynamic>{};
+        final pages = <String, dynamic>{};
+        if (rawPages is Map) {
+          for (final entry in rawPages.entries) {
+            final key = entry.key?.toString() ?? '';
+            if (key.isNotEmpty) pages[key] = entry.value;
+          }
+        }
         return hostApi.pdf.saveAnnotations(
           params['pdfPath']?.toString() ?? params['path']?.toString() ?? '',
           pages,
-          currentPage: (params['currentPage'] as num?)?.toInt() ?? 1,
+          currentPage: _asPositiveInt(params['currentPage'], 1),
         );
       default:
         return {

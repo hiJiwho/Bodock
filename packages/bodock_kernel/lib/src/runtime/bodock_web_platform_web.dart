@@ -1084,30 +1084,36 @@ class _BodockWebSrcdocHost extends StatefulWidget {
 }
 
 class _BodockWebSrcdocHostState extends State<_BodockWebSrcdocHost> {
-  late final String _safeViewId;
+  late String _safeViewId;
   html.IFrameElement? _iframe;
   StreamSubscription<html.MessageEvent>? _msgSub;
 
-  @override
-  void initState() {
-    super.initState();
-    _safeViewId =
+  String _registerSrcdocView() {
+    final safeViewId =
         'bodock-mod-html-${widget.viewId}-${widget.enrichedHtml.hashCode}';
-    if (!_registeredViews.contains(_safeViewId)) {
-      _registeredViews.add(_safeViewId);
-      ui_web.platformViewRegistry.registerViewFactory(_safeViewId, (int _) {
+    if (!_registeredViews.contains(safeViewId)) {
+      _registeredViews.add(safeViewId);
+      final htmlForView = widget.enrichedHtml;
+      ui_web.platformViewRegistry.registerViewFactory(safeViewId, (int _) {
         final iframe = html.IFrameElement()
-          ..srcdoc = widget.enrichedHtml
+          ..srcdoc = htmlForView
           ..setAttribute('sandbox', kBodockWebBdmSandboxPolicy)
           ..style.border = 'none'
           ..style.width = '100%'
           ..style.height = '100%'
           ..allow = 'clipboard-write';
         _iframe = iframe;
-        _registeredSrcdocIframes[_safeViewId] = iframe;
+        _registeredSrcdocIframes[safeViewId] = iframe;
         return iframe;
       });
     }
+    return safeViewId;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _safeViewId = _registerSrcdocView();
     _msgSub = html.window.onMessage.listen((event) {
       final targetWindow =
           (_iframe ?? _registeredSrcdocIframes[_safeViewId])?.contentWindow;
@@ -1133,6 +1139,21 @@ class _BodockWebSrcdocHostState extends State<_BodockWebSrcdocHost> {
         }
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant _BodockWebSrcdocHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.viewId == widget.viewId &&
+        oldWidget.enrichedHtml == widget.enrichedHtml) {
+      return;
+    }
+    // Rebuild the HtmlElementView when the module HTML changes so an updated
+    // .web.BDM package renders its new content instead of the stale iframe.
+    final previousViewId = _safeViewId;
+    _registeredSrcdocIframes.remove(previousViewId);
+    _iframe = null;
+    _safeViewId = _registerSrcdocView();
   }
 
   @override

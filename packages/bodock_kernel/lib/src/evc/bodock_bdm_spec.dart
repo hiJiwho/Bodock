@@ -296,7 +296,8 @@ class BodockModuleIds {
   };
 
   /// Returns the canonical prefix-free ID for [id] (e.g. `'mod-clock'` -> `'clock'`,
-  /// `'sys-auth'` -> `'auth'`, `'clock'` -> `'clock'`).
+  /// `'sys-auth'` -> `'auth'`, `'clock'` -> `'clock'`). Legacy lookups are
+  /// case-insensitive; an already-canonical ID keeps its original casing.
   static String canonicalize(String id) {
     final trimmed = id.trim();
     if (trimmed.isEmpty) return trimmed;
@@ -325,6 +326,7 @@ class BodockModuleIds {
   }
 
   /// Whether [id] refers to a canonical System Module (directly or via legacy alias).
+  /// Case-insensitive (`'SCHOOL'`, `'Sys-School'` → `school`).
   static bool isSystemModule(String id) =>
-      systemModules.contains(canonicalize(id));
+      systemModules.contains(canonicalize(id).toLowerCase());
 }

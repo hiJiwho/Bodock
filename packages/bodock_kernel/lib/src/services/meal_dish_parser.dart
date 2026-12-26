@@ -193,11 +193,21 @@ class BodockMealDishParser {
   }
 
   static BodockParsedDish _parseMap(Map<dynamic, dynamic> map) {
-    final rawField = map['raw']?.toString().trim();
-    final nameField = (map['name'] ?? map['dish'] ?? map['title'] ?? rawField ?? '')
-        .toString()
-        .trim();
-    final raw = (rawField != null && rawField.isNotEmpty) ? rawField : nameField;
+    String? nonBlank(Object? value) {
+      if (value == null) return null;
+      final text = value.toString().trim();
+      return text.isEmpty ? null : text;
+    }
+
+    final rawField = nonBlank(map['raw']);
+    // Treat blank name/dish/title fields as missing so a map like
+    // `{'name': '  ', 'raw': '현미밥(1)'}` still resolves its dish name.
+    final nameField = nonBlank(map['name']) ??
+        nonBlank(map['dish']) ??
+        nonBlank(map['title']) ??
+        rawField ??
+        '';
+    final raw = rawField ?? nameField;
 
     // Extract any embedded NEIS codes from the name string itself.
     final fromName = _parseRawString(nameField);
