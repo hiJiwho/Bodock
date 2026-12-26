@@ -30,7 +30,7 @@ void main() {
       final item = LauncherItem(
         id: 1,
         title: 'Test',
-        itemType: LauncherSettings.itemTypeApplication,
+        itemType: LauncherItem.itemTypeApplication,
         cellX: 0,
         cellY: 0,
         colorValue: 0xFF2196F3,
