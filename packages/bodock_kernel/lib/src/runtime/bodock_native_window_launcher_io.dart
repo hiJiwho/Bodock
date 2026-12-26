@@ -104,6 +104,17 @@ class BodockNativeWindowLauncher {
     String? url,
   }) {
     final canonicalId = BodockModuleIds.canonicalize(moduleId.trim());
+    // S3-02: Store must always open as an in-app modal dialog, never as a
+    // detached OS sub-window process (which creates a stray taskbar icon and
+    // has no standalone Store renderer).
+    if (canonicalId == 'store' || canonicalId == 'sys-store') {
+      return Future<BodockNativeWindowLaunchResult>.value(
+        const BodockNativeWindowLaunchResult(
+          launched: false,
+          error: 'Store must open as an in-app modal dialog',
+        ),
+      );
+    }
     final singletonKey = _singletonKeyFor(canonicalId, url);
     final inFlight = _inFlightLaunches[singletonKey];
     if (inFlight != null) {

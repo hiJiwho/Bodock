@@ -878,6 +878,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   int? _totalPages;
   bool _isClosing = false;
   int _subModalOpenCount = 0;
+  int _hotspotIdCounter = 0;
   double? _lastSurfacePointerRx;
   double? _lastSurfacePointerRy;
   int _lastSurfacePointerAtMs = 0;
@@ -2567,7 +2568,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           ? 'memo://note'
           : result.url;
       final spot = BodockTbpHotspot(
-        id: existing?.id ?? 'hs_${DateTime.now().millisecondsSinceEpoch}',
+        id: existing?.id ?? 'hs_${DateTime.now().millisecondsSinceEpoch}_${++_hotspotIdCounter}',
         page: existing?.page ?? _currentPage,
         pageHash: existing?.pageHash,
         dhash: existing?.dhash ??
@@ -2603,25 +2604,29 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     await _withSubModal(
       () => showDialog<void>(
         context: context,
+        useRootNavigator: false,
         builder: (ctx) => _HotspotsListDialog(
         currentPage: _currentPage,
         currentDhash: _currentDhash,
         getActiveHotspots: () => _activeHotspots,
         onOpenHotspotUrl: widget.onOpenHotspotUrl,
         onDeleteHotspot: (id) async {
+          if (!mounted) return;
           setState(() {
             _hotspots.removeWhere((h) => h.id == id);
           });
           await _saveCurrentState();
         },
         onAddHotspot: (title, rawUrl) async {
+          if (!mounted) return;
           final offsetCount = _activeHotspots.length;
           final rx = (0.2 + (offsetCount % 5) * 0.14).clamp(0.1, 0.88);
           final ry = (0.22 + (offsetCount ~/ 5) * 0.14).clamp(0.15, 0.82);
           final hs = BodockTbpHotspot(
-            id: 'hs_${DateTime.now().millisecondsSinceEpoch}',
+            id: 'hs_${DateTime.now().millisecondsSinceEpoch}_${++_hotspotIdCounter}',
             page: _currentPage,
             dhash: _currentDhash.isNotEmpty ? _currentDhash : null,
+            pageDhash64: _currentPageDhash64.length == 16 ? _currentPageDhash64 : null,
             rx: rx,
             ry: ry,
             type: 'url',

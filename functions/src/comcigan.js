@@ -613,10 +613,14 @@ async function postComciJson(buildBody, invalidJsonMessage) {
       }
       return { json, ctx };
     } catch (err) {
-      cachedSession = null;
-      cachedSessionAt = 0;
-      cachedSessionInFlight = null;
-      if (!fromCache || attempt > 0) {
+      const isTransientTimeout =
+        err && (err.name === 'AbortError' || err.name === 'TimeoutError');
+      if (!isTransientTimeout) {
+        cachedSession = null;
+        cachedSessionAt = 0;
+        cachedSessionInFlight = null;
+      }
+      if (isTransientTimeout || !fromCache || attempt > 0) {
         throw err;
       }
       const refreshed = await getComciSession({ forceRefresh: true });
@@ -653,7 +657,10 @@ async function fetchComciganRawTimetable(schoolCode, weekOffset = 0) {
     'Invalid JSON from Comcigan timetable endpoint'
   );
   const result = { tt: json, ctx };
-  writeTtlCache(timetableCache, cacheKey, result);
+  const structure = resolveComciganStructure(json, ctx?.xorKey || '');
+  if (structure && structure.primaryGrid) {
+    writeTtlCache(timetableCache, cacheKey, result);
+  }
   return result;
 }
 
@@ -1194,11 +1201,25 @@ export default {
         }
       }
 
+      const NEIS_OFFICE_REGION_MAP = {
+        B10: '서울', C10: '부산', D10: '대구', E10: '인천', F10: '광주',
+        G10: '대전', H10: '울산', I10: '세종', J10: '경기', K10: '강원',
+        M10: '충북', N10: '충남', P10: '전북', Q10: '전남', R10: '경북',
+        S10: '경남', T10: '제주',
+      };
+      const normalizeRegionHint = (rawRegion) => {
+        const upper = String(rawRegion || '').trim().toUpperCase();
+        if (NEIS_OFFICE_REGION_MAP[upper]) return NEIS_OFFICE_REGION_MAP[upper];
+        return String(rawRegion || '').replace(/(특별시|광역시|특별자치시|특별자치도|도|교육청)/g, '').trim();
+      };
+
       if (path === '/api/comcigan/by-teacher') {
         const region = (url.searchParams.get('region') || '').trim().slice(0, MAX_QUERY_LEN);
+        const regionHint = normalizeRegionHint(region);
         const school = (url.searchParams.get('school') || '').trim().slice(0, MAX_QUERY_LEN);
         const teacher = (url.searchParams.get('teacher') || '').trim().slice(0, MAX_QUERY_LEN);
         const directCode = parsePositiveInt(url.searchParams.get('code'), 0);
+        const offset = parseWeekOffsetParam(url.searchParams.get('offset'));
         const anonymousMatchKey = toAnonymousTeacherKey(teacher);
         if ((!school && !directCode) || !teacher) {
           return buildFallbackResponse('school(또는 code), teacher 파라미터가 필요합니다.', {
@@ -1210,7 +1231,7 @@ export default {
           let matched = directCode > 0 ? { code: directCode, name: school, region } : null;
           if (!matched) {
             const schools = await searchComciganSchools(school);
-            matched = schools.find((s) => !region || String(s.region || '').includes(region)) || schools[0] || null;
+            matched = schools.find((s) => !regionHint || String(s.region || '').includes(regionHint)) || schools[0] || null;
           }
           if (!matched || !matched.code) {
             return buildFallbackResponse('컴시간 학교 미등록(NEIS 폴백 권장)', {
@@ -1218,7 +1239,7 @@ export default {
               anonymousMatchKey,
             });
           }
-          const { tt, ctx } = await fetchComciganRawTimetable(matched.code);
+          const { tt, ctx } = await fetchComciganRawTimetable(matched.code, offset);
           const extracted = extractTeacherPeriodsFromRaw(tt, teacher, ctx.xorKey);
           return jsonResp(
             {
@@ -1260,7 +1281,7 @@ export default {
           if (candidates.length === 0 && shortName !== school) {
             candidates = await searchComciganSchools(shortName);
           }
-          const regionShort = region.replace(/(특별시|광역시|특별자치시|특별자치도|도|교육청)/g, '').trim();
+          const regionShort = normalizeRegionHint(region);
           const filtered = regionShort
             ? candidates.filter((c) => c.region.includes(regionShort) || region.includes(c.region))
             : candidates;

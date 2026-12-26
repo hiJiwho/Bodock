@@ -105,7 +105,7 @@ if (Test-Path $AppIcon) {
 
 $CompilerArgs += $SourceCs
 
-Write-Host "=== Building Bo-dock Windows Online Installer (v$AppVersion) ===" -ForegroundColor Cyan
+Write-Host "=== Building Bodock Windows Online Installer (v$AppVersion) ===" -ForegroundColor Cyan
 & $CSharpCompiler @CompilerArgs
 if ($LASTEXITCODE -ne 0) {
   throw "Compilation failed for BoDockInstaller.cs"

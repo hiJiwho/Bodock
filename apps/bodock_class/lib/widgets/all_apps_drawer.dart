@@ -1404,11 +1404,10 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         _dismissDrawer();
         WidgetsBinding.instance.scheduleFrame();
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (targetModId == 'sys-store' && storeFn != null) {
+          final isStore = targetModId == 'sys-store' || targetModId == 'store';
+          if (isStore && storeFn != null) {
             storeFn();
-          } else if (targetModId != null &&
-              targetModId != 'sys-store' &&
-              openFn != null) {
+          } else if (targetModId != null && !isStore && openFn != null) {
             openFn(targetModId);
           } else {
             widget.onLaunch(item);

@@ -60,6 +60,7 @@ foreach ($d in $dirs) {
   Get-ChildItem -Path $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
     $name = [System.IO.Path]::GetFileNameWithoutExtension($_.Name)
     if ($name -match 'uninstall|제거|readme|help') { return }
+    if (($name -replace '[\s_-]+', '').ToLowerInvariant() -eq 'bodock') { return }
     $key = $name.ToLowerInvariant()
     if ($seen.ContainsKey($key)) { return }
     $seen[$key] = $true
@@ -141,6 +142,35 @@ $out | Sort-Object name | ConvertTo-Json -Compress
           .whenComplete(() => _inFlightMacOsScan = null);
     }
     return const [];
+  }
+
+  /// S3-04: Returns true when a scanned OS shortcut/bundle represents Bodock
+  /// itself (e.g. legacy `Bo-dock.lnk`, `Bodock.lnk`, or `Bo-dock.exe`) so the
+  /// All Apps "Windows 앱" / macOS tab does not list Bodock recursively.
+  @visibleForTesting
+  static bool isSelfBodockDesktopApp(
+    String name, {
+    String? launchPath,
+    String? targetPath,
+  }) {
+    final compact = name
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s_-]+'), '');
+    if (compact == 'bodock') return true;
+    for (final raw in <String?>[launchPath, targetPath]) {
+      final norm = (raw ?? '').trim().toLowerCase().replaceAll('/', '\\');
+      if (norm.isEmpty) continue;
+      if (norm.endsWith('\\bo-dock.exe') ||
+          norm.endsWith('\\bodock.exe') ||
+          norm.endsWith('\\bo-dock.lnk') ||
+          norm.endsWith('\\bodock.lnk') ||
+          norm.endsWith('\\bo-dock.app') ||
+          norm.endsWith('\\bodock.app')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @visibleForTesting
@@ -228,19 +258,24 @@ $out | Sort-Object name | ConvertTo-Json -Compress
         final decoded = jsonDecode(raw);
         final list = decoded is List ? decoded : [decoded];
         var id = -5000;
-        return list.whereType<Map>().map((m) {
+        final items = <LauncherItem>[];
+        for (final m in list.whereType<Map>()) {
           final name = (m['name'] ?? '').toString();
           final path = (m['path'] ?? '').toString();
+          if (isSelfBodockDesktopApp(name, launchPath: path)) continue;
           final iconB64 = m['iconBase64'] as String?;
-          return LauncherItem(
-            id: id--,
-            title: name,
-            itemType: AospFavorites.itemTypeApplication,
-            packageName: 'win:$path',
-            iconBase64: iconB64,
-            colorValue: 0xFF334155,
+          items.add(
+            LauncherItem(
+              id: id--,
+              title: name,
+              itemType: AospFavorites.itemTypeApplication,
+              packageName: 'win:$path',
+              iconBase64: iconB64,
+              colorValue: 0xFF334155,
+            ),
           );
-        }).toList();
+        }
+        return items;
       } catch (e) {
         debugPrint(
           '[DesktopSystemApps] Windows app scan attempt $attempt/$maxAttempts '
@@ -317,6 +352,7 @@ $out | Sort-Object name | ConvertTo-Json -Compress
             .where((s) => s.isNotEmpty)
             .last
             .replaceAll('.app', '');
+        if (isSelfBodockDesktopApp(baseName, launchPath: entity.path)) continue;
         if (!seen.add(baseName.toLowerCase())) continue;
 
         String? iconB64;

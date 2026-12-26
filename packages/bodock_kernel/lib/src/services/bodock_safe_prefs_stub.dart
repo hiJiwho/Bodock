@@ -44,6 +44,7 @@ class BodockSafePrefsGuard {
 
   static const String defaultCompanyDir = 'com.launcher3';
   static const String defaultProductDir = 'Bo-dock';
+  static const String splitProductDir = 'Bodock';
   static const String defaultPrefsFileName = 'shared_preferences.json';
   static const String defaultRecoveryLogFileName =
       'shared_preferences_recovery.log';
@@ -66,8 +67,15 @@ class BodockSafePrefsGuard {
   static String? resolveDefaultWindowsPrefsPath({
     Map<String, String>? envOverride,
     bool forceWindows = false,
+    String productDir = defaultProductDir,
   }) =>
       null;
+
+  static bool migrateSplitProductPrefsSync({
+    String? canonicalPrefsPath,
+    String? splitPrefsPath,
+  }) =>
+      false;
 
   static String? inspectCorruptionReason(List<int> bytes) => null;
 

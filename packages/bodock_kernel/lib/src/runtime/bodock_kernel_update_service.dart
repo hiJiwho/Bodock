@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
@@ -167,6 +168,7 @@ Future<http.Response> bodockHttpGet(
   int retries = 1,
   Duration retryDelay = const Duration(milliseconds: 300),
   http.Client? client,
+  int? maxBytes,
 }) async {
   final mergedHeaders = <String, String>{
     'User-Agent': bodockBrowserUserAgent,
@@ -177,10 +179,47 @@ Future<http.Response> bodockHttpGet(
   var attempt = 0;
   while (true) {
     try {
-      final req = client != null
-          ? client.get(uri, headers: mergedHeaders)
-          : http.get(uri, headers: mergedHeaders);
-      return await req.timeout(timeout);
+      if (maxBytes == null) {
+        final req = client != null
+            ? client.get(uri, headers: mergedHeaders)
+            : http.get(uri, headers: mergedHeaders);
+        return await req.timeout(timeout);
+      }
+      final ownsClient = client == null;
+      final activeClient = client ?? http.Client();
+      try {
+        final request = http.Request('GET', uri)..headers.addAll(mergedHeaders);
+        final streamed = await activeClient.send(request).timeout(timeout);
+        final declaredLength = streamed.contentLength;
+        if (declaredLength != null && declaredLength > maxBytes) {
+          await streamed.stream.drain<void>().catchError((_) {});
+          throw FormatException(
+            '다운로드 파일 크기($declaredLength바이트)가 허용 한도($maxBytes바이트)를 초과했습니다.',
+          );
+        }
+        final builder = BytesBuilder(copy: false);
+        var received = 0;
+        await for (final chunk in streamed.stream.timeout(timeout)) {
+          received += chunk.length;
+          if (received > maxBytes) {
+            throw FormatException(
+              '다운로드 파일 크기가 허용 한도($maxBytes바이트)를 초과했습니다.',
+            );
+          }
+          builder.add(chunk);
+        }
+        return http.Response.bytes(
+          builder.takeBytes(),
+          streamed.statusCode,
+          request: streamed.request,
+          headers: streamed.headers,
+          isRedirect: streamed.isRedirect,
+          persistentConnection: streamed.persistentConnection,
+          reasonPhrase: streamed.reasonPhrase,
+        );
+      } finally {
+        if (ownsClient) activeClient.close();
+      }
     } on TimeoutException {
       if (attempt >= retries) rethrow;
     } on SocketException {

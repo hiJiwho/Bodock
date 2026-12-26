@@ -137,7 +137,7 @@ class BodockAbSlotStore {
   File get _indexFile =>
       File('${rootDir!.path}${Platform.pathSeparator}ab_index.json');
 
-  Future<void> init() async {
+  Future<void> init({bool createDirIfMissing = true}) async {
     if (isWebStore) {
       try {
         final rawStr = await bodockWebLoadModulePackage(_webIndexKey);
@@ -161,6 +161,7 @@ class BodockAbSlotStore {
       return;
     }
     if (!await rootDir!.exists()) {
+      if (!createDirIfMissing) return;
       await rootDir!.create(recursive: true);
     }
     if (await _indexFile.exists()) {

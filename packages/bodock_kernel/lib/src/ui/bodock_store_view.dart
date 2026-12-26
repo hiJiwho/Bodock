@@ -1,4 +1,4 @@
-import 'dart:async' show FutureOr;
+import 'dart:async' show FutureOr, unawaited;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -16,6 +16,7 @@ import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_modal_overlay_registry.dart';
 import 'bodock_module_launcher.dart';
 
 /// Bodock Module Store & Central Update Manager — used in unified Bodock.
@@ -70,6 +71,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   bool _favoritesOnly = false;
   bool _recentOnly = false;
   final Set<String> _busyIds = {};
+  int _refreshSeq = 0;
   bool _loading = false;
   bool _updatingAll = false;
   String? _error;
@@ -77,7 +79,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _loading = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_refresh());
+      }
+    });
   }
 
   @override
@@ -268,16 +275,19 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       if (_isHiddenModule(upd)) continue;
       final key = _normalizeStoreModuleId(upd.id);
       final existing = byKey[key];
-      if (existing == null || _compareVersions(upd.version, existing.version) > 0) {
+      if (existing == null ||
+          BodockModuleManager.isNewerVersion(upd.version, existing.version)) {
         byKey[key] = upd;
       }
     }
     for (final mod in _dedupeCatalog(allCatalog)) {
       final key = _normalizeStoreModuleId(mod.id);
       final installed = _findInstalledModule(mod);
-      if (installed != null && _compareVersions(mod.version, installed.version) > 0) {
+      if (installed != null &&
+          BodockModuleManager.isNewerVersion(mod.version, installed.version)) {
         final existing = byKey[key];
-        if (existing == null || _compareVersions(mod.version, existing.version) > 0) {
+        if (existing == null ||
+            BodockModuleManager.isNewerVersion(mod.version, existing.version)) {
           byKey[key] = mod;
         }
       }
@@ -568,16 +578,24 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _refresh() async {
+    if (!mounted) return;
+    final seq = ++_refreshSeq;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      await widget.manager.checkAllUpdates();
+      await widget.manager
+          .checkAllUpdates()
+          .timeout(const Duration(seconds: 12));
     } catch (e) {
-      _error = '레지스트리를 불러오지 못했습니다: $e';
+      if (mounted && seq == _refreshSeq) {
+        _error = '레지스트리를 불러오지 못했습니다: $e';
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _refreshSeq) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -680,13 +698,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     BodockModuleManifest module, {
     required bool isUpdate,
   }) async {
-    if (_busyIds.contains(module.id)) return;
-    if (!isUpdate && module.isThirdParty && module.permissions.isNotEmpty) {
-      final allowed = await _confirmThirdPartyPermissions(module);
-      if (!allowed || !mounted) return;
-    }
-    setState(() => _busyIds.add(module.id));
+    final busyKey = _normalizeStoreModuleId(module.id);
+    if (_updatingAll || _busyIds.contains(busyKey)) return;
+    setState(() => _busyIds.add(busyKey));
     try {
+      if (!isUpdate && module.isThirdParty && module.permissions.isNotEmpty) {
+        final allowed = await _confirmThirdPartyPermissions(module);
+        if (!allowed || !mounted) return;
+      }
       if (isUpdate) {
         await widget.manager.updateModule(module);
         final updated = _findInstalledModule(module) ?? module;
@@ -727,11 +746,15 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           moduleName: module.name,
           isUpdate: isUpdate,
           error: e,
-          onRetry: () => _installOrUpdate(module, isUpdate: isUpdate),
+          onRetry: () {
+            if (!mounted) return;
+            _installOrUpdate(module, isUpdate: isUpdate);
+          },
         );
       }
     } finally {
-      if (mounted) setState(() => _busyIds.remove(module.id));
+      _busyIds.remove(busyKey);
+      if (mounted) setState(() {});
     }
   }
 
@@ -849,6 +872,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _updateAll({List<BodockModuleManifest>? targets}) async {
+    if (_updatingAll) return;
     final allCatalog = widget.manager.allCatalogModules.isNotEmpty
         ? widget.manager.allCatalogModules
         : widget.manager.installedModules;
@@ -904,7 +928,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               ? SnackBarAction(
                   label: '실패 항목 재시도',
                   textColor: Colors.white,
-                  onPressed: () => _updateAll(targets: failedMods),
+                  onPressed: () {
+                    if (!mounted) return;
+                    _updateAll(targets: failedMods);
+                  },
                 )
               : null,
         ),
@@ -975,11 +1002,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     );
     if (confirmed != true || !mounted) return;
 
-    setState(() => _busyIds.add(mod.id));
+    final busyKey = _normalizeStoreModuleId(mod.id);
+    if (_updatingAll || _busyIds.contains(busyKey)) return;
+    setState(() => _busyIds.add(busyKey));
     try {
       await widget.manager.uninstallModule(mod.id);
       if (widget.onModuleInstalled != null) {
-        await widget.onModuleInstalled!(mod);
+        try {
+          await widget.onModuleInstalled!(mod);
+        } catch (cbErr) {
+          debugPrint('[BodockStoreView] onModuleInstalled(${mod.id}) after uninstall error: $cbErr');
+        }
       }
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -1000,7 +1033,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busyIds.remove(mod.id));
+      _busyIds.remove(busyKey);
+      if (mounted) setState(() {});
     }
   }
 
@@ -1150,8 +1184,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           return CallbackShortcuts(
             bindings: <ShortcutActivator, VoidCallback>{
               if (widget.onClose != null)
-                const SingleActivator(LogicalKeyboardKey.escape):
-                    widget.onClose!,
+                const SingleActivator(LogicalKeyboardKey.escape): () {
+                  if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;
+                  final route = ModalRoute.of(context);
+                  if (route != null && !route.isCurrent) return;
+                  widget.onClose!();
+                },
               const SingleActivator(LogicalKeyboardKey.pageDown): () =>
                   _scrollByPage(_activeScrollController, direction: 1),
               const SingleActivator(LogicalKeyboardKey.pageUp): () =>
@@ -2086,7 +2124,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         for (final m in filtered) _normalizeStoreModuleId(m.id): m,
       };
       filtered = recents
-          .map((id) => byId[id])
+          .map((id) => byId[_normalizeStoreModuleId(id)])
           .whereType<BodockModuleManifest>()
           .toList(growable: false);
     }
@@ -2428,7 +2466,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               targetRemote.version,
               installedVersion,
             ));
-    final busy = _busyIds.contains(mod.id) || _updatingAll;
+    final busy = _busyIds.contains(_normalizeStoreModuleId(mod.id)) || _updatingAll;
 
     final versionLabel = isInstalled
         ? (hasUpdate
@@ -2743,6 +2781,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
   final TextEditingController _inputController = TextEditingController();
   String _mode = 'url'; // 'url' | 'file'
   bool _submitting = false;
+  bool _pickingFile = false;
   String? _dialogError;
   BodockBdmInstallDiagnostic? _dialogDiagnostic;
   BodockPickedFile? _pickedFile;
@@ -2757,7 +2796,8 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
   }
 
   Future<void> _handlePickFile() async {
-    if (_submitting) return;
+    if (_submitting || _pickingFile) return;
+    _pickingFile = true;
     try {
       final picker = widget.onPickLocalFile ??
           () => bodockWebPickFile(accept: '.web.BDM,.web.bdm,.BDM,.bdm');
@@ -2776,10 +2816,13 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
           _dialogDiagnostic = null;
         });
       }
+    } finally {
+      _pickingFile = false;
     }
   }
 
   Future<void> _handleInstall() async {
+    if (_submitting) return;
     final raw = _inputController.text.trim();
     if (_mode == 'url' && raw.isEmpty) {
       setState(() {
@@ -2818,7 +2861,11 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
       }
       final onInstalled = widget.onModuleInstalled;
       if (onInstalled != null) {
-        await onInstalled(mod);
+        try {
+          await onInstalled(mod);
+        } catch (cbErr) {
+          debugPrint('[BodockStoreView] thirdParty onModuleInstalled(${mod.id}) error: $cbErr');
+        }
       }
       if (mounted) {
         Navigator.maybeOf(context)?.pop(mod);
@@ -2974,6 +3021,11 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                     ? null
                                     : (_) => setState(() {
                                           _mode = 'url';
+                                          if (_pickedFile != null &&
+                                              _inputController.text ==
+                                                  _pickedFile!.name) {
+                                            _inputController.clear();
+                                          }
                                           _dialogError = null;
                                           _dialogDiagnostic = null;
                                         }),
@@ -3127,6 +3179,15 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                   ),
                                 ),
                               ),
+                              onChanged: (_) {
+                                if (_dialogError != null ||
+                                    _dialogDiagnostic != null) {
+                                  setState(() {
+                                    _dialogError = null;
+                                    _dialogDiagnostic = null;
+                                  });
+                                }
+                              },
                               onSubmitted: (_) {
                                 if (!_submitting) _handleInstall();
                               },
@@ -3489,14 +3550,24 @@ BodockBdmInstallDiagnostic diagnoseBdmInstallError(
       raw.contains('HandshakeException') ||
       raw.contains('TlsException') ||
       raw.contains('ClientException') ||
-      raw.contains('Failed host lookup');
+      raw.contains('Failed host lookup') ||
+      lower.contains('xmlhttprequest') ||
+      lower.contains('cors') ||
+      lower.contains('failed to fetch') ||
+      lower.contains('networkerror') ||
+      lower.contains('connection refused') ||
+      lower.contains('connection reset') ||
+      lower.contains('connection closed') ||
+      lower.contains('network is unreachable');
   final isPlainJson = !isNetworkOrHttp &&
       (raw.contains('평문 JSON') ||
           (raw.contains('FormatException') &&
               raw.contains('.web.BDM') &&
               raw.contains('ZIP')));
-  final isBdecHeader = lower.contains('bdec') || raw.contains('매직 헤더');
-  final isShaMismatch = RegExp(r'sha[-_ ]?256', caseSensitive: false).hasMatch(raw);
+  final isBdecHeader = !isNetworkOrHttp &&
+      (lower.contains('bdec') || raw.contains('매직 헤더'));
+  final isShaMismatch = !isNetworkOrHttp &&
+      RegExp(r'sha[-_ ]?256', caseSensitive: false).hasMatch(raw);
   final isInvalidZip = !isNetworkOrHttp &&
       (raw.contains('Invalid ZIP') ||
           raw.contains('EOCD') ||
@@ -3507,6 +3578,8 @@ BodockBdmInstallDiagnostic diagnoseBdmInstallError(
           raw.contains('비어 있는 패키지') ||
           raw.contains('허용 한도') ||
           raw.contains('크기 제한') ||
+          raw.contains('크기 상한') ||
+          lower.contains('toolarge') ||
           raw.contains('형식이 올바르지 않습니다') ||
           lower.contains('archiveexception') ||
           lower.contains('central directory') ||

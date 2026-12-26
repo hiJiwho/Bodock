@@ -362,20 +362,25 @@ class BodockModuleManager extends ChangeNotifier {
   /// Auto-creates and attaches a persistent [BodockAbSlotStore] +
   /// [BodockRootBridge] + [BodockEvcRuntime] on both Web (memory + IndexedDB)
   /// and native platforms.
-  Future<BodockEvcRuntime?> _ensureEvcRuntimeAttached() async {
+  Future<BodockEvcRuntime?> _ensureEvcRuntimeAttached({
+    bool readOnly = false,
+  }) async {
+    if (_disposed) return null;
     if (_evcRuntime != null) return _evcRuntime;
     try {
       final BodockAbSlotStore abStore;
       if (kIsWeb) {
         abStore = BodockAbSlotStore.web();
       } else {
-        final root = await _modulesRootDir();
+        final root = await _modulesRootDir(createIfMissing: !readOnly);
+        if (_disposed) return null;
         final abDir = Directory(
           '${root.path}${Platform.pathSeparator}ab_slots',
         );
         abStore = BodockAbSlotStore(abDir);
       }
-      await abStore.init();
+      await abStore.init(createDirIfMissing: !readOnly);
+      if (_disposed) return null;
       final bridge = BodockRootBridge(
         hostMode: hostMode,
         kernelVersion: kernelVersion,
@@ -387,7 +392,16 @@ class BodockModuleManager extends ChangeNotifier {
         },
       );
       await bridge.init();
+      if (_disposed) {
+        unawaited(bridge.dispose());
+        return null;
+      }
       final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+      if (_disposed) {
+        runtime.dispose();
+        unawaited(bridge.dispose());
+        return null;
+      }
       attachEvcRuntime(runtime, owned: true);
       return runtime;
     } catch (e) {
@@ -1021,6 +1035,32 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _recentModulesPrefKey = 'bodock_recent_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
   static const String _oobeProfilePrefKey = 'bodock_oobe_profile_v1';
+
+  /// S3-03: Parses legacy/mixed OOBE completion flags (`bool`, `1`, `'true'`).
+  @visibleForTesting
+  static bool? parseOobeCompletedFlag(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    if (raw is String) {
+      final norm = raw.trim().toLowerCase();
+      if (norm == 'true' || norm == '1' || norm == 'yes') return true;
+      if (norm == 'false' || norm == '0' || norm == 'no') return false;
+    }
+    return null;
+  }
+
+  static bool _resolveLegacyOobeFallback(SharedPreferences prefs) {
+    for (final key in const <String>[
+      'oobeCompleted',
+      'bodock_oobe_completed',
+      'oobe_completed',
+    ]) {
+      final parsed = parseOobeCompletedFlag(prefs.get(key));
+      if (parsed == true) return true;
+    }
+    return false;
+  }
   static const String _lowSpecModePrefKey = 'bodock_low_spec_mode_v1';
   static const String _sysSchoolProfileKvKey = 'sys_school_profile_v1';
   static const String _sysAuthSessionMirrorKey = 'sys_auth_session_v1';
@@ -2206,6 +2246,9 @@ class BodockModuleManager extends ChangeNotifier {
     if (_pendingRtdbWrites.isNotEmpty) {
       unawaited(flushPendingRtdbWrites());
     }
+    if (_installedPersistDirty) {
+      unawaited(flushPendingInstalledPersist());
+    }
     if (_userRole == 'class' && _schoolId.trim().isNotEmpty) {
       if (_classroomAlertTimer != null) {
         unawaited(_pollClassroomAlerts());
@@ -2281,18 +2324,34 @@ class BodockModuleManager extends ChangeNotifier {
     DateTime now,
   ) {
     if (cached == null || cached.isEmpty) return true;
+    // Normalize UTC timestamps to KST (UTC+9) so overseas/UTC hosts roll over
+    // on Korean midnight/Monday boundaries while preserving local DateTime inputs.
+    final kstNow = now.isUtc ? now.add(const Duration(hours: 9)) : now;
+    final base = DateTime(kstNow.year, kstNow.month, kstNow.day);
+    final monday = base.subtract(Duration(days: base.weekday - 1));
+    final friday = monday.add(const Duration(days: 4));
+    final expectedFrom = _formatYmd(monday);
+    final expectedTo = _formatYmd(friday);
+
     final fromRaw =
         (cached['weekFromYmd'] ?? cached['weekFromMd'])?.toString().trim() ??
             '';
     final toRaw =
         (cached['weekToYmd'] ?? cached['weekToMd'])?.toString().trim() ?? '';
-    if (fromRaw.isEmpty && toRaw.isEmpty) return false;
-
-    final base = DateTime(now.year, now.month, now.day);
-    final monday = base.subtract(Duration(days: base.weekday - 1));
-    final friday = monday.add(const Duration(days: 4));
-    final expectedFrom = _formatYmd(monday);
-    final expectedTo = _formatYmd(friday);
+    if (fromRaw.isEmpty && toRaw.isEmpty) {
+      final updatedRaw = cached['updatedAt']?.toString().trim();
+      if (updatedRaw != null && updatedRaw.isNotEmpty) {
+        final parsed = DateTime.tryParse(updatedRaw);
+        if (parsed != null) {
+          final updatedKst =
+              parsed.isUtc ? parsed.add(const Duration(hours: 9)) : parsed;
+          final updatedDay =
+              DateTime(updatedKst.year, updatedKst.month, updatedKst.day);
+          if (updatedDay.isBefore(monday)) return true;
+        }
+      }
+      return false;
+    }
 
     if (fromRaw.isNotEmpty && fromRaw != expectedFrom) return true;
     if (toRaw.isNotEmpty && toRaw != expectedTo) return true;
@@ -3828,16 +3887,26 @@ class BodockModuleManager extends ChangeNotifier {
     return false;
   }
 
+  static final RegExp _digitsOnlyRe = RegExp(r'^\d+$');
+
   static int _comparePreRelease(String a, String b) {
-    final aParts = a.split('.');
-    final bParts = b.split('.');
+    final aParts = a
+        .split('.')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final bParts = b
+        .split('.')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
     final minLen =
         aParts.length < bParts.length ? aParts.length : bParts.length;
     for (var i = 0; i < minLen; i++) {
-      final ap = aParts[i].trim();
-      final bp = bParts[i].trim();
-      final aNum = int.tryParse(ap);
-      final bNum = int.tryParse(bp);
+      final ap = aParts[i];
+      final bp = bParts[i];
+      final aNum = _digitsOnlyRe.hasMatch(ap) ? BigInt.tryParse(ap) : null;
+      final bNum = _digitsOnlyRe.hasMatch(bp) ? BigInt.tryParse(bp) : null;
       if (aNum != null && bNum != null) {
         if (aNum != bNum) return aNum.compareTo(bNum);
       } else if (aNum != null && bNum == null) {
@@ -3866,13 +3935,14 @@ class BodockModuleManager extends ChangeNotifier {
     String? preRelease;
     final dashIdx = cleaned.indexOf('-');
     if (dashIdx != -1) {
-      preRelease = cleaned.substring(dashIdx + 1).trim();
+      final candidate = cleaned.substring(dashIdx + 1).trim();
+      preRelease = candidate.isEmpty ? null : candidate;
       cleaned = cleaned.substring(0, dashIdx);
     }
-    final core = cleaned
-        .split('.')
-        .map((part) => int.tryParse(part.trim()) ?? 0)
-        .toList();
+    final core = cleaned.split('.').map((part) {
+      final parsed = int.tryParse(part.trim()) ?? 0;
+      return parsed < 0 ? 0 : parsed;
+    }).toList();
     while (core.length < 3) {
       core.add(0);
     }
@@ -3960,10 +4030,13 @@ class BodockModuleManager extends ChangeNotifier {
           _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
           _teacherId = decoded['teacherId']?.toString() ?? '';
           _schoolCode = decoded['schoolCode']?.toString() ?? '';
-          _oobeCompleted = decoded['oobeCompleted'] == true;
+          final parsedOobe = parseOobeCompletedFlag(decoded['oobeCompleted']);
+          _oobeCompleted = parsedOobe ?? _resolveLegacyOobeFallback(prefs);
         } catch (err) {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
+      } else if (_resolveLegacyOobeFallback(prefs)) {
+        _oobeCompleted = true;
       }
 
       final loadedTimetable =
@@ -3997,7 +4070,8 @@ class BodockModuleManager extends ChangeNotifier {
     }
 
     _registerBuiltInBridgeServices();
-    await _ensureEvcRuntimeAttached();
+    await _ensureEvcRuntimeAttached(readOnly: true);
+    if (_disposed) return;
     notifyListeners();
   }
 
@@ -4063,7 +4137,8 @@ class BodockModuleManager extends ChangeNotifier {
           _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
           _teacherId = decoded['teacherId']?.toString() ?? '';
           _schoolCode = decoded['schoolCode']?.toString() ?? '';
-          _oobeCompleted = decoded['oobeCompleted'] == true;
+          final parsedOobe = parseOobeCompletedFlag(decoded['oobeCompleted']);
+          _oobeCompleted = parsedOobe ?? _resolveLegacyOobeFallback(prefs);
           await syscalls.kvSet(
             'sys-school',
             _sysSchoolProfileKvKey,
@@ -4072,6 +4147,8 @@ class BodockModuleManager extends ChangeNotifier {
         } catch (err) {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
+      } else if (_resolveLegacyOobeFallback(prefs)) {
+        _oobeCompleted = true;
       }
 
       final loadedTimetable =
@@ -7108,7 +7185,9 @@ class BodockModuleManager extends ChangeNotifier {
     if (officeCode.isEmpty) officeCode = _atptCode;
     if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
 
-    if (code == 0) {
+    // BDK-R40-04c: Also try by-neis / by-school when a previously cached
+    // comciganCode became stale and steps 1 & 2 failed to return a timetable.
+    {
       Map<String, dynamic>? proxyRes;
       if (officeCode.isNotEmpty && schoolCode.isNotEmpty) {
         proxyRes = await fetchComciganByNeis(
@@ -7625,8 +7704,10 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   Future<void> _storeTimetableCache(Map<String, dynamic> result) async {
+    if (_disposed) return;
     _cachedTodayTimetable = result;
     final prefs = await BodockSafePrefsGuard.safeGetInstance();
+    if (_disposed) return;
     await prefs?.setString(_cacheTodayTimetablePrefKey, jsonEncode(result));
     notifyListeners();
   }
@@ -8277,7 +8358,16 @@ class BodockModuleManager extends ChangeNotifier {
 
     final toInstall = <BodockModuleManifest>[];
     for (final remote in orderedTargets) {
-      final current = _installed[remote.id];
+      final canonicalRemoteId = BodockModuleIds.canonicalize(remote.id);
+      BodockModuleManifest? current = _installed[remote.id] ?? _installed[canonicalRemoteId];
+      if (current == null) {
+        for (final entry in _installed.values) {
+          if (BodockModuleIds.canonicalize(entry.id) == canonicalRemoteId) {
+            current = entry;
+            break;
+          }
+        }
+      }
       if (current == null) {
         toInstall.add(remote);
       } else if (isNewerVersion(remote.version, current.version)) {
@@ -8555,10 +8645,10 @@ class BodockModuleManager extends ChangeNotifier {
     return updatedCount;
   }
 
-  Future<Directory> _modulesRootDir() async {
+  Future<Directory> _modulesRootDir({bool createIfMissing = true}) async {
     final base = await getApplicationSupportDirectory();
     final dir = Directory('${base.path}${Platform.pathSeparator}bodock_modules');
-    if (!await dir.exists()) {
+    if (createIfMissing && !await dir.exists()) {
       await dir.create(recursive: true);
     }
     return dir;
@@ -8939,6 +9029,8 @@ class BodockModuleManager extends ChangeNotifier {
       final resp = await bodockHttpGet(
         uri,
         timeout: const Duration(seconds: 15),
+        client: _moduleHttpClientOverride,
+        maxBytes: 2 * 1024 * 1024,
       );
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw HttpException(
@@ -8987,6 +9079,8 @@ class BodockModuleManager extends ChangeNotifier {
       final resp = await bodockHttpGet(
         uri,
         timeout: const Duration(seconds: 25),
+        client: _moduleHttpClientOverride,
+        maxBytes: maxThirdPartyArchiveBytes,
       );
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw HttpException(
@@ -9032,18 +9126,62 @@ class BodockModuleManager extends ChangeNotifier {
   /// well as native/desktop platforms).
   /// Maximum compressed third-party archive size (64 MiB), matching Web picker limit.
   static const int maxThirdPartyArchiveBytes = 64 * 1024 * 1024;
+  static const int maxThirdPartyUncompressedBytes = 128 * 1024 * 1024;
+
+  static final RegExp _htmlLeadingCommentRe = RegExp(r'^<!--[\s\S]*?-->');
+  static final RegExp _xmlPrologRe = RegExp(r'^<\?xml[^>]*\?>', caseSensitive: false);
+  static final RegExp _htmlStartTagRe = RegExp(
+    r'^<(?:!doctype\s+html\b|html\b|head\b|body\b|script\b|meta\b|title\b|style\b)',
+    caseSensitive: false,
+  );
 
   static bool _looksLikeHtmlBytes(List<int> bytes) {
     if (bytes.isEmpty) return false;
-    final sampleLen = bytes.length > 256 ? 256 : bytes.length;
-    final head = utf8
-        .decode(bytes.sublist(0, sampleLen), allowMalformed: true)
-        .replaceFirst(RegExp(r'^\uFEFF+'), '')
-        .trimLeft()
-        .toLowerCase();
-    return head.startsWith('<!doctype html') ||
-        head.startsWith('<html') ||
-        (head.startsWith('<!--') && head.contains('<html'));
+    // Fast-return for valid ZIP (PK\x03\x04 / PK\x05\x06) or BDEC binary headers.
+    if (bytes.length >= 4) {
+      final b0 = bytes[0];
+      final b1 = bytes[1];
+      final b2 = bytes[2];
+      final b3 = bytes[3];
+      if (b0 == 0x50 && b1 == 0x4B && ((b2 == 0x03 && b3 == 0x04) || (b2 == 0x05 && b3 == 0x06))) {
+        return false;
+      }
+      if (b0 == 0x42 && b1 == 0x44 && b2 == 0x45 && b3 == 0x43) {
+        return false;
+      }
+    }
+    final sampleLen = bytes.length > 1024 ? 1024 : bytes.length;
+    String decoded;
+    if (sampleLen >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      final units = <int>[];
+      for (var i = 2; i + 1 < sampleLen; i += 2) {
+        units.add(bytes[i] | (bytes[i + 1] << 8));
+      }
+      decoded = String.fromCharCodes(units);
+    } else if (sampleLen >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      final units = <int>[];
+      for (var i = 2; i + 1 < sampleLen; i += 2) {
+        units.add((bytes[i] << 8) | bytes[i + 1]);
+      }
+      decoded = String.fromCharCodes(units);
+    } else {
+      decoded = utf8.decode(bytes.sublist(0, sampleLen), allowMalformed: true);
+    }
+    var head = decoded.replaceFirst(RegExp(r'^\uFEFF+'), '').trimLeft();
+    for (var i = 0; i < 6; i++) {
+      final cMatch = _htmlLeadingCommentRe.firstMatch(head);
+      if (cMatch != null) {
+        head = head.substring(cMatch.end).trimLeft();
+        continue;
+      }
+      final xMatch = _xmlPrologRe.firstMatch(head);
+      if (xMatch != null) {
+        head = head.substring(xMatch.end).trimLeft();
+        continue;
+      }
+      break;
+    }
+    return _htmlStartTagRe.hasMatch(head);
   }
 
   Future<BodockModuleManifest> installThirdPartyFromBytes(
@@ -9297,7 +9435,11 @@ class BodockModuleManager extends ChangeNotifier {
     await stagingDir.create(recursive: true);
 
     try {
+      var actualUncompressedBytes = 0;
       for (final file in archive) {
+        if (file.isSymbolicLink) {
+          throw StateError('Symbolic link entry rejected in $safeId: ${file.name}');
+        }
         var rawEntryName = file.name.replaceAll('\\', '/');
         if (rawEntryName.isEmpty ||
             rawEntryName.startsWith('/') ||
@@ -9318,9 +9460,16 @@ class BodockModuleManager extends ChangeNotifier {
           );
         }
         if (file.isFile) {
+          final contentBytes = file.content as List<int>;
+          actualUncompressedBytes += contentBytes.length;
+          if (actualUncompressedBytes > maxThirdPartyUncompressedBytes) {
+            throw const FormatException(
+              'ZIP uncompressed size limit exceeded (128MB 상한 초과)',
+            );
+          }
           final outFile = File(outPath);
           await outFile.parent.create(recursive: true);
-          await outFile.writeAsBytes(file.content as List<int>);
+          await outFile.writeAsBytes(contentBytes);
         } else {
           await Directory(outPath).create(recursive: true);
         }
@@ -12669,6 +12818,60 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       }
 
       if (rawComcigan == null && code > 0) {
+        // BDK-R40-04b: Try dedicated /api/comcigan/by-teacher worker endpoint first.
+        try {
+          final byTeacherUri = Uri.parse(
+            '$_comciganBaseUrl/api/comcigan/by-teacher'
+            '?code=$code'
+            '&teacher=${Uri.encodeQueryComponent(targetTeacher)}'
+            '&offset=$offset',
+          );
+          final resp = await _comciganHttpGet(byTeacherUri);
+          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+            final decoded = jsonDecode(resp.body);
+            if (decoded is Map<String, dynamic> &&
+                decoded['ok'] == true &&
+                decoded['fallback'] != true) {
+              final ttMap = decoded['timetable'];
+              if (ttMap is Map) {
+                const dayNames = ['월', '화', '수', '목', '금'];
+                final weekly = <String, List<Map<String, dynamic>>>{};
+                var totalCount = 0;
+                for (var d = 0; d < 5; d++) {
+                  final rawDay = ttMap[dayNames[d]];
+                  final list = <Map<String, dynamic>>[];
+                  if (rawDay is List) {
+                    for (final item in rawDay) {
+                      if (item is Map) {
+                        list.add(Map<String, dynamic>.from(item));
+                      }
+                    }
+                  }
+                  weekly['${d + 1}'] = list;
+                  totalCount += list.length;
+                }
+                if (totalCount > 0) {
+                  final result = <String, dynamic>{
+                    'ok': true,
+                    'fallback': false,
+                    'degraded': false,
+                    'source': decoded['source'] ?? 'comcigan-v2-teacher',
+                    'teacher': targetTeacher,
+                    'anonymousMatchKey':
+                        decoded['anonymousMatchKey'] ?? anonymousMatchKey,
+                    'comciganCode': code,
+                    'offset': offset,
+                    'weekly': weekly,
+                  };
+                  _cachedTeacherTimetable = result;
+                  return result;
+                }
+              }
+            }
+          }
+        } on Object catch (err) {
+          debugPrint('[BodockModuleManager] by-teacher fallback skipped: $err');
+        }
         try {
           final uri = Uri.parse(
             '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
@@ -12937,6 +13140,12 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   bool _installedPersistDirty = false;
   bool get hasPendingInstalledPersist => _installedPersistDirty;
 
+  /// Flushes any previously failed/deferred installed-module persistence turn.
+  Future<void> flushPendingInstalledPersist() {
+    if (_disposed || !_installedPersistDirty) return Future<void>.value();
+    return _persistInstalled();
+  }
+
   Future<void> _persistInstalled() {
     if (_disposed) return Future<void>.value();
     final prev = _persistInstalledChain ?? Future<void>.value();
@@ -12951,15 +13160,21 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         return;
       }
       // Encode inside the serialized turn so the newest _installed snapshot wins.
-      final ok = await prefs.setString(
-        _installedPrefKey,
-        BodockModuleManifest.encodeList(_installed.values.toList()),
-      );
-      if (!ok) {
+      try {
+        final ok = await prefs.setString(
+          _installedPrefKey,
+          BodockModuleManifest.encodeList(_installed.values.toList()),
+        );
+        if (!ok) {
+          _installedPersistDirty = true;
+          debugPrint('[BodockModuleManager] _persistInstalled returned false');
+        } else {
+          _installedPersistDirty = false;
+        }
+      } catch (e) {
         _installedPersistDirty = true;
-        debugPrint('[BodockModuleManager] _persistInstalled returned false');
-      } else {
-        _installedPersistDirty = false;
+        debugPrint('[BodockModuleManager] _persistInstalled threw: $e');
+        rethrow;
       }
     }).whenComplete(() {
       if (identical(_persistInstalledChain, current)) {
@@ -13160,7 +13375,7 @@ class _DirectComciganClient {
               ? _timeout
               : const Duration(seconds: 5),
         );
-        final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+        final html = BodockCp949Decoder.decode(response.bodyBytes, preferUtf8: true);
         final frameRegExp = RegExp(
           r"""<frame\s+[^>]*src=["']([^"']+)["']""",
           caseSensitive: false,
@@ -13182,7 +13397,7 @@ class _DirectComciganClient {
       }
 
       final frameHtml =
-          utf8.decode(frameResponse.bodyBytes, allowMalformed: true);
+          BodockCp949Decoder.decode(frameResponse.bodyBytes, preferUtf8: true);
 
       final tokenMatch =
           RegExp(r"window\.__HourRequestToken\s*=\s*'([^']+)'")
@@ -13233,12 +13448,33 @@ class _DirectComciganClient {
         }
       }
 
-      final keyPartsMatch = RegExp(
-        r"\['([0-9a-f]{16})','([0-9a-f]{16})','([0-9a-f]{16})','([0-9a-f]{16})'\]",
+      final permKeyMatch = RegExp(
+        r"return\s+a\[(\d+)\]\s*\+\s*a\[(\d+)\]\s*\+\s*a\[(\d+)\]\s*\+\s*a\[(\d+)\][\s\S]{0,120}?\['([0-9a-f]{16})','([0-9a-f]{16})','([0-9a-f]{16})','([0-9a-f]{16})'\]",
+        caseSensitive: false,
       ).firstMatch(combinedJs);
-      if (keyPartsMatch != null) {
-        _aesKeyHex =
-            '${keyPartsMatch.group(3)!}${keyPartsMatch.group(2)!}${keyPartsMatch.group(4)!}${keyPartsMatch.group(1)!}';
+      if (permKeyMatch != null) {
+        final parts = [
+          permKeyMatch.group(5)!,
+          permKeyMatch.group(6)!,
+          permKeyMatch.group(7)!,
+          permKeyMatch.group(8)!,
+        ];
+        final idx0 = int.parse(permKeyMatch.group(1)!);
+        final idx1 = int.parse(permKeyMatch.group(2)!);
+        final idx2 = int.parse(permKeyMatch.group(3)!);
+        final idx3 = int.parse(permKeyMatch.group(4)!);
+        if (idx0 < 4 && idx1 < 4 && idx2 < 4 && idx3 < 4) {
+          _aesKeyHex = '${parts[idx0]}${parts[idx1]}${parts[idx2]}${parts[idx3]}';
+        }
+      } else {
+        final keyPartsMatch = RegExp(
+          r"\['([0-9a-f]{16})','([0-9a-f]{16})','([0-9a-f]{16})','([0-9a-f]{16})'\]",
+          caseSensitive: false,
+        ).firstMatch(combinedJs);
+        if (keyPartsMatch != null) {
+          _aesKeyHex =
+              '${keyPartsMatch.group(3)!}${keyPartsMatch.group(2)!}${keyPartsMatch.group(4)!}${keyPartsMatch.group(1)!}';
+        }
       }
     } catch (_) {
       _baseUrl ??= 'http://comci.net:4082';
@@ -13319,7 +13555,13 @@ class _DirectComciganClient {
               k.contains('학급수') &&
               !k.contains('가상'))) {
         normalized['학급수'] = v;
-      } else if (k.contains('분리') || v == 100 || v == 1000) {
+      } else if (k.contains('분리') ||
+          (!normalized.containsKey('분리') &&
+              (v == 100 || v == 1000) &&
+              !k.contains('교사') &&
+              !k.contains('학급') &&
+              !k.contains('과목') &&
+              !k.contains('실'))) {
         normalized['분리'] = v;
       } else if (k.contains('일과시간') ||
           (v is List && v.isNotEmpty && v.first.toString().contains('('))) {
@@ -13353,7 +13595,7 @@ class _DirectComciganClient {
         );
         if (response.statusCode == 200) {
           final rawText =
-              utf8.decode(response.bodyBytes, allowMalformed: true);
+              BodockCp949Decoder.decode(response.bodyBytes, preferUtf8: true);
           final decrypted = _decryptPayloadIfNeeded(rawText);
           final data =
               jsonDecode(_cleanJsonBody(decrypted)) as Map<String, dynamic>;
@@ -13406,7 +13648,7 @@ class _DirectComciganClient {
           if (response.statusCode != 200) continue;
 
           final rawText =
-              utf8.decode(response.bodyBytes, allowMalformed: true);
+              BodockCp949Decoder.decode(response.bodyBytes, preferUtf8: true);
           final decrypted = _decryptPayloadIfNeeded(rawText);
           final cleaned = _cleanJsonBody(decrypted);
           if (!cleaned.startsWith('{')) continue;
@@ -13522,8 +13764,23 @@ class _DirectComciganClient {
 
     final days = List<List<Map<String, dynamic>>>.generate(5, (_) => []);
 
+    var maxPeriod = 8;
+    for (final src in [rawDaily, rawOriginal]) {
+      if (src is List && grade < src.length && src[grade] is List) {
+        final gradeRow = src[grade] as List;
+        if (classNo < gradeRow.length && gradeRow[classNo] is List) {
+          final classRow = gradeRow[classNo] as List;
+          for (var w = 1; w <= 5 && w < classRow.length; w++) {
+            final dayRow = classRow[w];
+            if (dayRow is List && dayRow.length - 1 > maxPeriod) {
+              maxPeriod = (dayRow.length - 1).clamp(8, 12);
+            }
+          }
+        }
+      }
+    }
     for (var weekday = 1; weekday <= 5; weekday++) {
-      for (var period = 1; period <= 8; period++) {
+      for (var period = 1; period <= maxPeriod; period++) {
         var dailyVal = _getValue(rawDaily, grade, classNo, weekday, period);
         final origVal = _getValue(rawOriginal, grade, classNo, weekday, period);
 

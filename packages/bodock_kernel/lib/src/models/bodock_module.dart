@@ -680,28 +680,43 @@ class BodockRegistry {
   final int schemaVersion;
 
   factory BodockRegistry.fromJson(Map<String, dynamic> json) {
-    final rawPresets = json['presets'] as Map<String, dynamic>? ?? const {};
+    final rawPresetsObj = json['presets'];
+    final rawPresets = rawPresetsObj is Map ? rawPresetsObj : const {};
     final presets = <String, BodockPreset>{};
-    rawPresets.forEach((key, value) {
-      if (value is Map<String, dynamic>) {
+    rawPresets.forEach((rawKey, value) {
+      final key = rawKey.toString();
+      if (value is Map) {
+        final rawMods = value['modules'];
         presets[key] = BodockPreset(
           id: key,
-          name: value['name'] as String? ?? key,
-          modules: (value['modules'] as List<dynamic>?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              const [],
+          name: value['name'] is String ? value['name'] as String : key,
+          modules: rawMods is List
+              ? rawMods.map((e) => e.toString()).toList()
+              : const [],
         );
       }
     });
-    final modules = (json['modules'] as List<dynamic>? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map(BodockModuleManifest.fromJson)
-        .toList();
+    final rawModulesObj = json['modules'];
+    final modules = <BodockModuleManifest>[];
+    if (rawModulesObj is List) {
+      for (final item in rawModulesObj) {
+        if (item is! Map) continue;
+        try {
+          modules.add(
+            BodockModuleManifest.fromJson(Map<String, dynamic>.from(item)),
+          );
+        } catch (_) {
+          // BDK-R40-03c: Skip malformed single entry instead of breaking entire catalog.
+        }
+      }
+    }
     return BodockRegistry(
-      portalUrl: json['portalUrl'] as String? ?? BodockDomains.portalBaseUrl,
-      cdnBaseUrl:
-          json['cdnBaseUrl'] as String? ?? BodockDomains.modulesCdnBaseUrl,
+      portalUrl: json['portalUrl'] is String
+          ? json['portalUrl'] as String
+          : BodockDomains.portalBaseUrl,
+      cdnBaseUrl: json['cdnBaseUrl'] is String
+          ? json['cdnBaseUrl'] as String
+          : BodockDomains.modulesCdnBaseUrl,
       presets: presets,
       modules: modules,
       schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 2,

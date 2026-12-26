@@ -308,6 +308,11 @@ class WindowsDesktopShellService {
           final fileName = entity.uri.pathSegments.last;
           final name = fileName.substring(0, fileName.length - 4);
           if (name.toLowerCase().contains('uninstall')) continue;
+          final compact = name
+              .trim()
+              .toLowerCase()
+              .replaceAll(RegExp(r'[\s_-]+'), '');
+          if (compact == 'bodock') continue;
           if (seen.add(name.toLowerCase())) {
             apps.add(WindowsSystemAppEntry(name: name, launchPath: entity.path));
           }

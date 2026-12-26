@@ -1,7 +1,7 @@
 {
   "name": "bodock-cli",
   "version": "1.0.0",
-  "description": "Bo-dock Module Developer CLI — init, pack, registry, and dev server for sysmod, firstmod (RFW+JS), and secondmod (Web)",
+  "description": "Bodock Module Developer CLI — init, pack, registry, and dev server for sysmod, firstmod (RFW+JS), and secondmod (Web)",
   "bin": {
     "bodock": "./bin/bodock.js"
   },

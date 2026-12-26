@@ -22,7 +22,7 @@ if ! command -v swiftc >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "=== Building Bo-dock macOS Online Installer ==="
+echo "=== Building Bodock macOS Online Installer ==="
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${MACOS_DIR}" "${RES_DIR}"
 

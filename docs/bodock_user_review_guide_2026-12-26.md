@@ -8,7 +8,7 @@
 
 | 항목 | 확인 기준 | 비고 |
 | --- | --- | --- |
-| **기준 커밋** | **R38 `main@442b3d71`** (PR #341, 2026-12-26 08:42 KST squash merge 완료)<br>+ **R39 최종 안정화 PR** (`fix/round39-final-review-readiness`, 머지 승인 대기) | R38 반영분(서드파티 오류 진단·`Bodock` 브랜딩·`cloud_notes` 규칙 강화·모듈 매니저 직렬화) + R39 엣지 케이스 보강 기준 |
+| **기준 커밋** | **R39 `main@7e0342ec`** (PR #342 머지 완료)<br>+ **R40 교차 감사 및 실사용 안정화 PR** (`fix/round40-cross-audit-stabilization`, 머지 승인 대기) | R38~R39 반영분 + R40 10축 교차 감사(스트리밍 64MB 상한·CP949/AES/KST 시간표·스토어 동시성·TBP 핫스팟 보강) 기준 |
 | **실행 산출물** | GitHub Releases (`hiJiwho/Bodock` · `hiJiwho/Bodock-releases` `latest` 태그):<br>• Windows 온라인 인스톨러: `BoDock-Install.exe` / `BoDock-Online-Installer.exe`<br>• Windows 포터블: `bodock-launcher-windows.zip` (내부 `launcher3_app.exe`), `bodock-standalone-windows.zip`<br>• Android: `bodock-launcher-android.apk`<br>• Standalone Web: `https://fast.bodock.753210.xyz/` 또는 `bodock-standalone-web.zip`<br>• macOS: `bodock-launcher-macos.zip`, `BoDock-Online-Installer-macOS.zip` *(ad-hoc 서명 안내 확인; `release-manifest.json` 미포함 구빌드 `2026-12-25 19:05 UTC` 여부 확인)*<br>• 무결성 메타: `release-manifest.json`, `SHA256SUMS.txt` | `2026-12-26 08:55 KST` 기준 `release-manifest.json`은 R37(`8b310c82`, `08:06 KST`)이며 R38 `main` `build.yml` 실행(`51865810035`) 완료 후 최신화됨 |
 | **데이터 초기화 여부** | **시나리오 A (클린 설치)**: `%APPDATA%\com.launcher3\Bo-dock\`(Windows) 또는 앱 데이터 완전 초기화 후 OOBE부터 시작<br>**시나리오 B (업그레이드)**: 기존 설치 상태(R35/R36 prefs 유지)에서 새 바이너리 덮어쓰기 실행 | Bento 15×9 및 시스템 모듈 등록은 클린/업그레이드 모두 확인 |
 | **테스트 계정** | 교사용 일반 Google 계정 1개(비밀값 별도 보관) + 교실 기기용 OTP 연동 대기 화면 | `.bodock.local` 내부 계정은 교사 쓰기 권한 제외 대상 |
@@ -39,7 +39,7 @@
 | **시스템 모듈 배지** | 스토어에서 시스템 필터(`시스템`) 선택 | 핵심 시스템 모듈(시간표·판서·TBP·메시징 등)이 **`최신 · 시스템`** 배지로 표시되며 **`[설치]` 버튼 없음** | 시스템 카드 우측 `최신 · 시스템` 표시, `미설치` 0건 | `[ ] PASS`<br>`[ ] FAIL` |
 | **200% DPI & 좁은 창 반응형** | 1. Windows 200% 배율(논리 `1368×912`)에서 스토어 탐색<br>2. 창 폭을 `< 560px`로 축소 | 헤더 버튼·검색바·빠른 탐색 선반·모듈 카드 텍스트 잘림(overflow) 없음 | 노란/검정 Overflow 경고 바 0건, 좁은 폭에서 `서드파티 설치` 아이콘 툴팁 정상 | `[ ] PASS`<br>`[ ] FAIL` |
 | **R38 반영: 서드파티 평문 JSON `.web.BDM` 설치 실패 안내** | 1. 스토어 상단 **`서드파티 설치`** 버튼 클릭 → `서드파티 모듈 설치` 다이얼로그 열기<br>2. **URL 설치** 탭 또는 **로컬 `.web.BDM` 파일** 탭에서 평문 JSON으로 된 `*.web.BDM` 설치 시도 | 단순 원문(`FormatException: ...`) 대신 **진단 카드** 표시:<br>• **원인**: 평문 JSON 형식의 `.web.BDM` 패키지(ZIP 아카이브 필요)<br>• **해결 방법**: 1) ZIP 기반 `.web.BDM` 재패키징 2) 외부 웹 앱 URL은 `[URL 설치]` 탭 사용 3) 기존 모듈 안전 유지<br>• **`오류 복사`** 버튼 동작 | `bodock_thirdparty_error_card` 노출, 카탈로그 오류 다이얼로그 문구도 `[서드파티 설치] → [서드파티 모듈 설치] → [URL 설치]`로 일치 | `[ ] PASS`<br>`[ ] FAIL` |
-| **R39 신규: HTML 응답(헤더 없음 포함)·대용량 차단 및 탭 전환 진단 초기화** | 1. 로그인 HTML 페이지를 반환하는 URL 또는 HTML 파일(`.web.BDM`) 설치 시도<br>2. 오류 카드 노출 상태에서 **`URL 설치`** ↔ **`로컬 .web.BDM 파일`** 탭 전환 후 빈 입력으로 `설치` 클릭 | • `content-type` 없는 HTTP 200 HTML·로컬 HTML 파일도 **네트워크/HTTP(HTML) 오류**로 정확히 진단<br>• 64MB 초과 파일은 읽기 전 사전 차단<br>• 탭 전환 시 이전 오류 카드가 즉시 초기화되어 새 입력 검증 안내가 가려지지 않음 | 진단 카드가 `네트워크 연결 오류 또는 서버 응답(HTTP/HTML)`으로 표시, 탭 전환 직후 이전 카드 미노출 | `[ ] PASS`<br>`[ ] FAIL` |
+| **R39/R40 보강: HTML 응답·스트리밍 대용량 차단·URL 오류 우선순위 및 탭 전환 초기화** | 1. 로그인 HTML(UTF-16/주석/XHTML 포함) 또는 `bdec`/`sha256` 문자열이 포함된 404 URL 설치 시도<br>2. 로컬 파일 탭에서 파일 선택 후 **`URL 설치`** 탭으로 전환 및 입력 수정 | • UTF-16/XHTML/헤더 없는 HTML 및 `bdec`/`sha256` 포함 HTTP 404/500 모두 **네트워크/HTTP 오류**로 정확히 진단<br>• 64MB 초과 URL은 스트리밍 중 즉시 중단, 128MB 초과 압축 해제 차단<br>• 탭 전환 시 로컬 파일명이 URL 입력란에 남지 않고 이전 오류 카드 즉시 초기화 | 진단 카드 정확 분류, URL 탭 전환 시 파일명 미노출, 더블탭 시 중복 권한창/설치 0건 | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
@@ -57,7 +57,7 @@
 
 | 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
 | --- | --- | --- | --- | --- |
-| **컴시간 최우선 → NEIS 폴백** | 1. 컴시간 지원 학교 설정 후 시간표 새로고침<br>2. 컴시간 미지원 학교 또는 컴시간 프록시 차단/실패 상태에서 새로고침 | 1. 컴시간 데이터 최우선 로드<br>2. 실패/미지원 시 크래시 없이 자동으로 **NEIS 연동** 폴백 | 소스 배지(`컴시간` / `NEIS 연동`) 확인, 네트워크 오류 시 재시도 안내 | `[ ] PASS`<br>`[ ] FAIL` |
+| **컴시간 최우선 → NEIS 폴백 (R40 교사/교육청/KST 보강)** | 1. 컴시간 지원 학교 설정 후 학급·교사 시간표 새로고침 및 다음 주(`offset=1`) 이동<br>2. 컴시간 미지원 학교 또는 구 코드 만료/프록시 실패 상태에서 새로고침 | 1. 컴시간 데이터 최우선 로드(EUC-KR/CP949 한글 깨짐 0건, 9교시+ 및 교사 주 오프셋 정상 반영)<br>2. 구 코드 만료 시 `by-neis`/`by-school`(교육청 코드 자동 매핑) 재탐색 후 미지원 시 **NEIS 연동** 폴백 | 소스 배지(`컴시간` / `NEIS 연동`) 확인, UTC 기기에서도 KST 월요일 00:00 기준 캐시 갱신 | `[ ] PASS`<br>`[ ] FAIL` |
 | **과목 구분 정확도 (예: `수2`)** | 선택과목/동시수업이 있는 학급(예: `수2`, `화1` 등)의 요일·교시 표시 확인 | 과목명이 숫자 코드(예: `39`)나 빈칸으로 깨지지 않고 실제 과목명(`수2` 등)과 교사 약칭이 정확히 표시 | 교시별 셀 텍스트에 숫자 코드 노출 0건 | `[ ] PASS`<br>`[ ] FAIL` |
 | **주 오프셋 이동** | 시간표 상단 이전 주 / 다음 주 이동 버튼 클릭 | 선택한 주(`offset`) 기준 시간표가 정확히 갱신되고, 캐시가 다른 주와 섞이지 않음 | 날짜 헤더·요일·교시 일관성 확인 | `[ ] PASS`<br>`[ ] FAIL` |
 | **공휴일 / 주말 / 전체 공강일 빈 상태** | 주말 또는 공휴일·전체 공강일 날짜로 이동 | 무한 로딩이나 빈 흰 화면 대신 명확한 빈 상태 안내 표시 | `오늘 시간표 (주말)`, `N교시 공강`, 또는 *"주말·공휴일이거나 아직 학교 시간표가 등록되지 않았습니다."* 문구 표시 | `[ ] PASS`<br>`[ ] FAIL` |
@@ -74,9 +74,9 @@
 | 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
 | --- | --- | --- | --- | --- |
 | **클린 설치 Bento 15×9** | 초기화 상태에서 OOBE 완료 후 홈 화면 진입 | 위 5개 위젯이 정확한 좌표·크기로 135/135셀 빈틈·겹침 없이 배치 (`TimetableDock` 누락 없음) | 5개 위젯 모두 렌더링, 우측/하단 여백 깨짐 없음 | `[ ] PASS`<br>`[ ] FAIL` |
-| **업그레이드 Bento 15×9** | 기존 R35/R36 데이터 유지 상태에서 **R38(`main@442b3d71`)/R39** 앱 실행 | 기존 사용자 데이터 보존 + `timetable` 시스템 서비스 자동 등록으로 `TimetableDock` 정상 표시 | 업그레이드 직후 홈 화면에 시간표 위젯 정상 로드 | `[ ] PASS`<br>`[ ] FAIL` |
+| **업그레이드 Bento 15×9** | 기존 R35/R36 데이터 유지 상태에서 **R39(`main@7e0342ec`)/R40** 앱 실행 | 기존 사용자 데이터 보존 + `timetable` 시스템 서비스 자동 등록으로 `TimetableDock` 정상 표시 | 업그레이드 직후 홈 화면에 시간표 위젯 정상 로드 | `[ ] PASS`<br>`[ ] FAIL` |
 | **텍스트 잘림 없음 (200% DPI / 1080p)** | Windows 200% 배율(`1368×912`) 및 `1920×1080`에서 5개 위젯 모두 육안 확인 | 시계·할 일·클라우드·시간표(최대 10교시)·급식 텍스트 잘림·겹침 없음 | 폰트 스케일링 정상, Overflow 경고 0건 | `[ ] PASS`<br>`[ ] FAIL` |
-| **R39 신규: 서브윈도우 읽기 전용 불변식 & SemVer 프리릴리스 비교** | 메인 창에서 시간표·모듈 유지 상태에서 독립 서브윈도우 실행 후 재시작 | 서브윈도우 로더가 전역 `SharedPreferences` 키(시간표 캐시·설치 목록 등)를 전혀 변경/삭제하지 않음 | 메인 창 복귀 시 캐시·설치 목록 100% 보존 | `[ ] PASS`<br>`[ ] FAIL` |
+| **R39/R40 보강: 서브윈도우 읽기 전용 불변식(디스크 포함) & 영속성 자동 복구** | 메인 창에서 시간표·모듈 유지 상태에서 독립 서브윈도우 실행 후 재시작 | 서브윈도우 로더가 전역 `SharedPreferences` 키 및 `bodock_modules`/`ab_slots` 디렉터리 생성을 수행하지 않으며, 네트워크 복구 시 보류된 설치 영속성이 자동 flush됨 | 메인 창 복귀 시 캐시·설치 목록 100% 보존 | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
@@ -96,12 +96,13 @@
 | **랜딩 `#downloads` 섹션** | 랜딩 페이지(`hosting/bodock/index.html`)에서 `#downloads` 섹션 스크롤 | Windows(`BoDock-Install.exe`), Android(`bodock-launcher-android.apk`), Web(`fast.bodock.753210.xyz` / `bodock-standalone-web.zip`), macOS(`bodock-launcher-macos.zip`, ad-hoc 안내) 4종 카드 정상 표시 | 깨진 링크·누락 플랫폼 없음, 삭제된 `교사 웹 콘솔` 링크 미노출 | `[ ] PASS`<br>`[ ] FAIL` |
 | **랜딩 `#sdk-guide` 섹션** | `#sdk-guide` 섹션에서 `+ 확장(SDK) 추가` 안내 확인 → **`SDK URL 복사`** 버튼(`#copySdkUrlBtn`) 클릭 | `https://github.com/hiJiwho/bodock-sdk` 클립보드 복사 + `복사됨 ✓` 상태 표시(`#copySdkUrlStatus`) | 붙여넣기 시 정확한 URL 출력 *(단, 원격 저장소 404 상태는 아래 아침 확인 표 참조)* | `[ ] PASS`<br>`[ ] FAIL` |
 | **R38/R39 브랜딩 `Bodock` 통일** | 앱 타이틀바·스토어 헤더(`Bodock 스토어`)·OOBE·호스팅 페이지·데스크톱 인스톨러(`BoDock-Install.exe`, macOS 인스톨러) 창 제목 및 안내 문구 육안 확인 | 사용자 눈에 보이는 모든 UI 제목·본문·라벨·인스톨러 창 제목·GitHub 릴리스 제목이 **`Bodock`**으로 통일 (`Bo-dock` UI 노출 0건)<br>*(기능 식별자 `Bo-dock.exe`, `InstallDir='Bo-dock'`, `%LOCALAPPDATA%\Bo-dock-Installer`, `Bo-dock.app`, `%APPDATA%\com.launcher3\Bo-dock`, `URL:Bo-dock Protocol` 등은 하위 호환 보존)* | 화면 표기 `Bodock` 일관성 확인 | `[ ] PASS`<br>`[ ] FAIL` |
+| **R40 실기 회귀 점검 (S3-01~S3-05)** | 1. **클린 설치 15×9 Bento (S3-01)**: 1페이지에 ClockDock(6×3)·TaskDock(5×3)·CloudDock(4×3)·TimetableDock(8×6)·EatDock(7×6) 5종 135/135 배치 및 페이지 1개만 생성 확인<br>2. **스토어 진입 및 Esc 닫기 (S3-02/S3-05)**: 앱 서랍 `Bodock 스토어` 클릭 → 새 작업표시줄 아이콘·화면 정지 없이 인앱 모달 정상 표시 후 `Esc` 1회로 닫힘 확인<br>3. **구빌드 업그레이드 OOBE 보존 (S3-03)**: 기존 `%APPDATA%\com.launcher3\Bo-dock\shared_preferences.json` 보유 PC에서 덮어쓰기 업그레이드 → OOBE STEP 1/3 미진입, 홈 직행 및 기존 데이터 100% 보존 확인<br>4. **Windows 앱 탭 (S3-04)**: 앱 서랍 "Windows 앱" 탭에 `Bo-dock`/`Bodock` 자기 자신 바로가기 미노출 확인 | 4개 항목 모두 정상 통과, 기능 식별자(`Bo-dock.exe`, `InstallDir='Bo-dock'`, `ProductName='Bo-dock'`) 100% 보존 | 1페이지 135/135, 스토어 프리즈 0건, OOBE 재진입 0건, `Bo-dock` 앱 탭 미노출 | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
 ## 8. 아침 확인 필요 항목 (PASS 전제조건 · 차단 사유)
 
-아래 4개 항목은 **저장소 외부 설정(시크릿·원격 저장소) 또는 금지 파일(`.github/workflows/deploy-web.yml`, `firebase.json`, `.firebaserc`)**과 연관되어 있어 R38(`main@442b3d71`)·R39 코드 변경만으로 자동 해소되지 않습니다. 오전 리뷰 전/중 승인 및 조치가 필요합니다.
+아래 4개 항목은 **저장소 외부 설정(시크릿·원격 저장소) 또는 금지 파일(`.github/workflows/deploy-web.yml`, `firebase.json`, `.firebaserc`)**과 연관되어 있어 R39(`main@7e0342ec`)·R40 코드 변경만으로 자동 해소되지 않습니다. 오전 리뷰 전/중 승인 및 조치가 필요합니다.
 
 | 항목 | 현재 상태 / 차단 사유 (2026-12-26 08:55 KST 확인) | 리뷰 영향 (PASS 전제조건) | 권장 조치 (아침 승인 후) |
 | --- | --- | --- | --- |
