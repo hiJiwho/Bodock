@@ -152,8 +152,8 @@ String? _readWindowsSystemProxy() {
     if (value != null && value.isNotEmpty) {
       return value;
     }
-  } catch (_) {
-    // Ignore registry read failures on restricted environments.
+  } catch (e) {
+    debugPrint('[BodockKernelUpdateService] Windows proxy lookup skipped: $e');
   }
   return null;
 }
@@ -176,25 +176,26 @@ Future<http.Response> bodockHttpGet(
     ...?headers,
   };
 
+  final initialScheme = uri.scheme.toLowerCase();
+  if (initialScheme != 'http' && initialScheme != 'https') {
+    throw FormatException('허용되지 않은 요청 스킴입니다: $initialScheme');
+  }
+
   var attempt = 0;
   while (true) {
     try {
-      if (maxBytes == null) {
-        final req = client != null
-            ? client.get(uri, headers: mergedHeaders)
-            : http.get(uri, headers: mergedHeaders);
-        return await req.timeout(timeout);
-      }
       final ownsClient = client == null;
       final activeClient = client ?? http.Client();
       try {
         var currentUri = uri;
+        var currentHeaders = Map<String, String>.from(mergedHeaders);
+        final seenUris = <String>{currentUri.toString()};
         late http.StreamedResponse streamed;
         const maxRedirects = 5;
         for (var hop = 0; hop <= maxRedirects; hop++) {
           final request = http.Request('GET', currentUri)
             ..followRedirects = false
-            ..headers.addAll(mergedHeaders);
+            ..headers.addAll(currentHeaders);
           streamed = await activeClient.send(request).timeout(timeout);
           final isRedirect = streamed.statusCode == 301 ||
               streamed.statusCode == 302 ||
@@ -225,10 +226,31 @@ Future<http.Response> bodockHttpGet(
               'HTTPS에서 비암호화 HTTP로의 리다이렉트는 허용되지 않습니다.',
             );
           }
+          if (!seenUris.add(nextUri.toString())) {
+            throw FormatException(
+              '순환 리다이렉트가 감지되었습니다: $nextUri',
+            );
+          }
+          final sameOrigin =
+              nextUri.scheme.toLowerCase() == currentUri.scheme.toLowerCase() &&
+                  nextUri.host.toLowerCase() == currentUri.host.toLowerCase() &&
+                  nextUri.port == currentUri.port;
+          if (!sameOrigin) {
+            currentHeaders = Map<String, String>.fromEntries(
+              currentHeaders.entries.where((e) {
+                final k = e.key.toLowerCase();
+                return k != 'authorization' &&
+                    k != 'cookie' &&
+                    k != 'proxy-authorization';
+              }),
+            );
+          }
           currentUri = nextUri;
         }
         final declaredLength = streamed.contentLength;
-        if (declaredLength != null && declaredLength > maxBytes) {
+        if (maxBytes != null &&
+            declaredLength != null &&
+            declaredLength > maxBytes) {
           await streamed.stream.drain<void>().catchError((Object drainErr) {
             debugPrint('[BodockHttpGet] oversize drain error: $drainErr');
           });
@@ -236,19 +258,26 @@ Future<http.Response> bodockHttpGet(
             '다운로드 파일 크기($declaredLength바이트)가 허용 한도($maxBytes바이트)를 초과했습니다.',
           );
         }
-        final builder = BytesBuilder(copy: false);
-        var received = 0;
-        await for (final chunk in streamed.stream.timeout(timeout)) {
-          received += chunk.length;
-          if (received > maxBytes) {
-            throw FormatException(
-              '다운로드 파일 크기가 허용 한도($maxBytes바이트)를 초과했습니다.',
-            );
-          }
-          builder.add(chunk);
+        if (maxBytes == null) {
+          return await http.Response.fromStream(streamed).timeout(timeout);
         }
+        final bytes = await () async {
+          final builder = BytesBuilder(copy: false);
+          var received = 0;
+          await for (final chunk in streamed.stream) {
+            received += chunk.length;
+            if (received > maxBytes) {
+              throw FormatException(
+                '다운로드 파일 크기가 허용 한도($maxBytes바이트)를 초과했습니다.',
+              );
+            }
+            builder.add(chunk);
+          }
+          return builder.takeBytes();
+        }()
+            .timeout(timeout);
         return http.Response.bytes(
-          builder.takeBytes(),
+          bytes,
           streamed.statusCode,
           request: streamed.request,
           headers: streamed.headers,
@@ -697,7 +726,17 @@ class BodockKernelUpdateService {
         enforceHostAllowlist: true,
         enforceSha256: true,
       );
-    } on SocketException {
+    } on Object catch (e) {
+      final isTransient = e is SocketException ||
+          e is TimeoutException ||
+          e is http.ClientException;
+      if (!isTransient) {
+        debugPrint('[BodockKernelUpdateService] download failed: $e');
+        return false;
+      }
+      debugPrint(
+        '[BodockKernelUpdateService] transient download error, retrying once: $e',
+      );
       await Future<void>.delayed(const Duration(milliseconds: 300));
       try {
         downloadedFile = await _downloadAssetToTemp(
@@ -707,11 +746,12 @@ class BodockKernelUpdateService {
           enforceHostAllowlist: true,
           enforceSha256: true,
         );
-      } catch (_) {
+      } catch (retryErr) {
+        debugPrint(
+          '[BodockKernelUpdateService] download retry failed: $retryErr',
+        );
         return false;
       }
-    } catch (_) {
-      return false;
     }
 
     onProgress?.call(1.0);
@@ -786,7 +826,10 @@ class BodockKernelUpdateService {
     } else {
       try {
         tempDir = await getTemporaryDirectory();
-      } catch (_) {
+      } catch (e) {
+        debugPrint(
+          '[BodockKernelUpdateService] getTemporaryDirectory fallback to systemTemp: $e',
+        );
         tempDir = Directory.systemTemp;
       }
     }
@@ -800,7 +843,9 @@ class BodockKernelUpdateService {
     final effectiveClient = client ?? http.Client();
     final ownsClient = client == null;
     try {
+      const maxUpdateBytes = 512 * 1024 * 1024;
       var currentUri = uri;
+      final seenUris = <String>{currentUri.toString()};
       http.StreamedResponse? streamed;
       for (var hop = 0; hop <= 5; hop++) {
         if (enforceHostAllowlist &&
@@ -813,9 +858,15 @@ class BodockKernelUpdateService {
         final req = http.Request('GET', currentUri)
           ..followRedirects = false
           ..headers['User-Agent'] = bodockBrowserUserAgent
-          ..headers['Accept'] = 'application/octet-stream, */*';
+          ..headers['Accept'] = 'application/octet-stream, */*'
+          ..headers['Accept-Encoding'] = 'identity';
         final resp = await effectiveClient.send(req).timeout(connectTimeout);
-        if (resp.statusCode >= 300 && resp.statusCode < 400) {
+        final isRedirect = resp.statusCode == 301 ||
+            resp.statusCode == 302 ||
+            resp.statusCode == 303 ||
+            resp.statusCode == 307 ||
+            resp.statusCode == 308;
+        if (isRedirect) {
           final location = resp.headers['location'];
           await resp.stream.drain<void>();
           if (location == null || location.trim().isEmpty || hop == 5) {
@@ -824,7 +875,14 @@ class BodockKernelUpdateService {
               uri: currentUri,
             );
           }
-          currentUri = currentUri.resolve(location.trim());
+          final nextUri = currentUri.resolve(location.trim());
+          if (!seenUris.add(nextUri.toString())) {
+            throw HttpException(
+              'Redirect loop detected during update download: $nextUri',
+              uri: nextUri,
+            );
+          }
+          currentUri = nextUri;
           continue;
         }
         streamed = resp;
@@ -840,6 +898,15 @@ class BodockKernelUpdateService {
       }
 
       final totalBytes = streamed.contentLength ?? 0;
+      if (totalBytes > maxUpdateBytes) {
+        await streamed.stream.drain<void>().catchError((Object e) {
+          debugPrint('[BodockKernelUpdateService] oversize drain error: $e');
+        });
+        throw HttpException(
+          'Update payload exceeds max allowed size ($totalBytes > $maxUpdateBytes)',
+          uri: currentUri,
+        );
+      }
       var receivedBytes = 0;
       final digestSink = _SingleDigestSink();
       final hashInput = crypto.sha256.startChunkedConversion(digestSink);
@@ -847,9 +914,15 @@ class BodockKernelUpdateService {
       var streamCompleted = false;
       try {
         await for (final chunk in streamed.stream.timeout(chunkTimeout)) {
+          receivedBytes += chunk.length;
+          if (receivedBytes > maxUpdateBytes) {
+            throw HttpException(
+              'Update payload exceeded max allowed size ($maxUpdateBytes bytes)',
+              uri: currentUri,
+            );
+          }
           sink.add(chunk);
           hashInput.add(chunk);
-          receivedBytes += chunk.length;
           if (totalBytes > 0) {
             onProgress?.call((receivedBytes / totalBytes).clamp(0.0, 0.99));
           }

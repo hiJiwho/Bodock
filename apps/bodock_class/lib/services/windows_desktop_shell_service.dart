@@ -307,7 +307,10 @@ class WindowsDesktopShellService {
         if (entity is File && entity.path.toLowerCase().endsWith('.lnk')) {
           final fileName = entity.uri.pathSegments.last;
           final name = fileName.substring(0, fileName.length - 4);
-          if (name.toLowerCase().contains('uninstall')) continue;
+          final lowerName = name.toLowerCase();
+          if (lowerName.contains('uninstall') || lowerName.contains('제거')) {
+            continue;
+          }
           if (isSelfBodockShortcut(entity.path)) {
             continue;
           }
@@ -323,13 +326,36 @@ class WindowsDesktopShellService {
 
   /// BDK-R42-07: Unified self-shortcut filter (handles `Bo-dock`, `Bodock`,
   /// `Bo-dock (Legacy)`, `Bo-dock Class`, and optional `.lnk` target path).
+  static String _stripQuotesAndArgs(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('"')) {
+      final endQuote = trimmed.indexOf('"', 1);
+      if (endQuote > 1) {
+        return trimmed.substring(1, endQuote).trim();
+      }
+      return trimmed.replaceAll('"', '').trim();
+    }
+    final exeMatch = RegExp(
+      r'^(.+?\.(?:exe|lnk|url))(?:\s+.*)?$',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (exeMatch != null) {
+      return exeMatch.group(1)!.trim();
+    }
+    return trimmed;
+  }
+
   static bool isSelfBodockShortcut(
     String shortcutPath, {
     String? targetPath,
   }) {
-    final normPath = shortcutPath.trim().toLowerCase().replaceAll('/', '\\');
+    final normPath =
+        _stripQuotesAndArgs(shortcutPath).toLowerCase().replaceAll('/', '\\');
     if (normPath.endsWith('\\bo-dock.lnk') ||
         normPath.endsWith('\\bodock.lnk') ||
+        normPath.endsWith('\\bo-dock.url') ||
+        normPath.endsWith('\\bodock.url') ||
         normPath.endsWith('\\bo-dock (legacy).lnk') ||
         normPath.endsWith('\\bodock (legacy).lnk') ||
         normPath.endsWith('\\bo-dock.exe') ||
@@ -337,23 +363,27 @@ class WindowsDesktopShellService {
       return true;
     }
     final lastSegment = normPath.split('\\').last;
-    final baseName = lastSegment.endsWith('.lnk')
-        ? lastSegment.substring(0, lastSegment.length - 4)
-        : (lastSegment.endsWith('.exe')
-            ? lastSegment.substring(0, lastSegment.length - 4)
-            : lastSegment);
+    var baseName = lastSegment;
+    if (baseName.endsWith('.lnk') ||
+        baseName.endsWith('.exe') ||
+        baseName.endsWith('.url')) {
+      baseName = baseName.substring(0, baseName.length - 4);
+    }
     final compact = baseName.replaceAll(RegExp(r'[\s_()\-]+'), '');
     if (compact == 'bodock' ||
         compact == 'bodocklegacy' ||
-        compact == 'bodockclass') {
+        compact == 'bodockclass' ||
+        compact == '보독' ||
+        compact == '보독교실') {
       return true;
     }
     if (targetPath != null && targetPath.trim().isNotEmpty) {
       final normTarget =
-          targetPath.trim().toLowerCase().replaceAll('/', '\\');
-      if (normTarget.endsWith('\\bo-dock.exe') ||
-          normTarget.endsWith('\\bodock.exe') ||
-          normTarget.endsWith('\\launcher3_app.exe')) {
+          _stripQuotesAndArgs(targetPath).toLowerCase().replaceAll('/', '\\');
+      final targetLeaf = normTarget.split('\\').last;
+      if (targetLeaf == 'bo-dock.exe' ||
+          targetLeaf == 'bodock.exe' ||
+          targetLeaf == 'launcher3_app.exe') {
         return true;
       }
     }

@@ -673,15 +673,18 @@ class _BodockIntegratedModuleViewState
   }
 
   DateTime _mondayOfWeek(DateTime date) {
-    final kst = date.isUtc ? date.add(const Duration(hours: 9)) : date;
-    final normalized = DateTime(kst.year, kst.month, kst.day);
-    return normalized.subtract(Duration(days: normalized.weekday - 1));
+    final kst = date.toUtc().add(const Duration(hours: 9));
+    return DateTime.utc(kst.year, kst.month, kst.day - (kst.weekday - 1));
   }
 
   String _timetableWeekLabel(DateTime baseNow, int weekOffset) {
-    final monday =
-        _mondayOfWeek(baseNow).add(Duration(days: weekOffset * 7));
-    final friday = monday.add(const Duration(days: 4));
+    final baseMonday = _mondayOfWeek(baseNow);
+    final monday = DateTime.utc(
+      baseMonday.year,
+      baseMonday.month,
+      baseMonday.day + (weekOffset * 7),
+    );
+    final friday = DateTime.utc(monday.year, monday.month, monday.day + 4);
     final range = '${monday.month}/${monday.day}~${friday.month}/${friday.day}';
     return switch (weekOffset) {
       0 => '이번 주 ($range)',

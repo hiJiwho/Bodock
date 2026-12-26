@@ -72,9 +72,10 @@ class BodockCp949Decoder {
             continue;
           }
         }
-        // If b2 is ASCII (< 0x80), advance only by 1 so JSON delimiters
-        // like '"', ',', '}' are never swallowed by a stray invalid lead byte.
-        i += b2 < 0x80 ? 1 : 2;
+        // If b1 is outside valid lead range (e.g. 0x80, 0xC9..0xFF) or b2 is
+        // ASCII (< 0x80), advance only by 1 so stray noise bytes never swallow
+        // a following valid Hangul lead byte or JSON delimiter ('"', ',', '}').
+        i += (b1 < _minLead || b1 > _maxLead || b2 < 0x80) ? 1 : 2;
         continue;
       }
       i++;

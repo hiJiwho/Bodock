@@ -222,6 +222,26 @@ class BodockClassTaskSync {
     return Map<String, int>.fromEntries(entries);
   }
 
+  static String _itemTieBreakSig(Map<String, dynamic> item, String id) {
+    return '${item['title'] ?? ''}|${item['subject'] ?? ''}|${item['dday'] ?? ''}|'
+        '${item['dueDate'] ?? ''}|${item['due_date'] ?? ''}|${item['date'] ?? ''}|'
+        '${item['createdAt'] ?? ''}|${item['savedAt'] ?? ''}|'
+        '${item['priority'] ?? ''}|${item['done'] == true ? 1 : 0}|$id';
+  }
+
+  static bool _isCandidateNewerOrHigherTie(
+    Map<String, dynamic> candidate,
+    Map<String, dynamic> existing,
+    String id,
+  ) {
+    final candTs = _parseInt(candidate['updatedAt']);
+    final existTs = _parseInt(existing['updatedAt']);
+    if (candTs != existTs) return candTs > existTs;
+    return _itemTieBreakSig(candidate, id)
+            .compareTo(_itemTieBreakSig(existing, id)) >=
+        0;
+  }
+
   static bool _itemEquals(Map<String, dynamic> a, Map<String, dynamic> b) {
     return (a['id'] ?? '') == (b['id'] ?? '') &&
         (a['subject'] ?? '') == (b['subject'] ?? '') &&
@@ -258,7 +278,7 @@ class BodockClassTaskSync {
       final item = normalizeItem(raw);
       final id = item['id'].toString();
       final prev = localById[id];
-      if (prev == null || _parseInt(item['updatedAt']) >= _parseInt(prev['updatedAt'])) {
+      if (prev == null || _isCandidateNewerOrHigherTie(item, prev, id)) {
         localById[id] = item;
       }
       if (!localOrder.contains(id)) localOrder.add(id);
@@ -270,7 +290,7 @@ class BodockClassTaskSync {
       final item = normalizeItem(raw);
       final id = item['id'].toString();
       final prev = remoteById[id];
-      if (prev == null || _parseInt(item['updatedAt']) >= _parseInt(prev['updatedAt'])) {
+      if (prev == null || _isCandidateNewerOrHigherTie(item, prev, id)) {
         remoteById[id] = item;
       }
       if (!remoteOrder.contains(id)) remoteOrder.add(id);
@@ -316,10 +336,8 @@ class BodockClassTaskSync {
         if (localTs != remoteTs) {
           winner = localTs > remoteTs ? local : remoteItem;
         } else {
-          final localSig =
-              '${local['title'] ?? ''}|${local['subject'] ?? ''}|${local['dday'] ?? ''}|${local['priority'] ?? ''}|${local['done'] == true ? 1 : 0}|$id';
-          final remoteSig =
-              '${remoteItem['title'] ?? ''}|${remoteItem['subject'] ?? ''}|${remoteItem['dday'] ?? ''}|${remoteItem['priority'] ?? ''}|${remoteItem['done'] == true ? 1 : 0}|$id';
+          final localSig = _itemTieBreakSig(local, id);
+          final remoteSig = _itemTieBreakSig(remoteItem, id);
           winner = localSig.compareTo(remoteSig) >= 0 ? local : remoteItem;
         }
       } else {

@@ -885,10 +885,15 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         try {
           if (mod.isThirdParty) {
             final existing = _findInstalledModule(mod);
-            final existingPerms =
-                existing?.permissions.toSet() ?? const <String>{};
-            final hasNewPermission =
-                mod.permissions.any((perm) => !existingPerms.contains(perm));
+            final existingPerms = existing?.permissions
+                    .map((p) => p.trim().toLowerCase())
+                    .where((p) => p.isNotEmpty)
+                    .toSet() ??
+                const <String>{};
+            final hasNewPermission = mod.permissions
+                .map((p) => p.trim().toLowerCase())
+                .where((p) => p.isNotEmpty)
+                .any((perm) => !existingPerms.contains(perm));
             if (hasNewPermission) {
               if (!mounted) break;
               final approved = await _confirmThirdPartyPermissions(mod);
@@ -938,7 +943,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           action: failedMods.isNotEmpty
               ? SnackBarAction(
                   label: '실패 항목 재시도',
-                  textColor: Colors.white,
+                  textColor: bgColor == BodockSurfaceTokens.warning
+                      ? const Color(0xFF111827)
+                      : Colors.white,
                   onPressed: () {
                     if (!mounted) return;
                     _updateAll(targets: failedMods);
@@ -1321,7 +1328,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         IconButton(
                           key: const Key('bodock_store_close_button'),
                           icon: const Icon(Icons.close_rounded),
-                          tooltip: 'Back',
+                          tooltip: '닫기',
                           onPressed: widget.onClose,
                         ),
                     ],
@@ -1686,20 +1693,23 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   ),
                 ),
               if (_error != null)
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(
-                            color: BodockSurfaceTokens.warning,
-                            fontWeight: FontWeight.w600,
+                Semantics(
+                  liveRegion: true,
+                  label: _error!,
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _error!,
+                            style: const TextStyle(
+                              color: Color(0xFFB45309),
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
                       const SizedBox(width: 8),
                       TextButton.icon(
                         key: const Key('bodock_store_error_retry_button'),
@@ -1709,6 +1719,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                       ),
                     ],
                   ),
+                ),
                 ),
                       ],
                     ),

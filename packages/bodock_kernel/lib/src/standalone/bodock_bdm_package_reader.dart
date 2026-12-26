@@ -136,11 +136,27 @@ class BodockBdmPackageReader {
       r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
       caseSensitive: false,
     );
+    final unsafeControlOrBidi = RegExp(
+      r'[\x01-\x1F\x7F\u202A-\u202E\u2066-\u2069]',
+    );
+    if (unsafeControlOrBidi.hasMatch(rawName)) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+        message: 'BDM ZIP 항목 경로에 허용되지 않은 제어/양방향 문자가 포함되어 있습니다: $rawName',
+      );
+    }
     for (final segment in normalized.split('/')) {
+      if (segment.isEmpty) continue;
       if (segment == '..' || segment.contains(':')) {
         throw BodockBdmPackageException(
           code: BodockBdmPackageErrorCodes.unsafeEntryPath,
           message: 'BDM ZIP 항목에 허용되지 않은 경로 세그먼트가 포함되어 있습니다: $rawName',
+        );
+      }
+      if (segment != '.' && (segment.endsWith('.') || segment.endsWith(' '))) {
+        throw BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+          message: 'BDM ZIP 항목 세그먼트 끝에 마침표 또는 공백은 허용되지 않습니다: $rawName',
         );
       }
       final trimmedSeg = segment.replaceFirst(RegExp(r'[. ]+$'), '');
@@ -366,9 +382,18 @@ class BodockBdmPackageReader {
       );
     }
 
-    final mainDartSource = mainDartFile != null
-        ? utf8.decode(_fileBytes(mainDartFile), allowMalformed: true)
-        : null;
+    String? mainDartSource;
+    if (mainDartFile != null) {
+      try {
+        mainDartSource =
+            utf8.decode(_fileBytes(mainDartFile), allowMalformed: false);
+      } on FormatException {
+        throw const BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.invalidZip,
+          message: 'Flutter BDM 패키지의 main.dart UTF-8 인코딩이 손상되었습니다.',
+        );
+      }
+    }
 
     return BodockParsedBdmPackage(
       manifest: manifest,
@@ -414,7 +439,15 @@ class BodockBdmPackageReader {
           maxBytes: maxWebAssetBytes,
           label: normName,
         );
-        final decoded = utf8.decode(assetBytes, allowMalformed: true);
+        final String decoded;
+        try {
+          decoded = utf8.decode(assetBytes, allowMalformed: false);
+        } on FormatException {
+          throw BodockBdmPackageException(
+            code: BodockBdmPackageErrorCodes.invalidZip,
+            message: 'Web BDM 텍스트 자산의 UTF-8 인코딩이 손상되었습니다: $normName',
+          );
+        }
         textAssets[normName] = decoded;
         lowerTextAssets[lower] = decoded;
       }
@@ -423,7 +456,15 @@ class BodockBdmPackageReader {
     final chosenIndex = rootIndex ?? nestedIndex;
     if (chosenIndex == null) return null;
 
-    var html = utf8.decode(_fileBytes(chosenIndex), allowMalformed: true);
+    String html;
+    try {
+      html = utf8.decode(_fileBytes(chosenIndex), allowMalformed: false);
+    } on FormatException {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidZip,
+        message: 'Web BDM index.html의 UTF-8 인코딩이 손상되었습니다.',
+      );
+    }
     var htmlDir = baseDir;
     if (rootIndex == null && nestedIndexNorm.contains('/')) {
       htmlDir = nestedIndexNorm.substring(
@@ -633,8 +674,14 @@ class BodockBdmPackageReader {
           );
         }
         validateEntryPath(rawEntryName);
-        final canonicalName = rawEntryName.replaceAll('\\', '/').toLowerCase();
-        if (!canonicalName.endsWith('/') && !seenCanonicalNames.add(canonicalName)) {
+        final isDirEntry = rawEntryName.endsWith('/') || rawEntryName.endsWith('\\');
+        final canonicalParts = rawEntryName
+            .replaceAll('\\', '/')
+            .split('/')
+            .where((seg) => seg.isNotEmpty && seg != '.')
+            .toList();
+        final canonicalName = canonicalParts.join('/').toLowerCase();
+        if (!isDirEntry && canonicalName.isNotEmpty && !seenCanonicalNames.add(canonicalName)) {
           throw BodockBdmPackageException(
             code: BodockBdmPackageErrorCodes.unsafeEntryPath,
             message: '중복 ZIP 항목 경로가 감지되었습니다: $rawEntryName',

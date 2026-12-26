@@ -330,6 +330,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     var nextSyncStatus = _CloudNotesSyncStatus.synced;
     String? nextSyncMessage;
 
+    final loadAuthGen = widget.manager.classroomAuthGeneration;
     // R35/R36/R37: Sync teacher <-> classroom notes from RTDB `cloud_notes/{roomKey}`
     if (roomKey.isNotEmpty && widget.manager.syscalls.hasService('sys-rtdb')) {
       try {
@@ -338,6 +339,12 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
           'get',
           {'path': 'cloud_notes/$roomKey'},
         );
+        if (!mounted ||
+            gen != _loadGeneration ||
+            roomKey != _activeRoomKey ||
+            loadAuthGen != widget.manager.classroomAuthGeneration) {
+          return;
+        }
         if (remote is Map && remote['ok'] == false) {
           final authBlocked = remote['authBlocked'] == true ||
               remote['status'] == 401 ||
@@ -413,14 +420,20 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
             }
           }
         }
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[CloudNotesPanel] load remote notes failed ($roomKey): $e');
         nextNotes = localNotes;
         nextSyncStatus = _CloudNotesSyncStatus.error;
         nextSyncMessage = '클라우드 메모를 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.';
       }
     }
 
-    if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) return;
+    if (!mounted ||
+        gen != _loadGeneration ||
+        roomKey != _activeRoomKey ||
+        loadAuthGen != widget.manager.classroomAuthGeneration) {
+      return;
+    }
     setState(() {
       _notes = nextNotes;
       _tombstones = nextTombstones;
@@ -465,6 +478,10 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
 
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (snapshot.authGen != widget.manager.classroomAuthGeneration) {
+        debugPrint('[CloudNotesPanel] skipping local+RTDB save for stale auth session ($roomKey)');
+        return;
+      }
       await prefs.setString(_scopedPrefKey(roomKey), jsonEncode(notesSnapshot));
       await prefs.setString(
         _scopedTombstoneKey(roomKey),
@@ -494,7 +511,10 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
             'value': payload,
           },
         );
-        if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
+        if (!mounted ||
+            gen != _loadGeneration ||
+            roomKey != _activeRoomKey ||
+            snapshot.authGen != widget.manager.classroomAuthGeneration) {
           return;
         }
         final isOfflineQueued = res is Map &&
@@ -530,8 +550,12 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
           });
         }
       }
-    } catch (_) {
-      if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
+    } catch (e) {
+      debugPrint('[CloudNotesPanel] save snapshot failed ($roomKey): $e');
+      if (!mounted ||
+          gen != _loadGeneration ||
+          roomKey != _activeRoomKey ||
+          snapshot.authGen != widget.manager.classroomAuthGeneration) {
         return;
       }
       setState(() {
