@@ -20,6 +20,7 @@ import 'bodock_domains.dart';
 import 'bodock_module_manager.dart';
 import 'bodock_web_widget_bridge_helpers.dart';
 import '../standalone/bodock_host_api.dart';
+import '../services/bodock_error_sanitizer.dart';
 import '../services/bodock_url_policy.dart';
 import '../ui/bodock_custom_title_bar.dart';
 import '../ui/bodock_integrated_module_view.dart';
@@ -84,6 +85,10 @@ class _BodockModuleViewState extends State<BodockModuleView> {
   String? _bdmLoadedSha;
   bool _loadingBdm = true;
   String? _error;
+
+  /// BDK-R51-02 [X22]: monotonically increasing load token. Every `_loadModule`
+  /// call takes a new token and a stale in-flight call stops before setState.
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -192,6 +197,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         widget.module.resolvedTier == BodockTier.system) {
       return;
     }
+    final seq = ++_loadSeq;
 
     final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
     final effectiveSpanX = widget.spanX ??
@@ -220,7 +226,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         widgetEntry: widget.module.widget?.entry ?? '',
         allowNativeWebViewFallback: rt != null,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _bdmWidget = webWidget;
         _loadingBdm = false;
@@ -238,7 +244,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     // into incomplete .BDM scaffolds, raw JSON payloads, or "준비 중" stubs.
     if (bodockIsNativeIntegratedModule(widget.module.id)) {
       if (!widget.isWidgetMode) {
-        if (mounted) {
+        if (mounted && seq == _loadSeq) {
           setState(() {
             _loadingBdm = false;
             _error = null;
@@ -254,7 +260,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         return;
       }
       if (rawSysId == 'memo' || rawSysId == 'memodock') {
-        if (mounted) {
+        if (mounted && seq == _loadSeq) {
           setState(() {
             _loadingBdm = false;
             _error = null;
@@ -282,7 +288,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
               isWidgetMode: widget.isWidgetMode,
             );
             if (resolvedHtml != null) {
-              if (mounted) {
+              if (mounted && seq == _loadSeq) {
                 setState(() {
                   _loadingBdm = false;
                   _error = null;
@@ -318,7 +324,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
               hideHeader: widget.hideHeader,
               onClose: widget.onClose,
             );
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _loadingBdm = false;
           _error = null;
@@ -331,7 +337,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     if (isSysModule) {
       final webUrl = widget.module.resolveWebModuleUrl();
       if (webUrl.isEmpty) {
-        if (!mounted) return;
+        if (!mounted || seq != _loadSeq) return;
         setState(() {
           _loadingBdm = false;
           _error = null;
@@ -359,7 +365,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         widgetEntry: widget.module.widget?.entry ?? '',
         allowNativeWebViewFallback: true,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _loadingBdm = false;
         _error = null;
@@ -387,7 +393,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           '[BodockModuleView] .BDM staging failed for ${widget.module.id}: $e',
         );
         if (bodockIsNativeIntegratedModule(widget.module.id)) {
-          if (mounted) {
+          if (mounted && seq == _loadSeq) {
             setState(() {
               _loadingBdm = false;
               _error = null;
@@ -400,7 +406,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           }
           return;
         }
-        if (mounted) {
+        if (mounted && seq == _loadSeq) {
           setState(() {
             _loadingBdm = false;
             _error = bodockSanitizeDisplayText(
@@ -413,7 +419,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
     if (resolvedId == null) {
       if (kIsWeb && !widget.module.isBdmPackage) {
-        if (mounted) {
+        if (mounted && seq == _loadSeq) {
           setState(() {
             _loadingBdm = false;
             _error = null;
@@ -428,7 +434,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         }
         return;
       }
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _loadingBdm = false;
           _error = '모듈(${widget.module.id})의 .BDM 패키지가 설치되어 있지 않습니다.';
@@ -439,7 +445,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
 
     final rec = rt.abStore.getRecord(resolvedId);
     if (rec == null || !rec.enabled) {
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _loadingBdm = false;
           _error = '모듈($resolvedId)이 비활성화되어 있거나 설치 기록이 없습니다.';
@@ -458,7 +464,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       return;
     }
 
-    if (mounted) {
+    if (mounted && seq == _loadSeq) {
       setState(() {
         _loadingBdm = true;
         _error = null;
@@ -472,13 +478,12 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           resolvedId,
           masterKey: rt.masterKey,
         );
-        if (!mounted || raw == null || raw.isEmpty) {
-          if (mounted) {
-            setState(() {
-              _loadingBdm = false;
-              _error = '웹 모듈($resolvedId) 페이로드가 비어 있습니다.';
-            });
-          }
+        if (!mounted || seq != _loadSeq) return;
+        if (raw == null || raw.isEmpty) {
+          setState(() {
+            _loadingBdm = false;
+            _error = '웹 모듈($resolvedId) 페이로드가 비어 있습니다.';
+          });
           return;
         }
         final text = utf8.decode(raw, allowMalformed: true).trim();
@@ -527,7 +532,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           url = '';
         }
         if (html.isEmpty && url.isEmpty) {
-          if (mounted) {
+          if (mounted && seq == _loadSeq) {
             setState(() {
               _loadingBdm = false;
               _error = '웹 모듈($resolvedId)의 시작 HTML 또는 실행 URL을 찾을 수 없습니다.';
@@ -560,7 +565,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           );
         }
 
-        if (!mounted) return;
+        if (!mounted || seq != _loadSeq) return;
         setState(() {
           _bdmWidget = webWidget;
           _bdmLoadedSha = webWidget != null ? activeSha : null;
@@ -591,7 +596,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
               entryFunction: 'buildRoot',
             );
 
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       if (built != null) {
         setState(() {
           _bdmWidget = built;
@@ -630,7 +635,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       }
     } catch (e) {
       debugPrint('[BodockModuleView] .BDM load failed for $resolvedId: $e');
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _loadingBdm = false;
           _error = bodockSanitizeDisplayText('모듈($resolvedId) 로드 실패: $e');
@@ -1435,7 +1440,10 @@ class _BodockDesktopWebWidgetHostState
             _fallbackMessage = '표시할 위젯 데이터가 없습니다.';
           });
         }
-      } catch (_) {
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleView] widget data watchdog probe failed: ${BodockErrorSanitizer.sanitize(e)}',
+        );
         if (!mounted || _fallbackMessage != null) return;
         setState(() {
           _isFallbackError = true;

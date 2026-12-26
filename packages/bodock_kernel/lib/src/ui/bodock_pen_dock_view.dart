@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../evc/bodock_native_pen_engine.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../services/bodock_error_sanitizer.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_pen_dock_export.dart';
 import 'bodock_pen_dock_file_saver_stub.dart'
@@ -98,6 +99,12 @@ class BodockPenDockView extends StatefulWidget {
   final Duration autoSaveDebounce;
   final BodockPenExportSaver? exportSaver;
 
+  /// BDK-R51-05 [X25]: test hook awaited after the saved slot is read and
+  /// before the loaded document is applied. Lets widget tests simulate a slow
+  /// SharedPreferences read while the user is already drawing.
+  @visibleForTesting
+  static Future<void> Function()? debugBeforeLoadApply;
+
   static const List<Color> paletteColors = <Color>[
     Color(0xFF1E293B), // 검정/슬레이트
     Color(0xFFFFFFFF), // 흰색
@@ -149,6 +156,11 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   bool _isSaving = false;
   bool _isApplyingDocument = false;
   bool _isExporting = false;
+
+  /// BDK-R51-05 [X25]: set as soon as the user changes the document before the
+  /// startup load resolves, so a late saved document never overwrites strokes
+  /// the user already drew on first open.
+  bool _documentDirty = false;
   List<BodockPenSlotMeta> _slots = <BodockPenSlotMeta>[];
   BodockPenSlotMeta? _activeSlot;
 
@@ -224,6 +236,9 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
       pane0.syncCounts();
       pane0.controller.addListener(_paneListeners[0]);
       _applyToolToController(pane0.controller, _tool);
+      // BDK-R51-05 [X25]: a swapped controller carries a fresh document, so
+      // clear the dirty flag left by the previous document/controller.
+      _documentDirty = false;
     }
   }
 
@@ -287,6 +302,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   }
 
   void _scheduleAutoSave() {
+    _documentDirty = true;
     _autoSaveTimer?.cancel();
     _autoSaveTimer = Timer(widget.autoSaveDebounce, () {
       unawaited(_saveToPrefs(showToast: false));
@@ -499,6 +515,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
     } finally {
       _isApplyingDocument = false;
     }
+    _documentDirty = false;
     if (mounted) {
       setState(() {});
     }
@@ -568,7 +585,10 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
           '"${savedMeta.name}" 슬롯에 판서를 저장했습니다 ($activePageCount쪽)',
         );
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPenDockView] save to prefs failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (showToast && mounted) {
         _showSnack('판서 저장에 실패했습니다');
       }
@@ -595,7 +615,10 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
         });
         _showSnack('새 슬롯 "${meta.name}"에 저장했습니다');
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPenDockView] saveAsNewSlot failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) _showSnack('새 슬롯 저장에 실패했습니다');
     }
   }
@@ -616,7 +639,10 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
         setState(() => _activeSlot = meta);
         _showSnack('"${meta.name}" 슬롯을 불러왔습니다 (${_activeController.pageCount}쪽)');
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPenDockView] loadSlot failed for ${meta.id}: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) _showSnack('슬롯을 불러오지 못했습니다');
     }
   }
@@ -635,7 +661,10 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
         });
         _showSnack('"${updated.name}" 슬롯을 덮어썼습니다');
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPenDockView] overwriteSlot failed for ${meta.id}: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) _showSnack('슬롯 덮어쓰기에 실패했습니다');
     }
   }
@@ -658,7 +687,10 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
         });
         _showSnack('슬롯 이름을 "${updated.name}"(으)로 변경했습니다');
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPenDockView] renameSlot failed for ${meta.id}: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) _showSnack('슬롯 이름 변경에 실패했습니다');
     }
   }
@@ -687,7 +719,10 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
         });
         _showSnack('"${meta.name}" 슬롯을 삭제했습니다');
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPenDockView] deleteSlot failed for ${meta.id}: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) _showSnack('슬롯 삭제에 실패했습니다');
     }
   }
@@ -711,6 +746,13 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
         }
         return;
       }
+      final beforeApply = BodockPenDockView.debugBeforeLoadApply;
+      if (beforeApply != null) {
+        await beforeApply();
+      }
+      // BDK-R51-05 [X25]: the user already drew/changed the board while the
+      // saved slot was loading — keep the user's strokes and skip the stale doc.
+      if (!mounted || _documentDirty) return;
       _applyDocument(doc);
       if (showNotFoundMessage && mounted) {
         final label = loaded.meta?.name;
@@ -719,7 +761,10 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
             : '저장된 판서를 불러왔습니다 (${_activeController.pageCount}쪽)';
         _showSnack(msg);
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPenDockView] loadFromPrefs failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (showNotFoundMessage && mounted) {
         _showSnack('저장된 판서를 불러오지 못했습니다');
       }
@@ -1175,7 +1220,10 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
       } else {
         _showSnack('이 환경에서는 파일 내보내기를 지원하지 않습니다');
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPenDockView] export failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) {
         _showSnack('내보내기에 실패했습니다');
       }

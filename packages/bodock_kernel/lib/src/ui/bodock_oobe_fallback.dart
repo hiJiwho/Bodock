@@ -7,6 +7,7 @@ import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
 import '../models/bodock_module.dart';
 import '../runtime/bodock_domains.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../services/bodock_error_sanitizer.dart';
 import '../services/bodock_safe_prefs.dart';
 import '../oobe/bodock_brand_identity.dart';
 import '../theme/bodock_design_system.dart';
@@ -179,8 +180,11 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         await widget.manager
             .silentSyncAndForceUpdateAll(timeout: const Duration(seconds: 5))
             .timeout(const Duration(seconds: 5), onTimeout: () => 0);
-      } catch (_) {
+      } catch (e) {
         // Offline or slow network: proceed directly to boot without blocking.
+        debugPrint(
+          '[BodockOobeFallback] boot auto-update skipped: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
       if (mounted) {
         widget.onReady();
@@ -219,7 +223,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       } else {
         setState(() {
           _error =
-              '필수 시스템 모듈(Layer 1A)을 다운로드하지 못했습니다.\n네트워크 연결을 확인한 뒤 다시 시도해 주세요.\n($e)';
+              '필수 시스템 모듈(Layer 1A)을 다운로드하지 못했습니다.\n네트워크 연결을 확인한 뒤 다시 시도해 주세요.\n(${BodockErrorSanitizer.sanitize(e)})';
           _status = '시스템 모듈 다운로드 오류';
           _subStatus = null;
         });
@@ -298,7 +302,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       if (!mounted) return;
       setState(() {
         _error =
-            '스토어 카탈로그를 불러오지 못했습니다.\n네트워크 상태를 확인하고 다시 시도해 주세요.\n($e)';
+            '스토어 카탈로그를 불러오지 못했습니다.\n네트워크 상태를 확인하고 다시 시도해 주세요.\n(${BodockErrorSanitizer.sanitize(e)})';
         _status = '카탈로그 연결 오류';
         _subStatus = null;
       });
@@ -359,7 +363,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       if (!mounted) return;
       setState(() {
         _lookingUpSchool = false;
-        _schoolIdError = 'NEIS 학교 조회 중 오류: $e';
+        _schoolIdError = 'NEIS 학교 조회 중 오류: ${BodockErrorSanitizer.sanitize(e)}';
       });
     }
   }
@@ -513,7 +517,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       if (!mounted) return;
       setState(() {
         _savingProfile = false;
-        _schoolIdError = '학교 정보 확인 중 오류가 발생했습니다: $e';
+        _schoolIdError = '학교 정보 확인 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(e)}';
       });
     }
   }
@@ -575,7 +579,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       if (!mounted) return;
       setState(() {
         _savingProfile = false;
-        _error = '학교 프로필 저장 중 오류가 발생했습니다: $e';
+        _error = '학교 프로필 저장 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(e)}';
       });
     }
   }
@@ -611,7 +615,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         await widget.manager.installModule(mod);
       } catch (e) {
         failedNames.add(mod.name);
-        failedDetails.add('${mod.name}: $e');
+        failedDetails.add('${mod.name}: ${BodockErrorSanitizer.sanitize(e)}');
       }
     }
 
@@ -636,7 +640,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       setState(() {
         _savingProfile = false;
         _step = _BootstrapStep.modulePicker;
-        _error = '학교 프로필 저장 중 오류가 발생했습니다: $e';
+        _error = '학교 프로필 저장 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(e)}';
       });
       return;
     }

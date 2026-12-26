@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../services/bodock_connectivity_service.dart';
+import '../services/bodock_error_sanitizer.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_integrated_module_view.dart';
 
@@ -215,7 +216,10 @@ class _BodockAcademicCalendarPanelState
         _loading = false;
         _error = events.isEmpty ? responseError : null;
       });
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockAcademicCalendarPanel] month load failed ($year-$month): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (!mounted || seq != _fetchSeq) return;
       setState(() {
         _loading = false;

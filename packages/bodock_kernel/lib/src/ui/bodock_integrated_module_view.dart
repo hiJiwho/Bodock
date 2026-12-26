@@ -1997,7 +1997,7 @@ class _BodockIntegratedModuleViewState
           _submittingCloudOtp = false;
           _cloudOtpStatusIsError = true;
           _cloudOtpStatusMessage = bodockSanitizeDisplayText(
-            '교사 코드 인증 중 오류가 발생했습니다: $e',
+            '교사 코드 인증 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(e)}',
           );
         });
       }
@@ -4112,7 +4112,7 @@ class _BodockIntegratedModuleViewState
     } catch (e) {
       _showCloudSnackBar(
         bodockSanitizeDisplayText(
-          '파일 다운로드 중 오류가 발생했습니다: $e',
+          '파일 다운로드 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(e)}',
           fallback: '파일 다운로드에 실패했습니다.',
         ),
       );
@@ -4162,7 +4162,7 @@ class _BodockIntegratedModuleViewState
     } catch (e) {
       _showCloudSnackBar(
         bodockSanitizeDisplayText(
-          '파일 업로드 중 오류가 발생했습니다: $e',
+          '파일 업로드 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(e)}',
           fallback: '파일 업로드에 실패했습니다.',
         ),
       );
@@ -4222,7 +4222,7 @@ class _BodockIntegratedModuleViewState
     } catch (e) {
       _showCloudSnackBar(
         bodockSanitizeDisplayText(
-          '파일 이름 변경 중 오류가 발생했습니다: $e',
+          '파일 이름 변경 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(e)}',
           fallback: '파일 이름 변경에 실패했습니다.',
         ),
       );
@@ -4294,7 +4294,7 @@ class _BodockIntegratedModuleViewState
     } catch (e) {
       _showCloudSnackBar(
         bodockSanitizeDisplayText(
-          '파일 삭제 중 오류가 발생했습니다: $e',
+          '파일 삭제 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(e)}',
           fallback: '파일 삭제에 실패했습니다.',
         ),
       );

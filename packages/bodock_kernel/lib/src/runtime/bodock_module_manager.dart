@@ -2258,7 +2258,10 @@ class BodockModuleManager extends ChangeNotifier {
           }
         }
         return null;
-      } catch (_) {
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleManager] classroom auth session acquire failed: ${BodockErrorSanitizer.sanitize(e)}',
+        );
         return null;
       } finally {
         if (ownsSvc) svc.dispose();
@@ -3033,7 +3036,21 @@ class BodockModuleManager extends ChangeNotifier {
     for (final m in _installed.values) {
       merge(m);
     }
-    final list = map.values.toList()..sort((a, b) => a.id.compareTo(b.id));
+    // BDK-R51-01: the cloud-core aliases (`cloud-core`/`sys-rtdb`/`sys-drive`)
+    // sort at the same canonical position so the store card keeps a stable
+    // slot regardless of which alias id won the merge. Other modules keep
+    // their existing raw-id ordering.
+    String _stableSortKey(BodockModuleManifest m) {
+      final canonical = BodockModuleIds.canonicalize(m.id).toLowerCase();
+      if (canonical == 'cloud-core') return 'cloud-core';
+      return m.id;
+    }
+
+    final list = map.values.toList()
+      ..sort((a, b) {
+        final byKey = _stableSortKey(a).compareTo(_stableSortKey(b));
+        return byKey != 0 ? byKey : a.id.compareTo(b.id);
+      });
     return list;
   }
 
@@ -3454,7 +3471,10 @@ class BodockModuleManager extends ChangeNotifier {
       final schoolKind = chosen['SCHUL_KND_SC_NM']?.toString().trim() ?? '';
       if (atpt.isEmpty || sdSchul.isEmpty) return null;
       return (atpt, sdSchul, schoolKind);
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] school code lookup parse failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     }
   }
@@ -4087,7 +4107,10 @@ class BodockModuleManager extends ChangeNotifier {
         _safeNotifyListeners();
       }
       return parsedSettings;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] profile settings parse failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     }
   }
@@ -5620,7 +5643,10 @@ class BodockModuleManager extends ChangeNotifier {
               );
               uploadedDriveId = up.fileId ?? '';
               storageOrigin = 'drive-appdata';
-            } catch (_) {
+            } catch (e) {
+              debugPrint(
+                '[BodockModuleManager] TBP AppData upload failed, keeping local cache: ${BodockErrorSanitizer.sanitize(e)}',
+              );
               storageOrigin = 'local-cache';
             }
           }
@@ -8801,7 +8827,10 @@ class BodockModuleManager extends ChangeNotifier {
         } else {
           failed.add(modId);
         }
-      } catch (_) {
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleManager] bootstrap module install failed for $modId: ${BodockErrorSanitizer.sanitize(e)}',
+        );
         failed.add(modId);
       }
     }
@@ -9587,7 +9616,10 @@ class BodockModuleManager extends ChangeNotifier {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] install staging failed for $safeModuleId: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (await stagingDir.exists()) {
         try {
           await stagingDir.delete(recursive: true);
@@ -10150,7 +10182,10 @@ class BodockModuleManager extends ChangeNotifier {
 
       try {
         await stagingDir.rename(modDir.path);
-      } catch (_) {
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleManager] staging rename failed for $safeId: ${BodockErrorSanitizer.sanitize(e)}',
+        );
         if (backupDir != null &&
             await backupDir.exists() &&
             !await modDir.exists()) {
@@ -10170,7 +10205,10 @@ class BodockModuleManager extends ChangeNotifier {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] BDM package extraction failed for $safeId: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (await stagingDir.exists()) {
         try {
           await stagingDir.delete(recursive: true);
@@ -10746,7 +10784,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         return true;
       }
       return false;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] cloud OTP session publish failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return false;
     } finally {
       if (_cloudOtpSyncInFlightKey == otpKey) {
@@ -11114,7 +11155,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           )
           .timeout(const Duration(seconds: 6));
       rtdbReady = resp.statusCode >= 200 && resp.statusCode < 300;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] cloud QR RTDB readiness probe failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       rtdbReady = false;
     }
 
@@ -11478,7 +11522,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       await refreshCloudDriveFiles();
       _safeNotifyListeners();
       return true;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] cloud QR OTP verification failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       _cloudQrStatusText = 'OTP 검증 중 네트워크 오류가 발생했습니다. 다시 시도해 주세요.';
       _safeNotifyListeners();
       return false;
@@ -11530,7 +11577,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
                 _cloudDriveFiles[targetFolder] = parsed;
               }
             }
-          } catch (_) {
+          } catch (e) {
+            debugPrint(
+              '[BodockModuleManager] cloud drive folder list failed for $targetFolder: ${BodockErrorSanitizer.sanitize(e)}',
+            );
             _cloudDriveFiles.putIfAbsent(targetFolder, () => const []);
           }
         }),
@@ -12310,7 +12360,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             pushRes['offlineCached'] != true;
         _classTasksOfflineFallback = !pushedOk;
         _safeNotifyListeners();
-      } catch (_) {
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleManager] class tasks push failed, using offline fallback: ${BodockErrorSanitizer.sanitize(e)}',
+        );
         _classTasksOfflineFallback = true;
         _safeNotifyListeners();
       }
@@ -12490,7 +12543,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         },
         cancelOnError: true,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] class tasks SSE subscribe failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (!_disposed &&
           gen == _classTasksSseGeneration &&
           _classTasksPollTimer != null) {
@@ -12651,7 +12707,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         },
         cancelOnError: true,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] classroom alert SSE subscribe failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (!_disposed &&
           gen == _classroomSseGeneration &&
           _classroomAlertTimer != null) {
@@ -12737,7 +12796,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         platform: cleanPlatform.isNotEmpty ? cleanPlatform : 'unknown',
         idToken: idToken,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] FCM token registration failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return false;
     } finally {
       if (ownsSvc) svc.dispose();
@@ -14220,7 +14282,10 @@ class _DirectComciganClient {
               '${keyPartsMatch.group(3)!}${keyPartsMatch.group(2)!}${keyPartsMatch.group(4)!}${keyPartsMatch.group(1)!}';
         }
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] comcigan endpoint probe failed, using default base URL: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       _baseUrl ??= 'http://comci.net:4082';
     }
   }

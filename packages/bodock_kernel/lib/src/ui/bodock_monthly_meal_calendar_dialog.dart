@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../services/bodock_error_sanitizer.dart';
 import '../services/meal_dish_parser.dart';
 import '../theme/bodock_design_system.dart';
 
@@ -254,7 +255,10 @@ class _BodockMonthlyMealCalendarDialogState
           _error = null;
         }
       });
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockMonthlyMealCalendarDialog] month fetch failed ($year-$month): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (!mounted || seq != _fetchSeq) return;
       setState(() {
         if (_year == year && _month == month) {
