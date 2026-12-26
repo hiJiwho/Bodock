@@ -2773,6 +2773,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
       if (mounted) {
         setState(() {
           _dialogError = '파일 선택 실패: $e';
+          _dialogDiagnostic = null;
         });
       }
     }
@@ -2783,6 +2784,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
     if (_mode == 'url' && raw.isEmpty) {
       setState(() {
         _dialogError = 'manifest.json, .bodock 또는 https:// URL을 입력해 주세요.';
+        _dialogDiagnostic = null;
       });
       return;
     }
@@ -2792,6 +2794,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
           _dialogError = _canUseFilePicker
               ? '설치할 .web.BDM 또는 .BDM 파일을 선택해 주세요.'
               : '로컬 .web.BDM 또는 .BDM 파일 경로를 입력해 주세요.';
+          _dialogDiagnostic = null;
         });
         return;
       }
@@ -2841,6 +2844,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
     );
     setState(() {
       _dialogError = null;
+      _dialogDiagnostic = null;
     });
   }
 
@@ -2971,6 +2975,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                     : (_) => setState(() {
                                           _mode = 'url';
                                           _dialogError = null;
+                                          _dialogDiagnostic = null;
                                         }),
                               ),
                               const SizedBox(width: 8),
@@ -3004,6 +3009,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                     : (_) => setState(() {
                                           _mode = 'file';
                                           _dialogError = null;
+                                          _dialogDiagnostic = null;
                                         }),
                               ),
                             ],
@@ -3472,28 +3478,50 @@ BodockBdmInstallDiagnostic diagnoseBdmInstallError(
   final raw = error.toString();
   final lower = raw.toLowerCase();
 
-  final isPlainJson = raw.contains('평문 JSON') ||
-      (raw.contains('FormatException') &&
-          raw.contains('.web.BDM') &&
-          raw.contains('ZIP'));
-  final isBdecHeader = raw.contains('BDEC') || raw.contains('매직 헤더');
-  final isShaMismatch = raw.contains('SHA-256');
-  final isInvalidZip = raw.contains('Invalid ZIP') ||
-      raw.contains('EOCD') ||
-      raw.contains('ZIP64') ||
-      raw.contains('Multi-disk ZIP') ||
-      raw.contains('Zip-slip') ||
-      raw.contains('manifest.json') ||
-      raw.contains('비어 있는 패키지') ||
-      lower.contains('archiveexception');
   final isNetworkOrHttp = raw.contains('HttpException') ||
-      RegExp(r'HTTP\s+[45]\d{2}').hasMatch(raw) ||
-      raw.contains('text/html') ||
+      RegExp(r'HTTP\s+[45]\d{2}', caseSensitive: false).hasMatch(raw) ||
+      lower.contains('text/html') ||
+      lower.contains('<!doctype html') ||
+      lower.contains('<html') ||
       raw.contains('HTML 페이지') ||
       raw.contains('SocketException') ||
       raw.contains('TimeoutException') ||
+      raw.contains('HandshakeException') ||
+      raw.contains('TlsException') ||
       raw.contains('ClientException') ||
       raw.contains('Failed host lookup');
+  final isPlainJson = !isNetworkOrHttp &&
+      (raw.contains('평문 JSON') ||
+          (raw.contains('FormatException') &&
+              raw.contains('.web.BDM') &&
+              raw.contains('ZIP')));
+  final isBdecHeader = lower.contains('bdec') || raw.contains('매직 헤더');
+  final isShaMismatch = RegExp(r'sha[-_ ]?256', caseSensitive: false).hasMatch(raw);
+  final isInvalidZip = !isNetworkOrHttp &&
+      (raw.contains('Invalid ZIP') ||
+          raw.contains('EOCD') ||
+          raw.contains('ZIP64') ||
+          raw.contains('Multi-disk ZIP') ||
+          raw.contains('Zip-slip') ||
+          raw.contains('manifest.json') ||
+          raw.contains('비어 있는 패키지') ||
+          raw.contains('허용 한도') ||
+          raw.contains('크기 제한') ||
+          raw.contains('형식이 올바르지 않습니다') ||
+          lower.contains('archiveexception') ||
+          lower.contains('central directory') ||
+          lower.contains('local file header') ||
+          lower.contains('nested archive') ||
+          lower.contains('symlink entry') ||
+          lower.contains('compression ratio') ||
+          lower.contains('uncompressed size limit') ||
+          lower.contains('max entries') ||
+          lower.contains('encrypted zip') ||
+          lower.contains('unsafe zip') ||
+          lower.contains('malformed zip') ||
+          lower.contains('truncated zip') ||
+          lower.contains('duplicate zip') ||
+          lower.contains('zip store entry'));
 
   if (isPlainJson) {
     return BodockBdmInstallDiagnostic(

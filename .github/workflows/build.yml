@@ -378,8 +378,8 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.STORE_MIRROR_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock-releases
           RELEASE_TAG: v0.9.7
-          RELEASE_TITLE: "Bo-dock v0.9.7 Beta (Android · Windows · macOS)"
-          RELEASE_NOTES: "Direct download builds & Online Installers for Bo-dock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TITLE: "Bodock v0.9.7 Beta (Android · Windows · macOS)"
+          RELEASE_NOTES: "Direct download builds & Online Installers for Bodock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
@@ -418,8 +418,8 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.STORE_MIRROR_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock-releases
           RELEASE_TAG: latest
-          RELEASE_TITLE: "Bo-dock Latest (v0.9.7 Beta · Android · Windows · macOS)"
-          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TITLE: "Bodock Latest (v0.9.7 Beta · Android · Windows · macOS)"
+          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bodock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
@@ -456,8 +456,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock
           RELEASE_TAG: latest
-          RELEASE_TITLE: "Bo-dock Latest (v0.9.7 Beta · Android · Windows · macOS)"
-          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TITLE: "Bodock Latest (v0.9.7 Beta · Android · Windows · macOS)"
+          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bodock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then

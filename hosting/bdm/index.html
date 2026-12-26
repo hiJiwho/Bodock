@@ -205,7 +205,7 @@
         cleanupPendockListeners = null;
       }
       const body = document.getElementById('modBody');
-      const roomKey = (session.classCode || 'demo_ALL').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const roomKey = ((session.classCode || 'demo_ALL').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)) || 'demo_ALL';
       // Unified RTDB schema: eat_calls/{school}_{g}_{c}, messages/{school}/{g}-{c}/latest
       const _m = roomKey.match(/^(.*)_(\d+)_(\d+)$/);
       const schoolCode = _m ? _m[1] : roomKey;
@@ -714,6 +714,25 @@
             cleanTombstones[sanitizeTaskKey(k)] = ts;
           }
         }
+        const nowIso = new Date().toISOString();
+        const cloudNoteItems = nextList
+          .filter((entry) => entry !== null && entry !== undefined && String(typeof entry === 'object' ? (entry.title || entry.body || '') : entry).trim().length > 0)
+          .map((entry, idx) => {
+            if (entry && typeof entry === 'object') {
+              const id = String(entry.id || `web_${Date.now()}_${idx}`).slice(0, 128);
+              const title = String(entry.title || '빠른 메모').slice(0, 200);
+              const body = String(entry.body || '').slice(0, 8000);
+              const updatedAt = typeof entry.updatedAt === 'string' || typeof entry.updatedAt === 'number' ? entry.updatedAt : nowIso;
+              return { id, title, body, updatedAt };
+            }
+            const text = String(entry);
+            return {
+              id: `web_${Date.now()}_${idx}`.slice(0, 128),
+              title: text.slice(0, 200),
+              body: text.length > 200 ? text.slice(0, 8000) : '',
+              updatedAt: nowIso,
+            };
+          });
         const payload = isAssessment
           ? {
               schoolCode: String(schoolCode).slice(0, 48),
@@ -723,7 +742,13 @@
               items: buildItemsMap(nextList),
               ...(Object.keys(cleanTombstones).length > 0 ? { tombstones: cleanTombstones } : {}),
             }
-          : nextList;
+          : (cloudNoteItems.length === 0 && Object.keys(cleanTombstones).length === 0
+              ? null
+              : {
+                  items: cloudNoteItems,
+                  ...(Object.keys(cleanTombstones).length > 0 ? { tombstones: cleanTombstones } : {}),
+                  updatedAt: nowIso,
+                });
         const res = await fetchWithTimeout(`${RTDB_BASE}/${node}.json${rtdbAuth}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },

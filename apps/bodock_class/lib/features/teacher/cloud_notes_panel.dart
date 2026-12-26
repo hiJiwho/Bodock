@@ -22,6 +22,10 @@ class CloudNotesPanel extends StatefulWidget {
   const CloudNotesPanel({super.key, required this.manager});
   final BodockModuleManager manager;
 
+  /// Matches database.rules.json cloud_notes/$room_key/items/$idx limits.
+  static const int maxTitleLength = 200;
+  static const int maxBodyLength = 8000;
+
   static String sanitizeRoomKey(String raw) {
     final cleaned = raw.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     return cleaned.length > 64 ? cleaned.substring(0, 64) : cleaned;
@@ -140,6 +144,20 @@ class CloudNotesPanel extends StatefulWidget {
 
 enum _CloudNotesSyncStatus { synced, pending, authRequired, error }
 
+class _CloudNotesSaveSnapshot {
+  const _CloudNotesSaveSnapshot({
+    required this.roomKey,
+    required this.gen,
+    required this.notes,
+    required this.tombstones,
+  });
+
+  final String roomKey;
+  final int gen;
+  final List<Map<String, String>> notes;
+  final Map<String, String> tombstones;
+}
+
 class _CloudNotesPanelState extends State<CloudNotesPanel> {
   static const _legacyPrefKey = 'bodock_teacher_cloud_notes_v1';
   static const _prefPrefix = 'bodock_teacher_cloud_notes_v2_';
@@ -151,8 +169,11 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   Map<String, String> _tombstones = {};
   bool _loading = true;
   bool _retrying = false;
-  bool _saveInFlight = false;
-  bool _pendingSave = false;
+  int _retryEpoch = 0;
+  int _noteIdCounter = 0;
+  final Set<String> _activeRoomSaves = <String>{};
+  final Map<String, _CloudNotesSaveSnapshot> _pendingRoomSnapshots =
+      <String, _CloudNotesSaveSnapshot>{};
   int _loadGeneration = 0;
   String _activeRoomKey = '';
   _CloudNotesSyncStatus _syncStatus = _CloudNotesSyncStatus.synced;
@@ -188,6 +209,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
 
   void _resetForRoomChange(String nextKey) {
     _loadGeneration++;
+    _retryEpoch++;
     _activeRoomKey = nextKey;
     _titleCtrl.clear();
     _bodyCtrl.clear();
@@ -200,7 +222,6 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
         _syncMessage = null;
         _lastFailureWasSave = false;
         _retrying = false;
-        _pendingSave = false;
       });
     } else {
       _notes = [];
@@ -210,7 +231,6 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
       _syncMessage = null;
       _lastFailureWasSave = false;
       _retrying = false;
-      _pendingSave = false;
     }
     _load();
   }
@@ -386,45 +406,43 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   }
 
   Future<void> _save() async {
-    // BDK-R38-02: Coalesce overlapping saves so rapid mutations never issue
-    // out-of-order prefs/RTDB writes that overwrite newer notes with stale ones.
-    if (_saveInFlight) {
-      _pendingSave = true;
+    // BDK-R38-02 / BDK-R39-02: Snapshot synchronously per room and drain even
+    // across unmount/room-switch so queued writes are never lost and room B is
+    // never head-of-line blocked by room A's in-flight request.
+    final roomKey = _activeRoomKey;
+    _pendingRoomSnapshots[roomKey] = _CloudNotesSaveSnapshot(
+      roomKey: roomKey,
+      gen: _loadGeneration,
+      notes: _notes.map((n) => Map<String, String>.from(n)).toList(growable: false),
+      tombstones: Map<String, String>.from(_tombstones),
+    );
+    if (_activeRoomSaves.contains(roomKey)) {
       return;
     }
-    _saveInFlight = true;
+    _activeRoomSaves.add(roomKey);
     try {
-      do {
-        _pendingSave = false;
-        await _performSaveOnce();
-      } while (_pendingSave && mounted);
+      while (_pendingRoomSnapshots.containsKey(roomKey)) {
+        final snapshot = _pendingRoomSnapshots.remove(roomKey)!;
+        await _performSaveSnapshot(snapshot);
+      }
     } finally {
-      _saveInFlight = false;
+      _activeRoomSaves.remove(roomKey);
     }
   }
 
-  Future<void> _performSaveOnce() async {
-    // BDK-R37-02 / BDK-R38-02: Snapshot roomKey, generation, and state before
-    // any async await so room switch / logout never cross-writes another room.
-    final roomKey = _activeRoomKey;
-    final gen = _loadGeneration;
-    final notesSnapshot =
-        _notes.map((n) => Map<String, String>.from(n)).toList(growable: false);
-    final tombstonesSnapshot = Map<String, String>.from(_tombstones);
+  Future<void> _performSaveSnapshot(_CloudNotesSaveSnapshot snapshot) async {
+    final roomKey = snapshot.roomKey;
+    final gen = snapshot.gen;
+    final notesSnapshot = snapshot.notes;
+    final tombstonesSnapshot = snapshot.tombstones;
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
-        return;
-      }
       await prefs.setString(_scopedPrefKey(roomKey), jsonEncode(notesSnapshot));
       await prefs.setString(
         _scopedTombstoneKey(roomKey),
         jsonEncode(tombstonesSnapshot),
       );
-      if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
-        return;
-      }
       if (roomKey.isNotEmpty && widget.manager.syscalls.hasService('sys-rtdb')) {
         final Object? payload = (notesSnapshot.isEmpty && tombstonesSnapshot.isEmpty)
             ? null
@@ -499,7 +517,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   Future<void> _retrySync() async {
     if (_retrying) return;
     final roomKey = _activeRoomKey;
-    final gen = _loadGeneration;
+    final retryEpoch = ++_retryEpoch;
     setState(() => _retrying = true);
     try {
       if (_lastFailureWasSave) {
@@ -508,16 +526,16 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
         await _load();
       }
     } finally {
-      if (mounted && roomKey == _activeRoomKey && gen == _loadGeneration) {
+      if (mounted && roomKey == _activeRoomKey && retryEpoch == _retryEpoch) {
         setState(() => _retrying = false);
       }
     }
   }
 
   Future<void> _addNote() async {
-    final title = _titleCtrl.text.trim();
-    final body = _bodyCtrl.text.trim();
-    if (title.isEmpty && body.isEmpty) {
+    final rawTitle = _titleCtrl.text.trim();
+    final rawBody = _bodyCtrl.text.trim();
+    if (rawTitle.isEmpty && rawBody.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(content: Text('제목이나 내용을 입력한 뒤 저장해 주세요.')),
@@ -525,12 +543,19 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
       }
       return;
     }
+    final title = rawTitle.length > CloudNotesPanel.maxTitleLength
+        ? rawTitle.substring(0, CloudNotesPanel.maxTitleLength)
+        : rawTitle;
+    final body = rawBody.length > CloudNotesPanel.maxBodyLength
+        ? rawBody.substring(0, CloudNotesPanel.maxBodyLength)
+        : rawBody;
     _loadGeneration++;
     final nowIso = CloudNotesPanel.nextMonotonicUtcIso(
       notes: _notes,
       tombstones: _tombstones,
     );
-    final id = DateTime.now().toUtc().microsecondsSinceEpoch.toString();
+    final monoMs = CloudNotesPanel.parseIsoMs(nowIso);
+    final id = '${monoMs}_${++_noteIdCounter}';
     setState(() {
       _tombstones.remove(id);
       _notes.insert(0, {
@@ -611,6 +636,8 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
               const SizedBox(height: 10),
               TextField(
                 controller: _titleCtrl,
+                maxLength: CloudNotesPanel.maxTitleLength,
+                buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
                 scrollPadding: const EdgeInsets.only(bottom: 120),
                 decoration: const InputDecoration(
                   hintText: '제목 (예: 3학년 2반 4교시 준비물)',
@@ -621,6 +648,8 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
               TextField(
                 controller: _bodyCtrl,
                 maxLines: 3,
+                maxLength: CloudNotesPanel.maxBodyLength,
+                buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
                 scrollPadding: const EdgeInsets.only(bottom: 120),
                 decoration: const InputDecoration(
                   hintText: '내용을 입력하세요...',

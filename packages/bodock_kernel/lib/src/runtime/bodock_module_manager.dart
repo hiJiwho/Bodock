@@ -225,7 +225,10 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
 
-  Future<void> _ensureTbpLinksLoaded([SharedPreferences? existingPrefs]) async {
+  Future<void> _ensureTbpLinksLoaded(
+    SharedPreferences? existingPrefs, {
+    bool allowMigrationWrite = true,
+  }) async {
     if (_tbpLinksLoaded) return;
     final inFlight = _tbpLinksLoadFuture;
     if (inFlight != null) {
@@ -245,7 +248,7 @@ class BodockModuleManager extends ChangeNotifier {
             if (raw != null && raw.isNotEmpty) {
               final restored = BodockTbpLink.decodeList(raw);
               _mergeRestoredTbpLinks(restored);
-              if (_savedTbpLinks.isNotEmpty) {
+              if (allowMigrationWrite && _savedTbpLinks.isNotEmpty) {
                 await _tbpLinkStore.saveAll(_savedTbpLinks);
               }
             }
@@ -275,9 +278,9 @@ class BodockModuleManager extends ChangeNotifier {
   /// transient load error on SharedPreferences platforms never overwrites or
   /// wipes previously saved links.
   Future<bool> _ensureTbpLinksLoadedForMutation() async {
-    await _ensureTbpLinksLoaded();
+    await _ensureTbpLinksLoaded(null);
     if (!_tbpLinksLoaded) {
-      await _ensureTbpLinksLoaded();
+      await _ensureTbpLinksLoaded(null);
     }
     return _tbpLinksLoaded;
   }
@@ -323,7 +326,7 @@ class BodockModuleManager extends ChangeNotifier {
   /// Returns locally persisted TBP links as file-entry maps without
   /// triggering a `sys-drive` / `sys-cloud` IPC call.
   Future<List<Map<String, dynamic>>> loadSavedTbpLinkEntries() async {
-    await _ensureTbpLinksLoaded();
+    await _ensureTbpLinksLoaded(null);
     return _savedTbpLinks
         .map((e) => e.toFileEntry())
         .toList(growable: false);
@@ -3814,7 +3817,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (rem.preRelease == null && loc.preRelease != null) return true;
     if (rem.preRelease != null && loc.preRelease == null) return false;
     if (rem.preRelease != null && loc.preRelease != null) {
-      final cmp = rem.preRelease!.compareTo(loc.preRelease!);
+      final cmp = _comparePreRelease(rem.preRelease!, loc.preRelease!);
       if (cmp != 0) return cmp > 0;
     }
 
@@ -3823,6 +3826,30 @@ class BodockModuleManager extends ChangeNotifier {
       return rem.buildNumber! > loc.buildNumber!;
     }
     return false;
+  }
+
+  static int _comparePreRelease(String a, String b) {
+    final aParts = a.split('.');
+    final bParts = b.split('.');
+    final minLen =
+        aParts.length < bParts.length ? aParts.length : bParts.length;
+    for (var i = 0; i < minLen; i++) {
+      final ap = aParts[i].trim();
+      final bp = bParts[i].trim();
+      final aNum = int.tryParse(ap);
+      final bNum = int.tryParse(bp);
+      if (aNum != null && bNum != null) {
+        if (aNum != bNum) return aNum.compareTo(bNum);
+      } else if (aNum != null && bNum == null) {
+        return -1;
+      } else if (aNum == null && bNum != null) {
+        return 1;
+      } else {
+        final cmp = ap.toLowerCase().compareTo(bp.toLowerCase());
+        if (cmp != 0) return cmp;
+      }
+    }
+    return aParts.length.compareTo(bParts.length);
   }
 
   static _ParsedSemver _parseSemver(String raw) {
@@ -3943,8 +3970,8 @@ class BodockModuleManager extends ChangeNotifier {
           _decodeCachedMap(prefs.getString(_cacheTodayTimetablePrefKey));
       if (loadedTimetable != null &&
           isTimetableCacheWeekStale(loadedTimetable, _currentNow())) {
+        // BDK-R39-01: Read-only sub-window loader must never mutate global prefs.
         _cachedTodayTimetable = null;
-        await prefs.remove(_cacheTodayTimetablePrefKey);
       } else {
         _cachedTodayTimetable =
             _reconcileTimetableCacheForDate(loadedTimetable, _currentNow());
@@ -3953,7 +3980,7 @@ class BodockModuleManager extends ChangeNotifier {
           _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
       _cachedTomorrowMeal =
           _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
-      await _ensureTbpLinksLoaded(prefs);
+      await _ensureTbpLinksLoaded(prefs, allowMigrationWrite: false);
     }
 
     if (roleOverride != null && validRoles.contains(roleOverride)) {
@@ -5328,7 +5355,7 @@ class BodockModuleManager extends ChangeNotifier {
           }
           return {'ok': true, 'id': deleteId};
         case 'listSavedTbpLinks':
-          await _ensureTbpLinksLoaded();
+          await _ensureTbpLinksLoaded(null);
           return {
             'ok': true,
             'files': _savedTbpLinks
@@ -5337,7 +5364,7 @@ class BodockModuleManager extends ChangeNotifier {
           };
         case 'listFolder':
         case 'listFiles':
-          await _ensureTbpLinksLoaded();
+          await _ensureTbpLinksLoaded(null);
           final folder = params['folder']?.toString() ?? 'bst-save';
           String? driveFallbackError;
           if (accessToken != null && accessToken.isNotEmpty) {
@@ -8590,12 +8617,12 @@ class BodockModuleManager extends ChangeNotifier {
           );
         }
         final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
-        if (contentType.contains('text/html')) {
+        bytes = resp.bodyBytes;
+        if (contentType.contains('text/html') || _looksLikeHtmlBytes(bytes)) {
           throw FormatException(
-            '모듈(${manifest.id}) 다운로드 응답이 올바르지 않습니다 (HTML 페이지가 반환되었습니다: $contentType). 기존 설치된 모듈은 유지됩니다.',
+            '모듈(${manifest.id}) 다운로드 응답이 올바르지 않습니다 (HTML 페이지가 반환되었습니다: ${contentType.isEmpty ? 'content-type 없음' : contentType}). 기존 설치된 모듈은 유지됩니다.',
           );
         }
-        bytes = resp.bodyBytes;
       }
 
       final isPlainZipWebBdm = isPlainZipWebBdmBytes(manifest, bytes);
@@ -8919,6 +8946,13 @@ class BodockModuleManager extends ChangeNotifier {
           uri: uri,
         );
       }
+      final ct = (resp.headers['content-type'] ?? '').toLowerCase();
+      if (ct.contains('text/html') || _looksLikeHtmlBytes(resp.bodyBytes)) {
+        throw HttpException(
+          'manifest.json 대신 HTML 페이지가 응답되었습니다 (content-type: ${ct.isEmpty ? 'none' : ct})',
+          uri: uri,
+        );
+      }
       final decoded = jsonDecode(resp.body);
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('유효한 manifest.json 객체가 아닙니다.');
@@ -8961,9 +8995,9 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
       final ct = (resp.headers['content-type'] ?? '').toLowerCase();
-      if (ct.contains('text/html')) {
+      if (ct.contains('text/html') || _looksLikeHtmlBytes(resp.bodyBytes)) {
         throw HttpException(
-          '패키지 대신 HTML 페이지가 응답되었습니다 (content-type: $ct)',
+          '패키지 대신 HTML 페이지가 응답되었습니다 (content-type: ${ct.isEmpty ? 'none' : ct})',
           uri: uri,
         );
       }
@@ -8996,6 +9030,22 @@ class BodockModuleManager extends ChangeNotifier {
   /// Sideloads a `.web.BDM`, `.bodock`, or `.zip` archive directly from raw
   /// [bytes] (cross-platform: works on Flutter Web via browser file picker as
   /// well as native/desktop platforms).
+  /// Maximum compressed third-party archive size (64 MiB), matching Web picker limit.
+  static const int maxThirdPartyArchiveBytes = 64 * 1024 * 1024;
+
+  static bool _looksLikeHtmlBytes(List<int> bytes) {
+    if (bytes.isEmpty) return false;
+    final sampleLen = bytes.length > 256 ? 256 : bytes.length;
+    final head = utf8
+        .decode(bytes.sublist(0, sampleLen), allowMalformed: true)
+        .replaceFirst(RegExp(r'^\uFEFF+'), '')
+        .trimLeft()
+        .toLowerCase();
+    return head.startsWith('<!doctype html') ||
+        head.startsWith('<html') ||
+        (head.startsWith('<!--') && head.contains('<html'));
+  }
+
   Future<BodockModuleManifest> installThirdPartyFromBytes(
     List<int> bytes, {
     String? fileName,
@@ -9003,6 +9053,12 @@ class BodockModuleManager extends ChangeNotifier {
   }) async {
     if (bytes.isEmpty) {
       throw const FormatException('비어 있는 패키지 파일입니다.');
+    }
+    if (bytes.length > maxThirdPartyArchiveBytes) {
+      final mb = (bytes.length / (1024 * 1024)).toStringAsFixed(1);
+      throw FormatException(
+        '패키지 파일 크기가 허용 한도(64MB)를 초과했습니다 (${mb}MB).',
+      );
     }
     return _extractAndInstallThirdPartyArchive(
       bytes,
@@ -9034,6 +9090,13 @@ class BodockModuleManager extends ChangeNotifier {
     if (!await file.exists()) {
       throw FileSystemException('파일을 찾을 수 없습니다.', cleanedPath);
     }
+    final fileLen = await file.length();
+    if (fileLen > maxThirdPartyArchiveBytes) {
+      final mb = (fileLen / (1024 * 1024)).toStringAsFixed(1);
+      throw FormatException(
+        '패키지 파일 크기가 허용 한도(64MB)를 초과했습니다 (${mb}MB).',
+      );
+    }
     final bytes = await file.readAsBytes();
     if (bytes.isEmpty) {
       throw const FormatException('비어 있는 패키지 파일입니다.');
@@ -9048,6 +9111,17 @@ class BodockModuleManager extends ChangeNotifier {
     String? sourceUrl,
   }) async {
     final rawBytes = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    if (rawBytes.length > maxThirdPartyArchiveBytes) {
+      final mb = (rawBytes.length / (1024 * 1024)).toStringAsFixed(1);
+      throw FormatException(
+        '패키지 파일 크기가 허용 한도(64MB)를 초과했습니다 (${mb}MB).',
+      );
+    }
+    if (_looksLikeHtmlBytes(rawBytes)) {
+      throw FormatException(
+        '패키지 대신 HTML 페이지가 응답되었습니다 (${fileName ?? sourceUrl ?? '파일'}). 로그인 페이지나 잘못된 링크가 아닌 ZIP 기반 .web.BDM 파일을 사용해 주세요.',
+      );
+    }
     final trimmedHead = utf8.decode(
       rawBytes.length > 64 ? rawBytes.sublist(0, 64) : rawBytes,
       allowMalformed: true,
@@ -12860,12 +12934,19 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     return stack;
   }
 
+  bool _installedPersistDirty = false;
+  bool get hasPendingInstalledPersist => _installedPersistDirty;
+
   Future<void> _persistInstalled() {
+    if (_disposed) return Future<void>.value();
     final prev = _persistInstalledChain ?? Future<void>.value();
     late final Future<void> current;
     current = prev.catchError((_) {}).then((_) async {
+      if (_disposed) return;
       final prefs = await BodockSafePrefsGuard.safeGetInstance();
+      if (_disposed) return;
       if (prefs == null) {
+        _installedPersistDirty = true;
         debugPrint('[BodockModuleManager] _persistInstalled skipped: prefs unavailable');
         return;
       }
@@ -12875,7 +12956,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         BodockModuleManifest.encodeList(_installed.values.toList()),
       );
       if (!ok) {
+        _installedPersistDirty = true;
         debugPrint('[BodockModuleManager] _persistInstalled returned false');
+      } else {
+        _installedPersistDirty = false;
       }
     }).whenComplete(() {
       if (identical(_persistInstalledChain, current)) {

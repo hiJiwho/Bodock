@@ -11,8 +11,8 @@
     <Version>1.0.0</Version>
     <FileVersion>1.0.0.0</FileVersion>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <Company>Bo-dock</Company>
-    <Copyright>Copyright (c) Bo-dock</Copyright>
+    <Company>Bodock</Company>
+    <Copyright>Copyright (c) Bodock</Copyright>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -24,8 +24,8 @@
 
   <PropertyGroup Condition="'$(InstallerVariant)' == 'bodock'">
     <AssemblyName>BoDock-Install</AssemblyName>
-    <Product>Bo-dock Installer</Product>
-    <Description>Lightweight WebView2 online installer for Bo-dock</Description>
+    <Product>Bodock Installer</Product>
+    <Description>Lightweight WebView2 online installer for Bodock</Description>
     <DefineConstants>$(DefineConstants);INSTALLER_BODOCK</DefineConstants>
   </PropertyGroup>
 

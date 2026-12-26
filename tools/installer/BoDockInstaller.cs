@@ -16,11 +16,11 @@ using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("Bo-dock Online Installer")]
-[assembly: AssemblyDescription("Bo-dock 온라인 설치 및 관리 마법사 ")]
-[assembly: AssemblyCompany("Bo-dock / Boardest Team")]
-[assembly: AssemblyProduct("Bo-dock Online Installer")]
-[assembly: AssemblyCopyright("Copyright © 2026 Bo-dock. All rights reserved.")]
+[assembly: AssemblyTitle("Bodock Online Installer")]
+[assembly: AssemblyDescription("Bodock 온라인 설치 및 관리 마법사")]
+[assembly: AssemblyCompany("Bodock / Boardest Team")]
+[assembly: AssemblyProduct("Bodock Online Installer")]
+[assembly: AssemblyCopyright("Copyright © 2026 Bodock. All rights reserved.")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 
@@ -74,8 +74,8 @@ namespace BoDockInstaller
             _tempWorkDir = Path.Combine(Path.GetTempPath(), "BoDockOnlineInstaller_" + Process.GetCurrentProcess().Id);
 
             this.Text = _isUninstall
-                ? "Bo-dock 제거 마법사"
-                : "Bo-dock 온라인 설치 마법사";
+                ? "Bodock 제거 마법사"
+                : "Bodock 온라인 설치 마법사";
 
             this.ClientSize = new Size(760, 585);
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -144,7 +144,7 @@ namespace BoDockInstaller
             if (_isBusy && e.CloseReason == CloseReason.UserClosing)
             {
                 var res = MessageBox.Show(
-                    "Bo-dock 설치(또는 제거)가 진행 중입니다.\r\n작업을 중단하고 창을 닫으시겠습니까?",
+                    "Bodock 설치(또는 제거)가 진행 중입니다.\r\n작업을 중단하고 창을 닫으시겠습니까?",
                     "작업 취소 확인",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question
@@ -281,7 +281,7 @@ namespace BoDockInstaller
                     "WebView2 런타임을 찾지 못했거나 초기화하지 못했습니다.\n" +
                     "Microsoft Edge WebView2 런타임을 설치한 뒤 다시 실행해 주세요.\n\n" +
                     ex.Message,
-                    "Bo-dock 인스톨러",
+                    "Bodock 인스톨러",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error
                 );
@@ -314,7 +314,7 @@ namespace BoDockInstaller
 <html lang=""ko"">
 <head>
   <meta charset=""UTF-8"">
-  <title>네트워크 연결 필요 - Bo-dock</title>
+  <title>네트워크 연결 필요 - Bodock</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; font-family: -apple-system, BlinkMacSystemFont, 'Pretendard', 'Segoe UI', sans-serif; }
     body { background: #0B0C10; color: #FFFFFE; width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; }
@@ -714,7 +714,7 @@ namespace BoDockInstaller
                 string mainExe = ResolveMainExecutable(_installDir, variant);
                 if (string.IsNullOrEmpty(mainExe))
                 {
-                    SendError(reqId, "설치된 폴더에서 Bo-dock 실행 파일(.exe)을 찾을 수 없습니다.");
+                    SendError(reqId, "설치된 폴더에서 Bodock 실행 파일(.exe)을 찾을 수 없습니다.");
                     return;
                 }
 
@@ -995,9 +995,9 @@ namespace BoDockInstaller
                 {
                     if (key != null)
                     {
-                        key.SetValue("DisplayName", "Bo-dock");
+                        key.SetValue("DisplayName", "Bodock");
                         key.SetValue("DisplayVersion", ProductVersion);
-                        key.SetValue("Publisher", "Bo-dock Team");
+                        key.SetValue("Publisher", "Bodock Team");
                         key.SetValue("DisplayIcon", mainExePath);
                         key.SetValue("InstallLocation", _installDir);
                         key.SetValue("UninstallString", "\"" + uninstallerPath + "\" --uninstall");
@@ -1228,7 +1228,7 @@ namespace BoDockInstaller
             {
                 if (!isNew)
                 {
-                    MessageBox.Show("이미 Bo-dock 온라인 설치 마법사가 실행 중입니다.", "Bo-dock 설치 안내", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("이미 Bodock 온라인 설치 마법사가 실행 중입니다.", "Bodock 설치 안내", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
 

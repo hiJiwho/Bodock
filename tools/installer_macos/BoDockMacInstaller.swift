@@ -152,7 +152,7 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
         let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
 
         window = NSWindow(contentRect: contentRect, styleMask: styleMask, backing: .buffered, defer: false)
-        window.title = "Bo-dock 온라인 설치 마법사"
+        window.title = "Bodock 온라인 설치 마법사"
         window.isReleasedWhenClosed = false
         window.backgroundColor = NSColor(calibratedRed: 11.0 / 255.0, green: 12.0 / 255.0, blue: 16.0 / 255.0, alpha: 1.0)
         window.appearance = NSAppearance(named: .darkAqua)
@@ -244,7 +244,7 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
         <html lang="ko">
         <head>
           <meta charset="UTF-8">
-          <title>네트워크 연결 필요 - Bo-dock</title>
+          <title>네트워크 연결 필요 - Bodock</title>
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
             body { background: #0B0C10; color: #FFFFFE; width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; }

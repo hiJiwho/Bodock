@@ -13,7 +13,7 @@ internal sealed class MainForm : Form
     private const string LockedAppId = "codock";
 #else
     private const string StartUrl = "https://windows.bodock.install.753210.xyz/";
-    private const string WindowTitle = "Bo-dock 인스톨러";
+    private const string WindowTitle = "Bodock 인스톨러";
     private const string LockedAppId = "bodock";
 #endif
     private const string LauncherUaToken = " bodock-inst";
