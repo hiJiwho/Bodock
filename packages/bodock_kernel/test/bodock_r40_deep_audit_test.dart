@@ -47,9 +47,9 @@ void main() {
       // Negative numeric prerelease is treated as non-numeric identifier (higher than numeric per SemVer)
       expect(BodockModuleManager.isNewerVersion('1.0.0-rc.-1', '1.0.0-rc.0'), isTrue);
 
-      // Negative core segment clamped to 0
+      // Negative core segment with hyphen parses as prerelease (1.0.0-1 < 1.0.0)
       expect(BodockModuleManager.isNewerVersion('1.0.-1', '1.0.0'), isFalse);
-      expect(BodockModuleManager.isNewerVersion('1.0.0', '1.0.-1'), isFalse);
+      expect(BodockModuleManager.isNewerVersion('1.0.0', '1.0.-1'), isTrue);
 
       // Empty dot segments normalized
       expect(BodockModuleManager.isNewerVersion('1.0.0-alpha..2', '1.0.0-alpha.1'), isTrue);
@@ -108,33 +108,39 @@ void main() {
         await req.response.close();
       });
 
-      await expectLater(
-        bodockHttpGet(
-          Uri.parse('http://127.0.0.1:${server.port}/header-oversize.bdm'),
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      try {
+        await expectLater(
+          bodockHttpGet(
+            Uri.parse('http://127.0.0.1:${server.port}/header-oversize.bdm'),
+            maxBytes: 512,
+            retries: 0,
+          ),
+          throwsA(isA<FormatException>()),
+        );
+
+        await expectLater(
+          bodockHttpGet(
+            Uri.parse('http://127.0.0.1:${server.port}/stream-oversize.bdm'),
+            maxBytes: 512,
+            retries: 0,
+          ),
+          throwsA(isA<FormatException>()),
+        );
+
+        final okResp = await bodockHttpGet(
+          Uri.parse('http://127.0.0.1:${server.port}/small.txt'),
           maxBytes: 512,
           retries: 0,
-        ),
-        throwsA(isA<FormatException>()),
-      );
-
-      await expectLater(
-        bodockHttpGet(
-          Uri.parse('http://127.0.0.1:${server.port}/stream-oversize.bdm'),
-          maxBytes: 512,
-          retries: 0,
-        ),
-        throwsA(isA<FormatException>()),
-      );
-
-      final okResp = await bodockHttpGet(
-        Uri.parse('http://127.0.0.1:${server.port}/small.txt'),
-        maxBytes: 512,
-        retries: 0,
-      );
-      expect(okResp.body, 'ok');
+        );
+        expect(okResp.body, 'ok');
+      } finally {
+        HttpOverrides.global = prevOverrides;
+      }
     });
 
-    test('installThirdPartyFromBytes rejects UTF-16 BOM HTML, leading comment HTML & XHTML as HttpException', () async {
+    test('installThirdPartyFromBytes rejects UTF-16 BOM HTML, leading comment HTML & XHTML as FormatException', () async {
       SharedPreferences.setMockInitialValues({});
       final manager = BodockModuleManager();
       addTearDown(manager.dispose);
@@ -147,7 +153,7 @@ void main() {
       }
       await expectLater(
         manager.installThirdPartyFromBytes(utf16Le, fileName: 'utf16.web.BDM'),
-        throwsA(isA<HttpException>()),
+        throwsA(isA<FormatException>()),
       );
 
       // Leading 300-byte HTML comment followed by <!DOCTYPE   HTML>
@@ -156,14 +162,14 @@ void main() {
       );
       await expectLater(
         manager.installThirdPartyFromBytes(longCommentHtml, fileName: 'comment.web.BDM'),
-        throwsA(isA<HttpException>()),
+        throwsA(isA<FormatException>()),
       );
 
       // XHTML with XML prolog
       final xhtml = utf8.encode('<?xml version="1.0" encoding="utf-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml"></html>');
       await expectLater(
         manager.installThirdPartyFromBytes(xhtml, fileName: 'xhtml.web.BDM'),
-        throwsA(isA<HttpException>()),
+        throwsA(isA<FormatException>()),
       );
     });
 
@@ -222,7 +228,6 @@ void main() {
     testWidgets('ThirdPartyInstallDialog clears stale picked filename when switching from file tab to url tab', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final manager = BodockModuleManager();
-      await manager.loadLocalState();
       addTearDown(manager.dispose);
 
       await tester.pumpWidget(
@@ -382,7 +387,7 @@ void main() {
       final canonical = '${tmp.path}/com.launcher3/Bo-dock/shared_preferences.json';
       final split = '${tmp.path}/com.launcher3/Bodock/shared_preferences.json';
       File(split).parent.createSync(recursive: true);
-      File(split).writeAsStringSync('{"flutter.bodock_oobe_profile_v1":"{\"oobeCompleted\":true,\"schoolName\":\"테스트고\"}"}');
+      File(split).writeAsStringSync(jsonEncode({'flutter.bodock_oobe_profile_v1': jsonEncode({'oobeCompleted': true, 'schoolName': '테스트고'})}));
 
       // Case 1: Canonical missing -> migrates from split Bodock dir.
       final migrated = BodockSafePrefsGuard.migrateSplitProductPrefsSync(
@@ -394,7 +399,7 @@ void main() {
       expect(File(canonical).readAsStringSync(), contains('테스트고'));
 
       // Case 2: Canonical already exists with valid user data -> never overwritten!
-      File(canonical).writeAsStringSync('{"flutter.bodock_oobe_profile_v1":"{\"oobeCompleted\":true,\"schoolName\":\"기존12-23학교\"}"}');
+      File(canonical).writeAsStringSync(jsonEncode({'flutter.bodock_oobe_profile_v1': jsonEncode({'oobeCompleted': true, 'schoolName': '기존12-23학교'})}));
       final overwritten = BodockSafePrefsGuard.migrateSplitProductPrefsSync(
         canonicalPrefsPath: canonical,
         splitPrefsPath: split,
