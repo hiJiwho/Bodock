@@ -1,0 +1,214 @@
+diff --git a/HOSTING.md b/HOSTING.md
+index 1a4056b..f85b4db 100644
+--- a/HOSTING.md
++++ b/HOSTING.md
+@@ -1,4 +1,4 @@
+-# Bo-dock · Codock 전체 도메인 & 호스팅 지도 (v0.9.7 정리본)
++# Bo-dock · Codock 전체 도메인 & 호스팅 지도 (v0.9.8 정리본)
+ 
+ 원칙: 정적/Flutter Web → **Cloudflare Pages / Workers Assets**, 프록시/API → **Workers Free**, 스토어·CDN·바이너리 → **GitHub Pages/Releases**, **Firebase Spark는 Auth/RTDB 전용**(Codock 호스팅 타깃은 `codock-by-jiwho` / `codock-edit-753210` 별도 운영).
+ 
+diff --git a/apps/bodock_class/pubspec.yaml b/apps/bodock_class/pubspec.yaml
+index 4ee86ce..0dab2cb 100644
+--- a/apps/bodock_class/pubspec.yaml
++++ b/apps/bodock_class/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: bodock_class
+ description: "Bodock Class — Smart School Launcher OS (AOSP Launcher3 Engine + Bodock Microkernel L0)"
+ publish_to: 'none'
+-version: 0.9.7+0
++version: 0.9.8+0
+ 
+ environment:
+   sdk: ^3.10.0
+diff --git a/apps/bodock_standalone/README.md b/apps/bodock_standalone/README.md
+index 4fafe67..841ebc2 100644
+--- a/apps/bodock_standalone/README.md
++++ b/apps/bodock_standalone/README.md
+@@ -63,7 +63,7 @@ flutter build windows --release --no-tree-shake-icons
+ Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath bodock-standalone-windows.zip -Force
+ ```
+ - `windows/CMakeLists.txt`에서 일치하는 MSVC C++ 런타임 DLL(`msvcp140.dll`, `vcruntime140*.dll`)을 함께 번들링합니다.
+-- `Runner.rc` 기본 Fallback 버전은 `pubspec.yaml`(`0.9.7+0`)과 동기화됩니다.
++- `Runner.rc` 기본 Fallback 버전은 `pubspec.yaml`(`0.9.8+0`)과 동기화됩니다.
+ 
+ ### Web 단독 실행 ZIP (`bodock-standalone-web.zip`)
+ ```bash
+diff --git a/apps/bodock_standalone/pubspec.yaml b/apps/bodock_standalone/pubspec.yaml
+index 1b8ef88..f98bfbe 100644
+--- a/apps/bodock_standalone/pubspec.yaml
++++ b/apps/bodock_standalone/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: bodock_standalone
+ description: "Bodock Standalone Runner — Run any eligible .BDM module (e.g. TBP Viewer, PDF Viewer) directly with bodock_kernel only."
+ publish_to: 'none'
+-version: 0.9.7+0
++version: 0.9.8+0
+ 
+ environment:
+   sdk: ^3.10.0
+diff --git a/apps/bodock_standalone/windows/runner/Runner.rc b/apps/bodock_standalone/windows/runner/Runner.rc
+index 4e985df..167062c 100644
+--- a/apps/bodock_standalone/windows/runner/Runner.rc
++++ b/apps/bodock_standalone/windows/runner/Runner.rc
+@@ -69,7 +69,7 @@ IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
+ #if defined(FLUTTER_VERSION)
+ #define VERSION_AS_STRING FLUTTER_VERSION
+ #else
+-#define VERSION_AS_STRING "0.9.7.0"
++#define VERSION_AS_STRING "0.9.8.0"
+ #endif
+ 
+ VS_VERSION_INFO VERSIONINFO
+diff --git a/hosting/bdo/kernel/version.json b/hosting/bdo/kernel/version.json
+index 736bac3..638b5a9 100644
+--- a/hosting/bdo/kernel/version.json
++++ b/hosting/bdo/kernel/version.json
+@@ -1,8 +1,8 @@
+ {
+-  "latestVersion": "0.9.7",
++  "latestVersion": "0.9.8",
+   "buildNumber": 0,
+   "channel": "beta",
+-  "releaseNotes": "v0.9.7 — 웹 커스텀 타이틀바 제거(데스크탑 전용), login.bodock.753210.xyz 팝업 로그인, oobe pending 404 정리",
++  "releaseNotes": "v0.9.8 — S1~S7 실기·사이트 UX 수정(EatDock 더미 급식 제거, 랜딩/CloudDock 최신화, Esc 포커스 트랩, 웹모듈 NEIS 학교검색), cloud-core 표시명 통일",
+   "downloads": {
+     "launcher": {
+       "windows": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip",
+diff --git a/packages/bodock_kernel/lib/src/evc/bodock_root_bridge.dart b/packages/bodock_kernel/lib/src/evc/bodock_root_bridge.dart
+index e62d0e8..46ef191 100644
+--- a/packages/bodock_kernel/lib/src/evc/bodock_root_bridge.dart
++++ b/packages/bodock_kernel/lib/src/evc/bodock_root_bridge.dart
+@@ -401,7 +401,7 @@ class BodockRootBridge {
+   BodockRootBridge({
+     http.Client? httpClient,
+     this.hostMode = BodockHostMode.bodockHost,
+-    this.kernelVersion = '0.9.7',
++    this.kernelVersion = '0.9.8',
+     Map<String, bool>? capabilities,
+     this.onOpenModuleApp,
+     this.onFallbackIpc,
+diff --git a/packages/bodock_kernel/lib/src/runtime/bodock_kernel_update_service.dart b/packages/bodock_kernel/lib/src/runtime/bodock_kernel_update_service.dart
+index bd04010..3ff559b 100644
+--- a/packages/bodock_kernel/lib/src/runtime/bodock_kernel_update_service.dart
++++ b/packages/bodock_kernel/lib/src/runtime/bodock_kernel_update_service.dart
+@@ -427,11 +427,11 @@ class BodockKernelUpdateInfo {
+ /// (with fallback to `/releases/tags/latest`), downloads the platform asset,
+ /// and launches the OS-specific updater.
+ /// Global Bodock pre-beta application & microkernel display version.
+-const String kBodockAppVersion = '0.9.7';
++const String kBodockAppVersion = '0.9.8';
+ 
+ class BodockKernelUpdateService {
+-  static const String kBodockAppVersion = '0.9.7';
+-  static const String kernelVersion = '0.9.7';
++  static const String kBodockAppVersion = '0.9.8';
++  static const String kernelVersion = '0.9.8';
+   static const String currentVersion = kBodockAppVersion;
+   static const int currentBuildNumber = 0;
+   static const String defaultVersionUrl = BodockDomains.kernelVersionUrl;
+diff --git a/packages/bodock_kernel/lib/src/runtime/bodock_module_manager.dart b/packages/bodock_kernel/lib/src/runtime/bodock_module_manager.dart
+index 246e2fd..6c77583 100644
+--- a/packages/bodock_kernel/lib/src/runtime/bodock_module_manager.dart
++++ b/packages/bodock_kernel/lib/src/runtime/bodock_module_manager.dart
+@@ -1315,8 +1315,8 @@ class BodockModuleManager extends ChangeNotifier {
+     connectivity.addOnRecoveredListener(_onConnectivityRecovered);
+   }
+ 
+-  static const String kBodockAppVersion = '0.9.7';
+-  static const String kernelVersion = '0.9.7';
++  static const String kBodockAppVersion = '0.9.8';
++  static const String kernelVersion = '0.9.8';
+ 
+   static const String _installedPrefKey = 'bodock_installed_modules_v1';
+   static const String _uninstalledPrefKey = 'bodock_uninstalled_modules_v1';
+diff --git a/packages/bodock_kernel/lib/src/runtime/bodock_root_module_manifest.dart b/packages/bodock_kernel/lib/src/runtime/bodock_root_module_manifest.dart
+index 70c5d35..6a624b7 100644
+--- a/packages/bodock_kernel/lib/src/runtime/bodock_root_module_manifest.dart
++++ b/packages/bodock_kernel/lib/src/runtime/bodock_root_module_manifest.dart
+@@ -28,7 +28,7 @@ class BodockRootBootstrapPlan {
+   factory BodockRootBootstrapPlan.defaultPlan() {
+     return const BodockRootBootstrapPlan(
+       rootModuleId: kBodockRootModuleId,
+-      rootVersion: '0.9.7',
++      rootVersion: '0.9.8',
+       oobeModuleId: 'oobe',
+       bootstrapModules: <String>[
+         'mod-meal',
+diff --git a/packages/bodock_kernel/pubspec.yaml b/packages/bodock_kernel/pubspec.yaml
+index 9b38b01..5c88680 100644
+--- a/packages/bodock_kernel/pubspec.yaml
++++ b/packages/bodock_kernel/pubspec.yaml
+@@ -1,6 +1,6 @@
+ name: bodock_kernel
+ description: Bodock Layer 0 Microkernel — Pure dart_eval (.BDM) Runtime, Syscalls (net/fs/os/ipc), A/B Hot-swap Manager, and Store UI.
+-version: 0.9.7
++version: 0.9.8
+ publish_to: none
+ 
+ environment:
+diff --git a/packages/bodock_kernel/test/bodock_sdk_version_docs_parity_test.dart b/packages/bodock_kernel/test/bodock_sdk_version_docs_parity_test.dart
+index 4f62c15..5155721 100644
+--- a/packages/bodock_kernel/test/bodock_sdk_version_docs_parity_test.dart
++++ b/packages/bodock_kernel/test/bodock_sdk_version_docs_parity_test.dart
+@@ -118,10 +118,10 @@ void main() {
+       expect(externalApi, contains('`getMeal({ offsetDays?, ymd? })`'));
+     });
+ 
+-    test('Bo-dock kernel version stays at 0.9.7', () {
++    test('Bo-dock kernel version stays at 0.9.8', () {
+       final root = _findRepoRoot();
+       final pubspec = File('${root.path}/packages/bodock_kernel/pubspec.yaml').readAsStringSync();
+-      expect(pubspec, contains('version: 0.9.7'));
++      expect(pubspec, contains('version: 0.9.8'));
+     });
+   });
+ }
+diff --git a/packages/bodock_kernel/test/bodock_v7_1_silent_update_sdk_test.dart b/packages/bodock_kernel/test/bodock_v7_1_silent_update_sdk_test.dart
+index 063df4c..c141403 100644
+--- a/packages/bodock_kernel/test/bodock_v7_1_silent_update_sdk_test.dart
++++ b/packages/bodock_kernel/test/bodock_v7_1_silent_update_sdk_test.dart
+@@ -381,13 +381,13 @@ void main() {
+   });
+ 
+   group('Pre-beta 4-part version constants & isNewerVersion', () {
+-    test('exposes 0.9.7 kernel and app version constants', () {
+-      expect(kBodockAppVersion, '0.9.7');
+-      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.7');
+-      expect(BodockKernelUpdateService.kernelVersion, '0.9.7');
+-      expect(BodockKernelUpdateService.currentVersion, '0.9.7');
+-      expect(BodockModuleManager.kBodockAppVersion, '0.9.7');
+-      expect(BodockModuleManager.kernelVersion, '0.9.7');
++    test('exposes 0.9.8 kernel and app version constants', () {
++      expect(kBodockAppVersion, '0.9.8');
++      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.8');
++      expect(BodockKernelUpdateService.kernelVersion, '0.9.8');
++      expect(BodockKernelUpdateService.currentVersion, '0.9.8');
++      expect(BodockModuleManager.kBodockAppVersion, '0.9.8');
++      expect(BodockModuleManager.kernelVersion, '0.9.8');
+     });
+ 
+     test('cleanly compares 4-part version strings', () {
+diff --git a/packages/bodock_kernel/test/bodock_v8_0_special_room_cloud_test.dart b/packages/bodock_kernel/test/bodock_v8_0_special_room_cloud_test.dart
+index 534001a..9663be8 100644
+--- a/packages/bodock_kernel/test/bodock_v8_0_special_room_cloud_test.dart
++++ b/packages/bodock_kernel/test/bodock_v8_0_special_room_cloud_test.dart
+@@ -2,12 +2,12 @@ import 'package:bodock_kernel/bodock_kernel.dart';
+ import 'package:flutter_test/flutter_test.dart';
+ 
+ void main() {
+-  group('v0.9.7 Kernel Version', () {
+-    test('kBodockAppVersion and BodockKernelUpdateService report 0.9.7', () {
+-      expect(kBodockAppVersion, '0.9.7');
+-      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.7');
+-      expect(BodockKernelUpdateService.kernelVersion, '0.9.7');
+-      expect(BodockKernelUpdateService.currentVersion, '0.9.7');
++  group('v0.9.8 Kernel Version', () {
++    test('kBodockAppVersion and BodockKernelUpdateService report 0.9.8', () {
++      expect(kBodockAppVersion, '0.9.8');
++      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.8');
++      expect(BodockKernelUpdateService.kernelVersion, '0.9.8');
++      expect(BodockKernelUpdateService.currentVersion, '0.9.8');
+     });
+   });
+ 

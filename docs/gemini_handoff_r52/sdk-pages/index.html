@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bodock SDK — 제3자 모듈 개발 키트 v2.0.0</title>
+<meta name="description" content="Bodock 제3자 모듈(HTML5/web .web.BDM) 개발용 SDK · CLI · 템플릿. sdk.bodock.753210.xyz">
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; font-family:'Noto Sans KR','Malgun Gothic',system-ui,sans-serif; background:#0A0D14; color:#F8FAFC; }
+  .wrap { max-width:880px; margin:0 auto; padding:40px 20px 64px; }
+  h1 { font-size:28px; margin:0 0 6px; }
+  p.lead { color:#94A3B8; margin:0 0 28px; line-height:1.6; }
+  .card { background:#111726; border:1px solid #26334D; border-radius:16px; padding:18px 20px; margin:14px 0; }
+  h2 { font-size:18px; margin:0 0 10px; }
+  code, pre { background:#151E30; border:1px solid #26334D; border-radius:8px; }
+  code { padding:1px 6px; font-size:13px; }
+  pre { padding:12px 14px; overflow:auto; font-size:13px; line-height:1.5; }
+  a { color:#22D3EE; }
+  ul { margin:6px 0 0; padding-left:20px; line-height:1.8; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:999px; background:#151E30; border:1px solid #26334D; color:#22D3EE; font-size:12px; font-weight:700; }
+  footer { margin-top:28px; color:#64748B; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge">v2.0.0 · MIT</span>
+  <h1>Bodock SDK</h1>
+  <p class="lead">Bodock 런처의 제3자 모듈(<code>.web.BDM</code>)을 만들고 검증·패키징하는 SDK · CLI · 템플릿입니다.</p>
+
+  <div class="card">
+    <h2>다운로드</h2>
+    <ul>
+      <li><a href="https://github.com/hiJiwho/bodock-sdk/releases/latest/download/bodock-sdk.zip">bodock-sdk.zip (latest)</a></li>
+      <li><a href="bodock-sdk.js">bodock-sdk.js</a> · <a href="bodock-sdk.mjs">bodock-sdk.mjs</a> · <a href="bodock-sdk.d.ts">bodock-sdk.d.ts</a> · <a href="bodock-cli.mjs">bodock-cli.mjs</a></li>
+      <li><a href="https://github.com/hiJiwho/bodock-sdk">GitHub 저장소</a></li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>빠른 시작</h2>
+    <pre><code>&lt;script src="https://sdk.bodock.753210.xyz/bodock-sdk.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  // Bodock 런처 WebView 안에서 window.BodockSDK 사용
+  BodockSDK.ready(() =&gt; console.log('BodockSDK ready'));
+&lt;/script&gt;</code></pre>
+    <pre><code>node bodock-cli.mjs validate ./my-module
+node bodock-cli.mjs pack ./my-module -o my-module.web.BDM</code></pre>
+  </div>
+
+  <div class="card">
+    <h2>포함 내용</h2>
+    <ul>
+      <li><code>bodock-sdk.js</code> / <code>bodock-sdk.mjs</code> / <code>bodock-sdk.d.ts</code> — In-Container JS SDK v2.0.0</li>
+      <li><code>bodock-cli.mjs</code> — 모듈 검증·패키징 CLI</li>
+      <li><code>templates/</code> — rfw · url · web 모듈 템플릿</li>
+      <li><code>README.md</code> · <code>LICENSE</code>(MIT) · <code>package.json</code></li>
+    </ul>
+  </div>
+
+  <footer><a href="https://github.com/hiJiwho/bodock-sdk">hiJiwho/bodock-sdk</a> · MIT License · sdk.bodock.753210.xyz</footer>
+</div>
+</body>
+</html>

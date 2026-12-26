@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>__MODULE_NAME__ · Widget</title>
+  <script>
+    window.__BODOCK_MODULE_ID__ = '__MODULE_ID__';
+    window.__BODOCK_WIDGET_MODE__ = true;
+  </script>
+  <script src="./bodock-sdk.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: linear-gradient(145deg, #111726, #151E30);
+      color: #F8FAFC;
+      font-family: Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .head { display: flex; justify-content: space-between; align-items: center; }
+    .title { font-size: 13px; font-weight: 700; color: #93C5FD; }
+    .pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.2);
+      color: #BFDBFE;
+    }
+    .metric { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+    .sub { font-size: 12px; color: #94A3B8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .actions { display: flex; gap: 6px; }
+    button {
+      border: 1px solid #26334D;
+      background: #192236;
+      color: #F8FAFC;
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { border-color: #3B82F6; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <span class="title" id="wTitle">__MODULE_NAME__</span>
+    <span class="pill" id="wSize">2x2</span>
+  </div>
+  <div>
+    <div class="metric" id="wCount">0</div>
+    <div class="sub" id="wSub">오늘의 학급 메모</div>
+  </div>
+  <div class="actions">
+    <button id="btnOpen">앱 열기</button>
+    <button id="btnRefresh">새로고침</button>
+  </div>
+  <script>
+    (async function () {
+      var sdk = window.BodockSDK;
+      if (!sdk) return;
+      function renderSize(size) {
+        document.getElementById('wSize').textContent = size.spanX + 'x' + size.spanY + ' · ' + size.sizeClass;
+      }
+      renderSize(sdk.widget.getSize());
+      sdk.widget.onResize(renderSize);
+
+      async function load() {
+        var count = await sdk.kv.get('note_counter');
+        var note = await sdk.kv.get('class_note');
+        document.getElementById('wCount').textContent = String(typeof count === 'number' ? count : 0);
+        document.getElementById('wSub').textContent = note || '탭하여 전체 앱 열기';
+      }
+      await load();
+
+      document.getElementById('btnOpen').addEventListener('click', function (e) {
+        e.stopPropagation();
+        sdk.widget.openApp({ from: 'widget' });
+      });
+      document.getElementById('btnRefresh').addEventListener('click', function (e) {
+        e.stopPropagation();
+        sdk.widget.requestRefresh();
+        load();
+      });
+      document.body.addEventListener('click', function () {
+        sdk.widget.openApp({ from: 'widget-body' });
+      });
+    })();
+  </script>
+</body>
+</html>
