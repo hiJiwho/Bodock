@@ -144,7 +144,7 @@ void main() {
       expect(transport.loadedHtmlStrings, isEmpty);
       expect(transport.loadedUrls, hasLength(1));
       final servedUrl = transport.loadedUrls.single;
-      expect(servedUrl, matches(RegExp(r'^http://127\.0\.0\.1:\d+/index\.html$')));
+      expect(servedUrl, matches(RegExp(r'^http://127\.0\.0\.1:\d+/index\.html\?t=[a-f0-9]{32}$')));
       expect(controller.isLoopbackHostedHtml, isTrue);
       expect(controller.lastError, isNull);
 
