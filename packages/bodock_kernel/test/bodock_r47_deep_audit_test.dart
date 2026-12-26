@@ -21,11 +21,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _FakeProcess implements Process {
   _FakeProcess({
     this.autoExitCode,
-    this.onStart,
   });
 
   final int? autoExitCode;
-  final Future<void> Function()? onStart;
   final Completer<int> _exitCompleter = Completer<int>();
   final StreamController<List<int>> _stdout = StreamController<List<int>>();
   final StreamController<List<int>> _stderr = StreamController<List<int>>();
@@ -36,17 +34,7 @@ class _FakeProcess implements Process {
   void _ensureStarted() {
     if (_started) return;
     _started = true;
-    if (onStart != null) {
-      unawaited(
-        onStart!().then((_) {
-          if (autoExitCode != null && !_exitCompleter.isCompleted) {
-            _exitCompleter.complete(autoExitCode!);
-          }
-          if (!_stdout.isClosed) unawaited(_stdout.close());
-          if (!_stderr.isClosed) unawaited(_stderr.close());
-        }),
-      );
-    } else if (autoExitCode != null) {
+    if (autoExitCode != null) {
       _exitCompleter.complete(autoExitCode!);
       unawaited(_stdout.close());
       unawaited(_stderr.close());
@@ -471,16 +459,16 @@ void main() {
     });
 
     test('BellScheduleCalculator wraps midnight and rejects malformed times', () {
-      expect(BellScheduleCalculator.formatMinutes(1455), '00:15');
-      expect(BellScheduleCalculator.formatMinutes(1440), '00:00');
-      expect(BellScheduleCalculator.parseTimeToMinutes('08:30:99'), isNull);
-      expect(BellScheduleCalculator.parseTimeToMinutes('08:30:abc'), isNull);
-      expect(BellScheduleCalculator.parseTimeToMinutes('+8:30'), isNull);
-      expect(BellScheduleCalculator.parseTimeToMinutes('8:30'), 510);
+      expect(BodockBellScheduleCalculator.formatMinutes(1455), '00:15');
+      expect(BodockBellScheduleCalculator.formatMinutes(1440), '00:00');
+      expect(BodockBellScheduleCalculator.parseTimeToMinutes('08:30:99'), isNull);
+      expect(BodockBellScheduleCalculator.parseTimeToMinutes('08:30:abc'), isNull);
+      expect(BodockBellScheduleCalculator.parseTimeToMinutes('+8:30'), isNull);
+      expect(BodockBellScheduleCalculator.parseTimeToMinutes('8:30'), 510);
     });
 
     test('TaskQuickParser ignores out-of-range D-99999999 token', () {
-      final parsed = TaskQuickParser.parse(
+      final parsed = BodockTaskQuickParser.parse(
         'D-99999999 수학 과제',
         now: DateTime(2026, 12, 26),
       );
@@ -491,6 +479,7 @@ void main() {
     test('bodock_pen_dock_export handles invalid pageGap and strips control chars', () {
       final svg = buildBodockPenAllPagesSvg(
         pages: [const []],
+        background: BodockPenBackground.blank,
         pageGap: double.nan,
         title: 'Test\x00<"&>',
       );
