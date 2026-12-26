@@ -126,32 +126,61 @@ class PresetItemSpec {
   static String normalizePresetModuleId(String rawId) =>
       BodockStoreCuration.normalizeId(rawId);
 
-  factory PresetItemSpec.fromJson(Map<String, dynamic> json) {
-    final rawChildren = json['folderItems'] as List<dynamic>? ?? const [];
+  static const int maxFolderDepth = 4;
+  static const int maxFolderItemsCount = 50;
+  static const int maxGridDimension = 32;
+
+  static int _safeInt(dynamic v, int fallback, {int? min, int? max}) {
+    if (v is! num || !v.isFinite) return fallback;
+    var result = v.toInt();
+    if (min != null && result < min) result = min;
+    if (max != null && result > max) result = max;
+    return result;
+  }
+
+  static String? _safeNullableString(dynamic v) => v is String ? v : null;
+
+  static String _safeString(dynamic v, [String fallback = '']) =>
+      v is String ? v : fallback;
+
+  static bool _safeBool(dynamic v, [bool fallback = false]) =>
+      v is bool ? v : fallback;
+
+  factory PresetItemSpec.fromJson(Map<String, dynamic> json, {int depth = 0}) {
+    final rawChildren = json['folderItems'] is List<dynamic>
+        ? (json['folderItems'] as List<dynamic>)
+        : const <dynamic>[];
+    final parsedFolderItems = depth >= maxFolderDepth
+        ? const <PresetItemSpec>[]
+        : rawChildren
+            .whereType<Map>()
+            .take(maxFolderItemsCount)
+            .map(
+              (e) => PresetItemSpec.fromJson(
+                Map<String, dynamic>.from(e),
+                depth: depth + 1,
+              ),
+            )
+            .toList(growable: false);
     return PresetItemSpec(
-      title: (json['title'] as String?) ?? '',
-      itemType: (json['itemType'] as num?)?.toInt() ??
-          AospFavorites.itemTypeDeepShortcut,
-      container: (json['container'] as num?)?.toInt() ??
-          AospFavorites.containerDesktop,
-      screenId: (json['screenId'] as num?)?.toInt() ?? 0,
-      cellX: (json['cellX'] as num?)?.toInt() ?? 0,
-      cellY: (json['cellY'] as num?)?.toInt() ?? 0,
-      spanX: (json['spanX'] as num?)?.toInt() ?? 1,
-      spanY: (json['spanY'] as num?)?.toInt() ?? 1,
-      minSpanX: (json['minSpanX'] as num?)?.toInt() ?? 1,
-      minSpanY: (json['minSpanY'] as num?)?.toInt() ?? 1,
-      rank: (json['rank'] as num?)?.toInt() ?? 0,
-      packageName: json['packageName'] as String?,
-      url: json['url'] as String?,
-      iconBase64: json['iconBase64'] as String?,
-      colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF4285F4,
-      requiredModuleId: json['requiredModuleId'] as String?,
-      teacherOnly: (json['teacherOnly'] as bool?) ?? false,
-      folderItems: rawChildren
-          .whereType<Map>()
-          .map((e) => PresetItemSpec.fromJson(Map<String, dynamic>.from(e)))
-          .toList(growable: false),
+      title: _safeString(json['title']),
+      itemType: _safeInt(json['itemType'], AospFavorites.itemTypeDeepShortcut),
+      container: _safeInt(json['container'], AospFavorites.containerDesktop),
+      screenId: _safeInt(json['screenId'], 0, min: 0, max: 99),
+      cellX: _safeInt(json['cellX'], 0, min: 0, max: maxGridDimension),
+      cellY: _safeInt(json['cellY'], 0, min: 0, max: maxGridDimension),
+      spanX: _safeInt(json['spanX'], 1, min: 1, max: maxGridDimension),
+      spanY: _safeInt(json['spanY'], 1, min: 1, max: maxGridDimension),
+      minSpanX: _safeInt(json['minSpanX'], 1, min: 1, max: maxGridDimension),
+      minSpanY: _safeInt(json['minSpanY'], 1, min: 1, max: maxGridDimension),
+      rank: _safeInt(json['rank'], 0, min: 0, max: 999),
+      packageName: _safeNullableString(json['packageName']),
+      url: _safeNullableString(json['url']),
+      iconBase64: _safeNullableString(json['iconBase64']),
+      colorValue: _safeInt(json['colorValue'], 0xFF4285F4),
+      requiredModuleId: _safeNullableString(json['requiredModuleId']),
+      teacherOnly: _safeBool(json['teacherOnly']),
+      folderItems: parsedFolderItems,
     );
   }
 
@@ -295,22 +324,27 @@ class ClassroomRoutinePreset {
     final keptItems = items.where(isSpecAllowed).toList(growable: false);
     final keptHotseat = hotseatItems.where(isSpecAllowed).toList(growable: false);
 
-    final sameGrid = countX == targetCountX && countY == targetCountY;
+    final safeTargetX = targetCountX.clamp(1, PresetItemSpec.maxGridDimension);
+    final safeTargetY = targetCountY.clamp(1, PresetItemSpec.maxGridDimension);
+    final safeSourceX = countX.clamp(1, PresetItemSpec.maxGridDimension);
+    final safeSourceY = countY.clamp(1, PresetItemSpec.maxGridDimension);
+    final sameGrid = safeSourceX == safeTargetX && safeSourceY == safeTargetY;
     final placedItems = <Map<String, dynamic>>[];
     final usedScreens = <int>{0};
     var nextId = 100;
 
     if (sameGrid) {
       for (final spec in keptItems) {
-        final sx = spec.spanX.clamp(1, targetCountX);
-        final sy = spec.spanY.clamp(1, targetCountY);
-        final cx = spec.cellX.clamp(0, math.max(0, targetCountX - sx)).toInt();
-        final cy = spec.cellY.clamp(0, math.max(0, targetCountY - sy)).toInt();
-        usedScreens.add(spec.screenId);
+        final sx = spec.spanX.clamp(1, safeTargetX);
+        final sy = spec.spanY.clamp(1, safeTargetY);
+        final cx = spec.cellX.clamp(0, math.max(0, safeTargetX - sx)).toInt();
+        final cy = spec.cellY.clamp(0, math.max(0, safeTargetY - sy)).toInt();
+        final safeScreenId = math.max(0, spec.screenId);
+        usedScreens.add(safeScreenId);
         placedItems.add(
           spec.toJson(
             id: nextId++,
-            overrideScreenId: spec.screenId,
+            overrideScreenId: safeScreenId,
             overrideCellX: cx,
             overrideCellY: cy,
             overrideSpanX: sx,
@@ -324,13 +358,13 @@ class ClassroomRoutinePreset {
       List<List<bool>> gridFor(int screen) => occupiedByScreen.putIfAbsent(
             screen,
             () => List<List<bool>>.generate(
-              targetCountY,
-              (_) => List<bool>.filled(targetCountX, false),
+              safeTargetY,
+              (_) => List<bool>.filled(safeTargetX, false),
             ),
           );
 
       bool canFit(List<List<bool>> grid, int x, int y, int sx, int sy) {
-        if (x + sx > targetCountX || y + sy > targetCountY) return false;
+        if (x + sx > safeTargetX || y + sy > safeTargetY) return false;
         for (var dy = 0; dy < sy; dy++) {
           for (var dx = 0; dx < sx; dx++) {
             if (grid[y + dy][x + dx]) return false;
@@ -354,18 +388,18 @@ class ClassroomRoutinePreset {
             spec.itemType == AospFavorites.itemTypeCustomAppWidget;
         final scaledX = isWidget
             ? math.min(
-                targetCountX,
-                math.max(spec.minSpanX, (spec.spanX * targetCountX / countX).round()),
+                safeTargetX,
+                math.max(spec.minSpanX, (spec.spanX * safeTargetX / safeSourceX).round()),
               )
-            : spec.spanX.clamp(1, targetCountX);
+            : spec.spanX.clamp(1, safeTargetX);
         final scaledY = isWidget
             ? math.min(
-                targetCountY,
-                math.max(spec.minSpanY, spec.spanY.clamp(2, math.max(2, targetCountY ~/ 2))),
+                safeTargetY,
+                math.max(spec.minSpanY, spec.spanY.clamp(2, math.max(2, safeTargetY ~/ 2))),
               )
-            : spec.spanY.clamp(1, targetCountY);
-        final sx = scaledX.clamp(1, targetCountX).toInt();
-        final sy = scaledY.clamp(1, targetCountY).toInt();
+            : spec.spanY.clamp(1, safeTargetY);
+        final sx = scaledX.clamp(1, safeTargetX).toInt();
+        final sy = scaledY.clamp(1, safeTargetY).toInt();
 
         var placed = false;
         for (var screen = 0; screen < 4 && !placed; screen++) {
@@ -454,33 +488,63 @@ class ClassroomRoutinePreset {
     );
   }
 
+  static const int maxPresetItems = 200;
+  static const int maxHotseatItems = 20;
+
   factory ClassroomRoutinePreset.fromJson(Map<String, dynamic> json) {
-    final parsedScreens = ((json['screenOrder'] as List<dynamic>?) ?? const [0])
-        .whereType<num>()
-        .map((e) => e.toInt())
+    final rawScreens = json['screenOrder'] is List<dynamic>
+        ? (json['screenOrder'] as List<dynamic>)
+        : const <dynamic>[0];
+    final parsedScreens = rawScreens
+        .where((e) => e is num && e.isFinite)
+        .take(32)
+        .map((e) => math.max(0, (e as num).toInt()))
         .toList(growable: false);
+    final rawItems = json['items'] is List<dynamic>
+        ? (json['items'] as List<dynamic>)
+        : const <dynamic>[];
+    final rawHotseat = json['hotseat'] is List<dynamic>
+        ? (json['hotseat'] as List<dynamic>)
+        : (json['hotseatItems'] is List<dynamic>
+            ? (json['hotseatItems'] as List<dynamic>)
+            : const <dynamic>[]);
     return ClassroomRoutinePreset(
-      id: (json['id'] as String?) ?? '',
-      name: (json['name'] as String?) ?? '',
-      description: json['description'] as String?,
-      iconName: json['iconName'] as String?,
-      isBuiltIn: (json['isBuiltIn'] as bool?) ?? false,
-      countX: math.max(1, (json['countX'] as num?)?.toInt() ?? 15),
-      countY: math.max(1, (json['countY'] as num?)?.toInt() ?? 9),
-      hasVerticalHotseat: (json['hasVerticalHotseat'] as bool?) ?? false,
-      hotseatCount: math.max(1, (json['hotseatCount'] as num?)?.toInt() ?? 6),
+      id: PresetItemSpec._safeString(json['id']),
+      name: PresetItemSpec._safeString(json['name']),
+      description: PresetItemSpec._safeNullableString(json['description']),
+      iconName: PresetItemSpec._safeNullableString(json['iconName']),
+      isBuiltIn: PresetItemSpec._safeBool(json['isBuiltIn']),
+      countX: PresetItemSpec._safeInt(
+        json['countX'],
+        15,
+        min: 1,
+        max: PresetItemSpec.maxGridDimension,
+      ),
+      countY: PresetItemSpec._safeInt(
+        json['countY'],
+        9,
+        min: 1,
+        max: PresetItemSpec.maxGridDimension,
+      ),
+      hasVerticalHotseat: PresetItemSpec._safeBool(json['hasVerticalHotseat']),
+      hotseatCount: PresetItemSpec._safeInt(
+        json['hotseatCount'],
+        6,
+        min: 1,
+        max: maxHotseatItems,
+      ),
       screenOrder: parsedScreens.isEmpty ? const [0] : parsedScreens,
-      items: ((json['items'] as List<dynamic>?) ?? const [])
+      items: rawItems
           .whereType<Map>()
+          .take(maxPresetItems)
           .map((e) => PresetItemSpec.fromJson(Map<String, dynamic>.from(e)))
           .toList(growable: false),
-      hotseatItems: ((json['hotseat'] as List<dynamic>?) ??
-              (json['hotseatItems'] as List<dynamic>?) ??
-              const [])
+      hotseatItems: rawHotseat
           .whereType<Map>()
+          .take(maxHotseatItems)
           .map((e) => PresetItemSpec.fromJson(Map<String, dynamic>.from(e)))
           .toList(growable: false),
-      updatedAtIso: json['updatedAtIso'] as String?,
+      updatedAtIso: PresetItemSpec._safeNullableString(json['updatedAtIso']),
     );
   }
 

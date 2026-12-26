@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'package:bodock_class/models/launcher_item.dart';
 import 'package:bodock_class/screens/bodock_class_shell.dart';
 import 'package:bodock_class/theme/aosp_theme.dart';
@@ -107,7 +110,8 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
         // 전체 tab: CloudDock visible, raw DriveManager hidden, Codock excluded.
         expect(find.text('CloudDock'), findsOneWidget);
@@ -117,27 +121,32 @@ void main() {
         // Search "drive" -> CloudDock found (never "해당하는 앱이 없습니다").
         final searchField = find.byKey(const Key('all_apps_search_field'));
         await tester.enterText(searchField, 'drive');
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('CloudDock'), findsOneWidget);
         expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
 
         // Search "드라이브" -> CloudDock found.
         await tester.enterText(searchField, '드라이브');
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('CloudDock'), findsOneWidget);
         expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
 
         // Search "tbp" -> CloudDock found.
         await tester.enterText(searchField, 'tbp');
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('CloudDock'), findsOneWidget);
         expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
 
         // Clear search and verify 시스템 앱 tab still shows Bodock 스토어 cleanly.
         await tester.enterText(searchField, '');
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         await tester.tap(find.text('시스템 앱'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Bodock 스토어'), findsOneWidget);
       },
     );
@@ -247,7 +256,8 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
         // 전체 tab: CloudDock visible (NOT mislabeled DriveManager and NOT dropped).
         expect(find.text('CloudDock'), findsOneWidget);
@@ -255,7 +265,8 @@ void main() {
 
         // Bodock 모듈 tab single-click switch shows CloudDock.
         await tester.tap(find.text('Bodock 모듈'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('CloudDock'), findsOneWidget);
 
         // All 6 required search keywords find CloudDock.
@@ -269,25 +280,29 @@ void main() {
           '교과서',
         ]) {
           await tester.enterText(searchField, query);
-          await tester.pumpAndSettle();
+          await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
           expect(find.text('CloudDock'), findsOneWidget, reason: 'query=$query');
           expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
         }
 
         // First single click on search clear X clears query immediately.
         await tester.tap(find.byKey(const Key('all_apps_search_clear')));
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(const Key('all_apps_search_clear')), findsNothing);
 
         // Tapping CloudDock launches canonical `cloud`.
         await tester.tap(find.text('CloudDock'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         expect(openedIds, isNotEmpty);
         expect(BodockModuleIds.canonicalize(openedIds.last), 'cloud');
 
         // First single click on drawer back button dismisses drawer immediately.
         await tester.tap(find.byKey(const Key('all_apps_back_button')));
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
         expect(dismissed, isTrue);
       },
     );

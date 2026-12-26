@@ -1,7 +1,29 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+
 /// Shared per-classroom message acknowledgement model & RTDB parser used by
 /// both Bo-dock kernel MsgDock (`apps/bodock_class` / `teach.753210.xyz`) and
 /// Teacher Web Console (`apps/bodock_teacher_web`).
 class BodockMessageAck {
+  /// Upper bound for parsed grade and class numbers to reject oversized inputs.
+  static const int maxGradeOrClass = 99;
+
+  static (int, int)? _parseGradeAndClass(String? rawGrade, String? rawClass) {
+    final grade = int.tryParse(rawGrade ?? '');
+    final cls = int.tryParse(rawClass ?? '');
+    if (grade == null ||
+        cls == null ||
+        grade < 1 ||
+        grade > maxGradeOrClass ||
+        cls < 1 ||
+        cls > maxGradeOrClass) {
+      debugPrint(
+        '[BodockMessageAck] Ignoring out-of-range grade/class key',
+      );
+      return null;
+    }
+    return (grade, cls);
+  }
+
   const BodockMessageAck({
     required this.classKey,
     required this.classLabel,
@@ -25,7 +47,10 @@ class BodockMessageAck {
     final trimmed = classLabel.trim();
     final match = RegExp(r'^0*(\d+)[-_]0*(\d+)$').firstMatch(trimmed);
     if (match != null) {
-      return '${int.parse(match.group(1)!)}학년 ${int.parse(match.group(2)!)}반';
+      final parsed = _parseGradeAndClass(match.group(1), match.group(2));
+      if (parsed != null) {
+        return '${parsed.$1}학년 ${parsed.$2}반';
+      }
     }
     return trimmed.isNotEmpty ? trimmed : classKey;
   }
@@ -64,11 +89,19 @@ class BodockMessageAck {
     final trimmed = rawKey.trim();
     final dashMatch = RegExp(r'^0*(\d+)\s*[-_/]\s*0*(\d+)$').firstMatch(trimmed);
     if (dashMatch != null) {
-      return '${int.parse(dashMatch.group(1)!)}-${int.parse(dashMatch.group(2)!)}';
+      final parsed = _parseGradeAndClass(dashMatch.group(1), dashMatch.group(2));
+      if (parsed != null) {
+        return '${parsed.$1}-${parsed.$2}';
+      }
+      return trimmed;
     }
     final korMatch = RegExp(r'^0*(\d+)\s*학년\s*0*(\d+)\s*반$').firstMatch(trimmed);
     if (korMatch != null) {
-      return '${int.parse(korMatch.group(1)!)}-${int.parse(korMatch.group(2)!)}';
+      final parsed = _parseGradeAndClass(korMatch.group(1), korMatch.group(2));
+      if (parsed != null) {
+        return '${parsed.$1}-${parsed.$2}';
+      }
+      return trimmed;
     }
     return trimmed;
   }

@@ -21,6 +21,10 @@ class PlatformLauncherService {
   bool get isAndroidPlatform => !kIsWeb && _ioBridge.isAndroid;
   bool get isWebPlatform => kIsWeb || _ioBridge.isWeb;
 
+  /// Optional callback invoked when a stale desktop apps cache completes its
+  /// background stale-while-revalidate refresh (BDK-R45-03).
+  ValueChanged<List<LauncherItem>>? onDesktopAppsRefreshed;
+
   /// Fetches real installed system & user apps WITH icons on Android, Windows, and macOS.
   Future<List<LauncherItem>> getInstalledApps() async {
     if (isAndroidPlatform) {
@@ -51,7 +55,7 @@ class PlatformLauncherService {
     }
 
     if (!kIsWeb && _ioBridge.isDesktop) {
-      return DesktopSystemAppsService.scanDesktopApps();
+      return DesktopSystemAppsService.scanDesktopApps(onRefreshed: onDesktopAppsRefreshed);
     }
 
     return const [];

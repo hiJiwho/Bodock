@@ -1623,6 +1623,7 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
         distance >= _aospPreDragThreshold &&
         widget.onStartDragToHome != null) {
       _handedOffToHome = true;
+      _suppressNextTap = false;
       _holdTimer?.cancel();
       _holdTimer = null;
       _activePointer = null;

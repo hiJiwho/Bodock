@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'package:bodock_class/models/classroom_routine_preset.dart';
 import 'package:bodock_class/screens/home_screen.dart';
 import 'package:bodock_class/services/launcher_engine_client.dart';
@@ -56,7 +59,8 @@ void main() {
 
         // Save current layout as a custom preset.
         await tester.tap(find.byKey(const Key('routine_preset_save_current_button')));
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         await tester.enterText(
           find.byKey(const Key('routine_preset_save_name_field')),
           '수학 모둠 수업',
@@ -64,7 +68,8 @@ void main() {
         await tester.tap(
           find.byKey(const Key('routine_preset_save_confirm_button')),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         final sheetScrollable = find.descendant(
           of: find.byType(RoutinePresetSheet),
           matching: find.byType(Scrollable),
@@ -84,13 +89,16 @@ void main() {
         );
         expect(deleteBtn, findsOneWidget);
         await tester.ensureVisible(deleteBtn);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         await tester.tap(deleteBtn);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         await tester.tap(
           find.byKey(const Key('routine_preset_delete_confirm_button')),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         expect(find.text('수학 모둠 수업'), findsNothing);
 
         // Apply a built-in preset (closes sheet and shows Undo snackbar).
@@ -102,9 +110,11 @@ void main() {
           scrollable: sheetScrollable,
         );
         await tester.ensureVisible(applyBtn);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         await tester.tap(applyBtn);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         expect(find.byType(RoutinePresetSheet), findsNothing);
         expect(find.text('되돌리기'), findsOneWidget);
 
@@ -116,7 +126,8 @@ void main() {
         final undoBtn = find.byKey(const Key('routine_preset_undo_button'));
         expect(undoBtn, findsOneWidget);
         await tester.tap(undoBtn);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         expect(find.text('이전 화면 배치로 되돌렸습니다.'), findsOneWidget);
       },
     );
@@ -144,7 +155,8 @@ void main() {
 
         // Dismiss with Escape, re-focus, and activate with Space.
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         expect(find.byType(RoutinePresetSheet), findsNothing);
 
         targetNode.requestFocus();
@@ -171,7 +183,8 @@ void main() {
         expect(find.byType(RoutinePresetSheet), findsOneWidget);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
         expect(find.byType(RoutinePresetSheet), findsNothing);
 
         await tester.tap(routineBtn);

@@ -217,12 +217,17 @@ class BodockAbSlotStore {
             final baseBackup = '${_indexFile.path}.corrupt-$ts';
             var backupPath = baseBackup;
             if (File(backupPath).existsSync()) {
+              var found = false;
               for (var i = 1; i <= 999; i++) {
                 final candidate = '$baseBackup-${i.toString().padLeft(3, '0')}';
                 if (!File(candidate).existsSync()) {
                   backupPath = candidate;
+                  found = true;
                   break;
                 }
+              }
+              if (!found) {
+                backupPath = '$baseBackup-${DateTime.now().toUtc().microsecondsSinceEpoch}';
               }
             }
             await _indexFile.rename(backupPath);
@@ -250,7 +255,9 @@ class BodockAbSlotStore {
         }
       }
     }
-    if (!loadedPrimary && await indexBakFile.exists()) {
+    if (!loadedPrimary &&
+        await indexBakFile.exists() &&
+        !BodockSafePrefsGuard.hasSymlinkInHierarchySync(indexBakFile.path)) {
       try {
         final bakText = await indexBakFile.readAsString();
         final recovered = tryLoadIndexFrom(bakText);
@@ -624,9 +631,13 @@ class BodockAbSlotStore {
       }
     }
 
-    // Active slot is missing or corrupted — attempt automatic rollback.
+    // Active slot is missing or corrupted — attempt automatic rollback
+    // guarded by expectedUpdatedAtMs CAS so a concurrent update is never reverted.
     if (rec.canRollback) {
-      final rolledBack = await rollback(moduleId);
+      final rolledBack = await rollback(
+        moduleId,
+        expectedUpdatedAtMs: rec.updatedAtMs,
+      );
       if (rolledBack) {
         final fallbackRec = _records[moduleId];
         if (fallbackRec != null && fallbackRec.enabled) {
@@ -656,13 +667,27 @@ class BodockAbSlotStore {
   }
 
   /// Rolls back [moduleId] to the previous slot if available and intact.
-  Future<bool> rollback(String moduleId) {
-    return _runSerializedForModule(moduleId, () => _rollbackUnlocked(moduleId));
+  /// When [expectedUpdatedAtMs] is provided, aborts if the record was updated
+  /// concurrently (CAS guard against stale auto-rollback).
+  Future<bool> rollback(String moduleId, {int? expectedUpdatedAtMs}) {
+    return _runSerializedForModule(
+      moduleId,
+      () => _rollbackUnlocked(
+        moduleId,
+        expectedUpdatedAtMs: expectedUpdatedAtMs,
+      ),
+    );
   }
 
-  Future<bool> _rollbackUnlocked(String moduleId) async {
+  Future<bool> _rollbackUnlocked(
+    String moduleId, {
+    int? expectedUpdatedAtMs,
+  }) async {
     final rec = _records[moduleId];
     if (rec == null || !rec.canRollback) return false;
+    if (expectedUpdatedAtMs != null && rec.updatedAtMs != expectedUpdatedAtMs) {
+      return false;
+    }
     final prevSlot = rec.inactiveSlot;
     final prevRaw = await _readRawSlotBytes(
       moduleId,

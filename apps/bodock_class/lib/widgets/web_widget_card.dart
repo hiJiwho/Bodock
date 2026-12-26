@@ -3799,7 +3799,9 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
           }
         }
       });
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Class] load random dock state failed: ${BodockErrorSanitizer.sanitize(e)}');
+    }
   }
 
   Future<void> _persistState() async {
@@ -3826,7 +3828,9 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
         payload['diceValues'] = <int>[_currentResult!.clamp(1, 6)];
       }
       await prefs.setString(kBodockRandomDockStateKey, jsonEncode(payload));
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Class] persist SharedPreferences state failed: ${BodockErrorSanitizer.sanitize(e)}');
+    }
 
     final m = widget.manager;
     if (m == null) return;
@@ -3838,7 +3842,9 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
         'lastResult': _history.isNotEmpty ? _history.first : _currentResult,
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
       });
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Class] persist KV state failed: ${BodockErrorSanitizer.sanitize(e)}');
+    }
   }
 
   void _adjustMaxStudent(int delta) {
@@ -6213,7 +6219,9 @@ class _BodockTeacherMealCallBodyState
       if (saved is String && saved.trim().isNotEmpty) {
         return saved.trim();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Class] resolve meal call message failed: ${BodockErrorSanitizer.sanitize(e)}');
+    }
     return _defaultMessage;
   }
 
