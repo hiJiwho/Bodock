@@ -5,7 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' as flutter_material show DefaultMaterialLocalizations;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bodock_class/models/launcher_item.dart';
@@ -141,6 +142,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+              flutter_material.DefaultMaterialLocalizations.delegate,
+            ],
             home: Scaffold(
               body: AllAppsDrawer(
                 apps: const [storeItem],
@@ -231,6 +235,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+              flutter_material.DefaultMaterialLocalizations.delegate,
+            ],
             home: Scaffold(
               body: BodockStoreView(
                 manager: manager,
