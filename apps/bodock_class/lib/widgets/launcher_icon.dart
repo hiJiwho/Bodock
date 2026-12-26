@@ -69,7 +69,9 @@ class LauncherIcon extends StatelessWidget {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: onSecondaryTap,
-          child: InkWell(
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
             onTap: onTap,
             onLongPress: onLongPress,
             borderRadius: BorderRadius.circular(18),
@@ -156,6 +158,7 @@ class LauncherIcon extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
         );
       },

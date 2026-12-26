@@ -2696,13 +2696,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               label: '앱 서랍 열기',
               button: true,
               child: InkWell(
-                key: const Key('all_apps_drawer_handle'),
                 customBorder: const StadiumBorder(),
                 onTap: _openAllAppsDrawer,
                 mouseCursor: SystemMouseCursors.click,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
                   child: DecoratedBox(
+                    key: const Key('all_apps_drawer_handle'),
                     decoration: ShapeDecoration(
                       color: Colors.white.withValues(
                         alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
