@@ -1649,7 +1649,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
       ]);
       final custom = results[0] as List<ClassroomRoutinePreset>;
-      final savedBackup = results[1] as RoutinePresetUndoBackup?;
+      final savedBackup = results[1] as Map<String, dynamic>?;
       if (!mounted) return;
       setState(() {
         _customPresets = custom;

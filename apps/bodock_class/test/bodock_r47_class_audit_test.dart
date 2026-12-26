@@ -30,10 +30,10 @@ void main() {
       final item = LauncherItem(
         id: 1,
         title: 'Test',
-        type: LauncherItemType.app,
+        itemType: LauncherSettings.itemTypeApplication,
         cellX: 0,
         cellY: 0,
-        color: Colors.blue,
+        colorValue: 0xFF2196F3,
         iconData: Icons.apps,
       );
       await tester.pumpWidget(
