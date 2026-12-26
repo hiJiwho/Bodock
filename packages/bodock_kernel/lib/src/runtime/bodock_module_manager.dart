@@ -529,14 +529,40 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest manifest,
     Uint8List bytes,
   ) {
-    final isZipHeader = bytes.length >= 4 &&
-        bytes[0] == 0x50 &&
-        bytes[1] == 0x4B &&
-        bytes[2] == 0x03 &&
-        bytes[3] == 0x04;
-    return isZipHeader &&
+    return _hasZipMagic(bytes) &&
         (manifest.resolvedTier == BodockTier.third ||
             (manifest.format ?? '').toLowerCase().contains('web'));
+  }
+
+  /// R43 (R4-01): If an intermediary proxy/CDN ignored `Accept-Encoding: identity`
+  /// and still returned raw gzip bytes (`0x1F 0x8B`), decompress safely up to
+  /// [maxThirdPartyArchiveBytes] before magic-byte and HTML guards run.
+  static Uint8List _maybeDecompressGzipBinaryPackage(
+    http.Response resp, {
+    int maxDecompressedBytes = maxThirdPartyArchiveBytes,
+  }) {
+    final raw = resp.bodyBytes;
+    final encoding = (resp.headers['content-encoding'] ?? '').toLowerCase();
+    if (!encoding.contains('gzip') ||
+        raw.length < 2 ||
+        raw[0] != 0x1F ||
+        raw[1] != 0x8B) {
+      return raw;
+    }
+    try {
+      final decoded = gzip.decode(raw);
+      if (decoded.length > maxDecompressedBytes) {
+        throw FormatException(
+          'gzip 압축 해제 크기(${decoded.length}바이트)가 허용 한도($maxDecompressedBytes바이트)를 초과했습니다.',
+        );
+      }
+      return Uint8List.fromList(decoded);
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      debugPrint('[BodockModuleManager] gzip binary decompression failed: $e');
+      return raw;
+    }
   }
 
   static String? _resolveZipTextAsset(
@@ -855,7 +881,7 @@ class BodockModuleManager extends ChangeNotifier {
     // pendock, etc.) render natively in app mode on both Web and non-Web.
     if (bodockIsNativeIntegratedModule(canonical) ||
         bodockIsNativeIntegratedModule(moduleId)) {
-      return installed != null || manifest != null;
+      return installed != null;
     }
 
     if (installed == null) return false;
@@ -899,7 +925,8 @@ class BodockModuleManager extends ChangeNotifier {
         (canonical == 'webview' ||
             (effective?.isBdmPackage ?? false) ||
             (manifest?.isBdmPackage ?? false));
-    if (requiresAbSlot && _evcRuntime != null) {
+    if (requiresAbSlot) {
+      if (_evcRuntime == null) return false;
       return _evcRuntime!.resolveInstalledModuleId(canonical) != null;
     }
     if (installed == null) return false;
@@ -1090,6 +1117,7 @@ class BodockModuleManager extends ChangeNotifier {
         headers: _binaryDownloadHeaders,
         timeout: const Duration(seconds: 20),
         client: _moduleHttpClientOverride,
+        maxBytes: maxThirdPartyArchiveBytes,
       );
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw HttpException(
@@ -1097,7 +1125,16 @@ class BodockModuleManager extends ChangeNotifier {
           uri: parsedUri,
         );
       }
-      bytes = resp.bodyBytes;
+      bytes = _maybeDecompressGzipBinaryPackage(resp);
+      final stageContentType =
+          (resp.headers['content-type'] ?? '').toLowerCase();
+      if (!_hasValidBinaryPackageMagic(bytes) &&
+          (stageContentType.contains('text/html') ||
+              _looksLikeHtmlBytes(bytes))) {
+        throw FormatException(
+          '모듈(${manifest.id}) 다운로드 응답이 HTML 페이지입니다 (${stageContentType.isEmpty ? 'content-type 없음' : stageContentType}).',
+        );
+      }
       final expectedSha = manifest.sha256?.trim();
       if (expectedSha != null && expectedSha.isNotEmpty) {
         if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(expectedSha)) {
@@ -1233,6 +1270,8 @@ class BodockModuleManager extends ChangeNotifier {
   static const String kernelVersion = '0.9.7';
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
+  static const String _uninstalledPrefKey = 'bodock_uninstalled_modules_v1';
+  final Set<String> _userUninstalledIds = <String>{};
   static const String _favoriteModulesPrefKey = 'bodock_favorite_modules_v1';
   static const String _recentModulesPrefKey = 'bodock_recent_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
@@ -2210,10 +2249,19 @@ class BodockModuleManager extends ChangeNotifier {
           if (path.startsWith('class_tasks/') && method == 'PUT') {
             await loadClassroomTasks(syncRemote: true);
             if (_disposed || authGenAtStart != _classroomAuthGeneration) break;
-            if (identical(_pendingRtdbWrites[path], op)) {
-              _pendingRtdbWrites.remove(path);
+            if (!_classTasksOfflineFallback) {
+              if (identical(_pendingRtdbWrites[path], op)) {
+                _pendingRtdbWrites.remove(path);
+              }
+              flushed++;
+            } else {
+              final attempts = (op['attempts'] as int? ?? 0) + 1;
+              op['attempts'] = attempts;
+              if (attempts >= _maxPendingRtdbAttempts &&
+                  identical(_pendingRtdbWrites[path], op)) {
+                _pendingRtdbWrites.remove(path);
+              }
             }
-            flushed++;
             continue;
           }
           var url = buildBodockRtdbUrl(_rtdbBaseUrl, path, idToken: token);
@@ -2311,6 +2359,8 @@ class BodockModuleManager extends ChangeNotifier {
     _rtdbAuthErrorLogged = false;
     _rtdbUnauthorizedPaths.clear();
     _pendingRtdbWrites.clear();
+    _classroomTasks.clear();
+    _classroomTaskTombstones.clear();
     _lastClassroomCheckInAt = null;
     _seenLatestMessageSlots.clear();
     if (clearAlerts) {
@@ -2545,7 +2595,7 @@ class BodockModuleManager extends ChangeNotifier {
   /// `weekToYmd` or legacy `weekFromMd`/`weekToMd`) that do NOT match the
   /// Mon–Fri school week of [now].
   static DateTime _normalizeToKst(DateTime dt) =>
-      dt.isUtc ? dt.add(const Duration(hours: 9)) : dt;
+      dt.toUtc().add(const Duration(hours: 9));
 
   static DateTime? _parseUpdatedAtToKst(dynamic updatedVal) {
     if (updatedVal == null) return null;
@@ -2575,9 +2625,9 @@ class BodockModuleManager extends ChangeNotifier {
     // Normalize UTC timestamps to KST (UTC+9) so overseas/UTC hosts roll over
     // on Korean midnight/Monday boundaries while preserving local DateTime inputs.
     final kstNow = _normalizeToKst(now);
-    final base = DateTime(kstNow.year, kstNow.month, kstNow.day);
-    final monday = base.subtract(Duration(days: base.weekday - 1));
-    final friday = monday.add(const Duration(days: 4));
+    final base = DateTime.utc(kstNow.year, kstNow.month, kstNow.day);
+    final monday = DateTime.utc(base.year, base.month, base.day - (base.weekday - 1));
+    final friday = DateTime.utc(monday.year, monday.month, monday.day + 4);
     final expectedFrom = _formatYmd(monday);
     final expectedTo = _formatYmd(friday);
 
@@ -4222,7 +4272,12 @@ class BodockModuleManager extends ChangeNotifier {
             }
           }
         } catch (err) {
-          debugPrint('[BodockModuleManager] suppressed error: $err');
+          debugPrint('[BodockModuleManager] corrupt installed prefs, backing up: $err');
+          try {
+            await prefs.setString('${_installedPrefKey}_corrupt_bak', raw);
+          } catch (bakErr) {
+            debugPrint('[BodockModuleManager] corrupt prefs backup failed: $bakErr');
+          }
         }
       }
       if (!isStandalone) {
@@ -4332,6 +4387,12 @@ class BodockModuleManager extends ChangeNotifier {
         } catch (err) {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
+      }
+      final rawUninstalled = prefs.getStringList(_uninstalledPrefKey);
+      if (rawUninstalled != null) {
+        _userUninstalledIds
+          ..clear()
+          ..addAll(rawUninstalled.map(BodockModuleIds.canonicalize));
       }
       if (!isStandalone && _ensureCoreSystemServicesRegistered()) {
         await _persistInstalled();
@@ -4826,12 +4887,16 @@ class BodockModuleManager extends ChangeNotifier {
             return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
           }
         case 'patch':
+          final patchAuthGen = _classroomAuthGeneration;
           final path = params['path']?.toString() ?? '';
           final value = params['value'];
           await syscalls.kvSet('sys-rtdb', 'rtdb_cache_$path', {
             'ts': DateTime.now().millisecondsSinceEpoch,
             'data': value,
           });
+          if (_disposed || patchAuthGen != _classroomAuthGeneration) {
+            return {'ok': false, 'staleSession': true, 'status': 0};
+          }
           try {
             var resp = await syscalls.netFetch(
               rtdbUrl(path),
@@ -4839,9 +4904,15 @@ class BodockModuleManager extends ChangeNotifier {
               headers: const {'Content-Type': 'application/json'},
               body: jsonEncode(value),
             );
+            if (_disposed || patchAuthGen != _classroomAuthGeneration) {
+              return {'ok': false, 'staleSession': true, 'status': 0};
+            }
             var status = resp['status'] as int? ?? 500;
             if (status == 401 || status == 403) {
               final refreshed = await ensureClassroomAuthIdToken(forceRefresh: true);
+              if (_disposed || patchAuthGen != _classroomAuthGeneration) {
+                return {'ok': false, 'staleSession': true, 'status': 0};
+              }
               if (refreshed != null && refreshed.isNotEmpty) {
                 resp = await syscalls.netFetch(
                   rtdbUrl(path, authToken: refreshed),
@@ -4849,6 +4920,9 @@ class BodockModuleManager extends ChangeNotifier {
                   headers: const {'Content-Type': 'application/json'},
                   body: jsonEncode(value),
                 );
+                if (_disposed || patchAuthGen != _classroomAuthGeneration) {
+                  return {'ok': false, 'staleSession': true, 'status': 0};
+                }
                 status = resp['status'] as int? ?? 500;
               }
             }
@@ -4890,19 +4964,32 @@ class BodockModuleManager extends ChangeNotifier {
             return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
           }
         case 'remove':
+          final removeAuthGen = _classroomAuthGeneration;
           final path = params['path']?.toString() ?? '';
           await syscalls.kvRemove('sys-rtdb', 'rtdb_cache_$path');
+          if (_disposed || removeAuthGen != _classroomAuthGeneration) {
+            return {'ok': false, 'staleSession': true, 'status': 0};
+          }
           try {
             var resp =
                 await syscalls.netFetch(rtdbUrl(path), method: 'DELETE');
+            if (_disposed || removeAuthGen != _classroomAuthGeneration) {
+              return {'ok': false, 'staleSession': true, 'status': 0};
+            }
             var status = resp['status'] as int? ?? 500;
             if (status == 401 || status == 403) {
               final refreshed = await ensureClassroomAuthIdToken(forceRefresh: true);
+              if (_disposed || removeAuthGen != _classroomAuthGeneration) {
+                return {'ok': false, 'staleSession': true, 'status': 0};
+              }
               if (refreshed != null && refreshed.isNotEmpty) {
                 resp = await syscalls.netFetch(
                   rtdbUrl(path, authToken: refreshed),
                   method: 'DELETE',
                 );
+                if (_disposed || removeAuthGen != _classroomAuthGeneration) {
+                  return {'ok': false, 'staleSession': true, 'status': 0};
+                }
                 status = resp['status'] as int? ?? 500;
               }
             }
@@ -5242,12 +5329,21 @@ class BodockModuleManager extends ChangeNotifier {
                 }
               }
               if (status == 401 || status == 403) {
-                _rtdbUnauthorizedPaths.add('$taskPath.json');
+                final isTransientRefreshFailure =
+                    status == 401 && _classroomAuthErrorCode == 'NETWORK_ERROR';
+                if (!isTransientRefreshFailure) {
+                  _rtdbUnauthorizedPaths.add('$taskPath.json');
+                  if (status == 401) {
+                    _sysRtdbAuthBlocked = true;
+                    _classroomAuthNeedsRelogin = true;
+                    _safeNotifyListeners();
+                  }
+                }
                 final cached = await syscalls.kvGet('sys-rtdb', taskCacheKey);
                 return {
                   'ok': false,
                   'status': status,
-                  'authBlocked': true,
+                  'authBlocked': !isTransientRefreshFailure,
                   'offlineCached': true,
                   'path': taskPath,
                   'data': cached is Map ? cached['data'] : null,
@@ -5276,6 +5372,10 @@ class BodockModuleManager extends ChangeNotifier {
                 'data': cached is Map ? cached['data'] : null,
               };
             } catch (e) {
+              debugPrint('[BodockModuleManager] getClassTasks error: $e');
+              if (_disposed || gctAuthGen != _classroomAuthGeneration) {
+                return {'ok': false, 'staleSession': true, 'status': 0};
+              }
               final cached = await syscalls.kvGet('sys-rtdb', taskCacheKey);
               return {
                 'ok': false,
@@ -6528,7 +6628,7 @@ class BodockModuleManager extends ChangeNotifier {
                   ? (resultObj['CODE'] ?? '').toString().trim().toUpperCase()
                   : '';
               if (code == 'INFO-200') {
-                return <String, dynamic>{
+                final info200Result = <String, dynamic>{
                   'ok': true,
                   'ymd': requestedYmd,
                   'requestedYmd': requestedYmd,
@@ -6548,6 +6648,16 @@ class BodockModuleManager extends ChangeNotifier {
                   'resultCode': 'INFO-200',
                   'updatedAt': _nowUtc().millisecondsSinceEpoch,
                 };
+                await syscalls.kvSet('sys-neis', cacheKey, info200Result);
+                return info200Result;
+              }
+              if (code.startsWith('ERROR-')) {
+                final errMsg = resultObj is Map
+                    ? (resultObj['MESSAGE'] ?? '').toString().trim()
+                    : '';
+                debugPrint(
+                  '[BodockModuleManager] NEIS meal API error ($code): $errMsg',
+                );
               }
             } else if (info is List && info.length > 1 && info[1] is Map) {
               final rows = (info[1] as Map)['row'];
@@ -7415,10 +7525,14 @@ class BodockModuleManager extends ChangeNotifier {
         final resp = await _comciganHttpGet(uri);
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
           final decoded = jsonDecode(resp.body);
+          final workerIsDegraded = decoded is Map &&
+              (decoded['fallback'] == true ||
+                  decoded['degraded'] == true ||
+                  decoded['ok'] == false);
           List<List<Map<String, dynamic>>> days = List.generate(5, (_) => []);
 
           // Try rawJson inside worker payload using full Boardest Comcigan decoder first
-          if (decoded is Map<String, dynamic>) {
+          if (!workerIsDegraded && decoded is Map<String, dynamic>) {
             final workerData = decoded['data'];
             if (workerData is Map && workerData['rawJson'] is Map) {
               days = _comciganClient.parseWeeklyDays(
@@ -7429,7 +7543,7 @@ class BodockModuleManager extends ChangeNotifier {
             }
           }
 
-          if (!days.any((d) => d.isNotEmpty)) {
+          if (!workerIsDegraded && !days.any((d) => d.isNotEmpty)) {
             days = List<List<Map<String, dynamic>>>.generate(
               5,
               (d) => _parseComciganTimetable(
@@ -7595,11 +7709,24 @@ class BodockModuleManager extends ChangeNotifier {
 
     // 3. Cached fallback (KV store or in-memory cache — reject stale-week entries)
     try {
-      final cached = await syscalls.kvGet('sys-neis', cacheKey);
-      if (cached is Map<String, dynamic>) {
+      final cachedRaw = await syscalls.kvGet('sys-neis', cacheKey);
+      if (cachedRaw is Map) {
+        final cached = Map<String, dynamic>.from(cachedRaw);
+        final cachedOrigin = (cached['origin'] ?? '').toString().trim().toLowerCase();
+        final originValid = cachedOrigin.isEmpty ||
+            cachedOrigin == 'comcigan' ||
+            cachedOrigin == 'neis';
+        final periodsRaw = cached['periods'];
+        final daysRaw = cached['days'];
+        final schemaValid = periodsRaw is List &&
+            periodsRaw.isNotEmpty &&
+            daysRaw is List &&
+            daysRaw.length >= 5;
         final identityMatches =
             cached['ok'] != false &&
             cached['fallback'] != true &&
+            originValid &&
+            schemaValid &&
             (cached['grade'] == null ||
                 _parseIntValue(cached['grade']) == grade) &&
             (cached['classNo'] == null ||
@@ -7620,6 +7747,8 @@ class BodockModuleManager extends ChangeNotifier {
         } else {
           await syscalls.kvRemove('sys-neis', cacheKey);
         }
+      } else if (cachedRaw != null) {
+        await syscalls.kvRemove('sys-neis', cacheKey);
       }
     } on Object catch (err) {
       debugPrint('[BodockModuleManager] suppressed error: $err');
@@ -7884,7 +8013,9 @@ class BodockModuleManager extends ChangeNotifier {
         throw FormatException('ZIP compression ratio limit exceeded: $name');
       }
       if (compSize > maxTotalUncompressedBytes ||
-          (compSize > 0 && uncompSize > compSize * maxCompressionRatio)) {
+          (uncompSize > 64 * 1024 &&
+              compSize > 0 &&
+              uncompSize > compSize * maxCompressionRatio)) {
         throw FormatException('ZIP compression ratio limit exceeded: $name');
       }
       totalUncompressed += uncompSize;
@@ -8695,11 +8826,20 @@ class BodockModuleManager extends ChangeNotifier {
       final abSlotMissing = !kIsWeb &&
           _evcRuntime != null &&
           (canonicalRemoteId == 'webview' || remote.isBdmPackage) &&
-          _evcRuntime!.resolveInstalledModuleId(canonicalRemoteId) == null;
-      final localDirMissing = !kIsWeb &&
+          !(await _evcRuntime!.hasRunnableSlotOnDisk(canonicalRemoteId));
+      var localDirMissing = false;
+      if (!kIsWeb &&
           current?.localPath != null &&
-          current!.localPath!.isNotEmpty &&
-          !Directory(current.localPath!).existsSync();
+          current!.localPath!.isNotEmpty) {
+        try {
+          localDirMissing = !Directory(current.localPath!).existsSync();
+        } catch (e) {
+          debugPrint(
+            '[BodockModuleManager] localDirMissing check failed for ${remote.id}: $e',
+          );
+          localDirMissing = true;
+        }
+      }
       if (current == null || abSlotMissing || localDirMissing) {
         toInstall.add(remote);
       } else if (isNewerVersion(remote.version, current.version)) {
@@ -8937,7 +9077,10 @@ class BodockModuleManager extends ChangeNotifier {
       ],
     ];
     for (final coreId in coreDockIds) {
-      if (_installed.containsKey(coreId) || targets.containsKey(coreId)) {
+      final canonicalCoreId = BodockModuleIds.canonicalize(coreId);
+      if (_installed.containsKey(coreId) ||
+          targets.containsKey(coreId) ||
+          _userUninstalledIds.contains(canonicalCoreId)) {
         continue;
       }
       final candidate = combinedRemote[coreId] ?? findModuleById(coreId);
@@ -8994,6 +9137,16 @@ class BodockModuleManager extends ChangeNotifier {
   /// - Otherwise downloads, verifies SHA-256, and unpacks the `.bodock` zip bundle.
   void _commitInstalledModule(BodockModuleManifest branded) {
     final canonical = BodockModuleIds.canonicalize(branded.id);
+    if (_userUninstalledIds.remove(canonical)) {
+      unawaited(SharedPreferences.getInstance().then((prefs) async {
+        await prefs.setStringList(
+          _uninstalledPrefKey,
+          _userUninstalledIds.toList()..sort(),
+        );
+      }).catchError((Object e) {
+        debugPrint('[BodockModuleManager] clear uninstall tombstone failed: $e');
+      }));
+    }
     _installed.removeWhere(
       (k, _) => k != branded.id && BodockModuleIds.canonicalize(k) == canonical,
     );
@@ -9055,7 +9208,7 @@ class BodockModuleManager extends ChangeNotifier {
           );
         }
         final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
-        bytes = resp.bodyBytes;
+        bytes = _maybeDecompressGzipBinaryPackage(resp);
         if (!_hasValidBinaryPackageMagic(bytes) &&
             (contentType.contains('text/html') || _looksLikeHtmlBytes(bytes))) {
           throw FormatException(
@@ -9218,7 +9371,7 @@ class BodockModuleManager extends ChangeNotifier {
       );
     }
     final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
-    final bytes = resp.bodyBytes;
+    final bytes = _maybeDecompressGzipBinaryPackage(resp);
     if (!_hasZipMagic(bytes) &&
         (contentType.contains('text/html') || _looksLikeHtmlBytes(bytes))) {
       throw FormatException(
@@ -9482,15 +9635,16 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
       final ct = (resp.headers['content-type'] ?? '').toLowerCase();
-      if (!_hasValidBinaryPackageMagic(resp.bodyBytes) &&
-          (ct.contains('text/html') || _looksLikeHtmlBytes(resp.bodyBytes))) {
+      final archiveBytes = _maybeDecompressGzipBinaryPackage(resp);
+      if (!_hasValidBinaryPackageMagic(archiveBytes) &&
+          (ct.contains('text/html') || _looksLikeHtmlBytes(archiveBytes))) {
         throw HttpException(
           '패키지 대신 HTML 페이지가 응답되었습니다 (content-type: ${ct.isEmpty ? 'none' : ct})',
           uri: uri,
         );
       }
       return _extractAndInstallThirdPartyArchive(
-        resp.bodyBytes,
+        archiveBytes,
         sourceUrl: trimmed,
       );
     }
@@ -10015,6 +10169,16 @@ class BodockModuleManager extends ChangeNotifier {
       for (final k in toRemove) {
         _installed.remove(k);
         _availableUpdates.remove(k);
+      }
+      _userUninstalledIds.add(canonical);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList(
+          _uninstalledPrefKey,
+          _userUninstalledIds.toList()..sort(),
+        );
+      } catch (e) {
+        debugPrint('[BodockModuleManager] persist uninstall tombstone failed: $e');
       }
       _installedModulesVersion++;
       await _persistInstalled();
@@ -11293,9 +11457,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _classroomAuthIdToken = null;
     _classroomAuthSession = null;
     _classroomAuthIdentityKey = null;
+    _classroomAuthErrorCode = null;
     _classroomAuthNeedsRelogin = false;
     _sysRtdbAuthBlocked = false;
+    _rtdbAuthErrorLogged = false;
+    _rtdbUnauthorizedPaths.clear();
     _pendingRtdbWrites.clear();
+    _classroomTasks.clear();
+    _classroomTaskTombstones.clear();
     _cloudConnected = false;
     _cloudDriveToken = null;
     _cloudRefreshToken = null;
@@ -11941,8 +12110,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   Future<List<Map<String, dynamic>>> loadClassroomTasks({
     bool syncRemote = true,
   }) async {
+    final authGen = _classroomAuthGeneration;
+    final pathKey = classTasksRtdbPath;
     await _readLocalClassroomTasksFromKv();
-    if (_disposed) return classroomTasks;
+    if (_disposed ||
+        authGen != _classroomAuthGeneration ||
+        pathKey != classTasksRtdbPath) {
+      return classroomTasks;
+    }
 
     if (!syncRemote || !isClassTasksSyncConfigured) {
       if (!isClassTasksSyncConfigured) {
@@ -11962,7 +12137,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           'classId': '$_grade-$_classNo',
         },
       );
-      if (_disposed) return classroomTasks;
+      if (_disposed ||
+          authGen != _classroomAuthGeneration ||
+          pathKey != classTasksRtdbPath) {
+        return classroomTasks;
+      }
       if (res is Map && res['ok'] == true && res['offlineCached'] != true) {
         _classTasksOfflineFallback = false;
         await ingestClassroomTasksSnapshot(
@@ -12252,7 +12431,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     if (_userRole != 'class' || _schoolId.trim().isEmpty || _disposed) return;
     _classroomAlertDesired = true;
     stopClassroomAlertPolling();
-    _rtdbUnauthorizedPaths.clear();
+    _rtdbUnauthorizedPaths.removeWhere((p) =>
+        p.startsWith('eat_calls/') ||
+        p.startsWith('meal_calls/') ||
+        p.startsWith('messages/'));
 
     // Start real-time RTDB SSE stream alongside 6-second polling fallback.
     unawaited(startClassroomAlertSse());
@@ -14070,11 +14252,12 @@ class _DirectComciganClient {
     int schoolCode, {
     int weekOffset = 0,
   }) async {
-    if (kIsWeb || schoolCode <= 0) return null;
+    if (kIsWeb || schoolCode <= 0 || weekOffset < 0 || weekOffset > 4) {
+      return null;
+    }
 
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        if (weekOffset < 0) return null;
         await init(force: attempt > 0);
         final rWeek = weekOffset + 1;
         final payloads = [
@@ -14097,7 +14280,14 @@ class _DirectComciganClient {
           final cleaned = _cleanJsonBody(decrypted);
           if (!cleaned.startsWith('{')) continue;
 
-          final decoded = jsonDecode(cleaned) as Map<String, dynamic>;
+          final decodedRaw = jsonDecode(cleaned);
+          if (decodedRaw is! Map<String, dynamic>) {
+            debugPrint(
+              '[BodockComciganClient] unexpected timetable JSON root type: ${decodedRaw.runtimeType}',
+            );
+            continue;
+          }
+          final decoded = decodedRaw;
           final normalized = _normalizeComciganMap(decoded);
           if (normalized.containsKey('자료147') ||
               normalized.containsKey('자료481') ||

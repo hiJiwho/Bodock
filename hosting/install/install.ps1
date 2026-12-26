@@ -501,12 +501,31 @@ function Install-SingleApp {
             New-Item -ItemType Directory -Path $installParent -Force | Out-Null
         }
         $stageDir = Join-Path $installParent ('.staging-' + [Guid]::NewGuid().ToString('N'))
-        Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to staging dir before swapping into {1}" -f $meta.DisplayName, $installDir)
-        Expand-ZipSafe -ZipPath $zipPath -TargetDir $stageDir
         $backupDir = $installDir + '.bak.' + ([Guid]::NewGuid().ToString('N'))
         $hadExisting = Test-Path -LiteralPath $installDir
         try {
+            Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to staging dir before swapping into {1}" -f $meta.DisplayName, $installDir)
+            Expand-ZipSafe -ZipPath $zipPath -TargetDir $stageDir
             if ($hadExisting) {
+                $normInstallRoot = ([System.IO.Path]::GetFullPath($installDir)).TrimEnd('\') + '\'
+                foreach ($exeBase in ($meta.ExeNames | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })) {
+                    foreach ($proc in @(Get-Process -Name $exeBase -ErrorAction SilentlyContinue)) {
+                        try {
+                            $procPath = $proc.MainModule.FileName
+                            if ($procPath -and $procPath.StartsWith($normInstallRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                                if ($proc.CloseMainWindow()) {
+                                    $null = $proc.WaitForExit(2000)
+                                }
+                                if (-not $proc.HasExited) {
+                                    Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                                    $null = $proc.WaitForExit(2000)
+                                }
+                            }
+                        } catch {
+                            Write-AgentLog -Level 'WARN' -Message ("Process stop skipped for {0}: {1}" -f $exeBase, $_.Exception.Message)
+                        }
+                    }
+                }
                 Move-Item -LiteralPath $installDir -Destination $backupDir -Force
             }
             Move-Item -LiteralPath $stageDir -Destination $installDir -Force
@@ -517,10 +536,11 @@ function Install-SingleApp {
             if (-not (Test-Path -LiteralPath $installDir) -and $hadExisting -and (Test-Path -LiteralPath $backupDir)) {
                 Move-Item -LiteralPath $backupDir -Destination $installDir -Force -ErrorAction SilentlyContinue
             }
+            throw
+        } finally {
             if (Test-Path -LiteralPath $stageDir) {
                 Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
             }
-            throw
         }
 
         $exePath = Find-AppExecutable -InstallDir $installDir -ExeNames $meta.ExeNames

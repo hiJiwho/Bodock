@@ -510,10 +510,20 @@ namespace BoDockInstaller
                         if (p.Id == currentPid) continue;
                         try
                         {
-                            p.Kill();
-                            p.WaitForExit(3000);
+                            if (p.CloseMainWindow())
+                            {
+                                p.WaitForExit(2000);
+                            }
+                            if (!p.HasExited)
+                            {
+                                p.Kill();
+                                p.WaitForExit(3000);
+                            }
                         }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            Trace.WriteLine("[BoDockInstaller] Process stop skipped: " + ex.Message);
+                        }
                     }
                 }
                 catch { }
@@ -695,9 +705,47 @@ namespace BoDockInstaller
                     sourceRoot = topDirs[0];
                 }
 
-                Directory.CreateDirectory(_installDir);
-                ClearDirectorySafe(_installDir);
-                CopyDirectoryRecursive(sourceRoot, _installDir);
+                string installParent = Path.GetDirectoryName(_installDir);
+                if (!string.IsNullOrEmpty(installParent))
+                {
+                    Directory.CreateDirectory(installParent);
+                }
+                string swapNonce = Guid.NewGuid().ToString("N");
+                string swapStageDir = _installDir + ".staging." + swapNonce;
+                string swapBackupDir = _installDir + ".bak." + swapNonce;
+                bool hadExistingInstall = Directory.Exists(_installDir);
+                try
+                {
+                    Directory.CreateDirectory(swapStageDir);
+                    CopyDirectoryRecursive(sourceRoot, swapStageDir);
+                    if (hadExistingInstall)
+                    {
+                        Directory.Move(_installDir, swapBackupDir);
+                    }
+                    Directory.Move(swapStageDir, _installDir);
+                    if (hadExistingInstall && Directory.Exists(swapBackupDir))
+                    {
+                        try { Directory.Delete(swapBackupDir, true); }
+                        catch (Exception delEx) { Trace.WriteLine("[BoDockInstaller] Backup cleanup skipped: " + delEx.Message); }
+                    }
+                }
+                catch
+                {
+                    if (!Directory.Exists(_installDir) && hadExistingInstall && Directory.Exists(swapBackupDir))
+                    {
+                        try { Directory.Move(swapBackupDir, _installDir); }
+                        catch (Exception rbEx) { Trace.WriteLine("[BoDockInstaller] Rollback restore failed: " + rbEx.Message); }
+                    }
+                    throw;
+                }
+                finally
+                {
+                    if (Directory.Exists(swapStageDir))
+                    {
+                        try { Directory.Delete(swapStageDir, true); }
+                        catch (Exception stEx) { Trace.WriteLine("[BoDockInstaller] Stage dir cleanup skipped: " + stEx.Message); }
+                    }
+                }
 
                 // Copy installer executable as uninstaller inside installDir
                 string uninstallerPath = Path.Combine(_installDir, "BoDockUninstall.exe");

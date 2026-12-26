@@ -423,6 +423,10 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
             let bundle = (app.bundleIdentifier ?? "").lowercased()
             if targets.contains(where: { name.contains($0) || bundle.contains($0) }) {
                 app.terminate()
+                for _ in 0..<20 {
+                    if app.isTerminated { break }
+                    Thread.sleep(forTimeInterval: 0.1)
+                }
                 if !app.isTerminated {
                     app.forceTerminate()
                 }

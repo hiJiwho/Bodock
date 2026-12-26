@@ -84,12 +84,12 @@ class BodockTbpLinkStore {
       if (linksRaw is List) {
         return _parseList(linksRaw);
       }
-      return const <BodockTbpLink>[];
+      throw const FormatException('Unexpected tbp_links.json map schema (missing links list)');
     }
     if (decoded is List) {
       return _parseList(decoded);
     }
-    return const <BodockTbpLink>[];
+    throw const FormatException('Unexpected tbp_links.json root JSON type');
   }
 
   Future<List<BodockTbpLink>> loadLinks() async {
@@ -133,10 +133,37 @@ class BodockTbpLinkStore {
     final path = _resolvedPath;
     if (path == null || path.isEmpty) return;
     try {
+      if (FileSystemEntity.isLinkSync(path)) {
+        debugPrint('[BodockTbpLinkStore] refusing to quarantine symlink: $path');
+        return;
+      }
       final file = File(path);
       if (await file.exists()) {
         final ts = DateTime.now().toUtc().millisecondsSinceEpoch;
         await file.copy('$path.corrupt-$ts');
+        final parent = file.parent;
+        final baseName = file.uri.pathSegments.isNotEmpty
+            ? file.uri.pathSegments.last
+            : 'tbp_links.json';
+        final prefix = '$baseName.corrupt-';
+        final backups = parent
+            .listSync(followLinks: false)
+            .whereType<File>()
+            .where((f) {
+              final segs = f.uri.pathSegments;
+              return segs.isNotEmpty && segs.last.startsWith(prefix);
+            })
+            .toList()
+          ..sort((a, b) => b.path.compareTo(a.path));
+        for (final stale in backups.skip(5)) {
+          try {
+            await stale.delete();
+          } catch (delErr) {
+            debugPrint(
+              '[BodockTbpLinkStore] prune old quarantine failed (${stale.path}): $delErr',
+            );
+          }
+        }
       }
     } catch (e) {
       debugPrint('[BodockTbpLinkStore] corrupt quarantine copy skipped: $e');

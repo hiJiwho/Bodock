@@ -164,22 +164,67 @@ class BodockAbSlotStore {
       if (!createDirIfMissing) return;
       await rootDir!.create(recursive: true);
     }
+    // Best-effort GC for orphaned *.tmp files left by crashes.
+    try {
+      for (final entity in rootDir!.listSync(followLinks: false)) {
+        if (entity is File && entity.path.endsWith('.tmp')) {
+          try {
+            await entity.delete();
+          } catch (delErr) {
+            debugPrint(
+              '[BodockAbSlotStore] orphan tmp cleanup skipped (${entity.path}): $delErr',
+            );
+          }
+        }
+      }
+    } catch (gcErr) {
+      debugPrint('[BodockAbSlotStore] tmp GC skipped: $gcErr');
+    }
+
+    final indexBakFile = File('${_indexFile.path}.bak');
+    bool tryLoadIndexFrom(String jsonText) {
+      if (jsonText.trim().isEmpty) return false;
+      final raw = jsonDecode(jsonText);
+      if (raw is! Map) return false;
+      _records.clear();
+      for (final entry in raw.entries) {
+        if (entry.value is Map) {
+          final rec = BodockAbModuleRecord.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+          if (rec.id.isNotEmpty) _records[rec.id] = rec;
+        }
+      }
+      return true;
+    }
+
+    var loadedPrimary = false;
     if (await _indexFile.exists()) {
       try {
-        final raw = jsonDecode(await _indexFile.readAsString());
-        if (raw is Map<String, dynamic>) {
-          _records.clear();
-          for (final entry in raw.entries) {
-            if (entry.value is Map) {
-              final rec = BodockAbModuleRecord.fromJson(
-                Map<String, dynamic>.from(entry.value as Map),
-              );
-              if (rec.id.isNotEmpty) _records[rec.id] = rec;
-            }
-          }
+        loadedPrimary = tryLoadIndexFrom(await _indexFile.readAsString());
+        if (!loadedPrimary) {
+          throw const FormatException('ab_index.json is empty or non-object');
         }
       } catch (e) {
         debugPrint('[BodockAbSlotStore] Failed to parse ab_index.json: $e');
+        try {
+          final ts = DateTime.now().toUtc().millisecondsSinceEpoch;
+          await _indexFile.rename('${_indexFile.path}.corrupt-$ts');
+        } catch (qErr) {
+          debugPrint('[BodockAbSlotStore] corrupt ab_index quarantine failed: $qErr');
+        }
+      }
+    }
+    if (!loadedPrimary && await indexBakFile.exists()) {
+      try {
+        final recovered = tryLoadIndexFrom(await indexBakFile.readAsString());
+        if (recovered) {
+          debugPrint(
+            '[BodockAbSlotStore] Recovered ${_records.length} records from ab_index.json.bak',
+          );
+        }
+      } catch (bakErr) {
+        debugPrint('[BodockAbSlotStore] Failed to parse ab_index.json.bak: $bakErr');
       }
     }
   }
@@ -214,10 +259,21 @@ class BodockAbSlotStore {
     String slot, {
     String? tier,
   }) async {
+    Future<bool> isNonEmptyFile(File f) async {
+      try {
+        if (!await f.exists()) return false;
+        final stat = await f.stat();
+        return stat.size > 0;
+      } catch (e) {
+        debugPrint('[BodockAbSlotStore] slot stat failed (${f.path}): $e');
+        return false;
+      }
+    }
+
     final bdm = _slotFile(moduleId, slot, tier: tier);
-    if (await bdm.exists()) return bdm;
+    if (await isNonEmptyFile(bdm)) return bdm;
     final legacy = _legacySlotFile(moduleId, slot);
-    if (await legacy.exists()) return legacy;
+    if (await isNonEmptyFile(legacy)) return legacy;
     return null;
   }
 
@@ -718,6 +774,11 @@ class BodockAbSlotStore {
         return;
       }
       await _atomicWriteString(_indexFile, encoded);
+      try {
+        await _atomicWriteString(File('${_indexFile.path}.bak'), encoded);
+      } catch (bakErr) {
+        debugPrint('[BodockAbSlotStore] ab_index.json.bak update skipped: $bakErr');
+      }
     } finally {
       if (identical(_indexPersistChain, gate.future)) {
         _indexPersistChain = null;

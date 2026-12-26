@@ -141,7 +141,11 @@ class BodockSafePrefsGuard {
     if (rawMs is num && rawMs > 0) return rawMs.toInt();
     final rawIso = profile['updatedAt'];
     if (rawIso is String && rawIso.trim().isNotEmpty) {
-      final parsed = DateTime.tryParse(rawIso.trim());
+      final trimmed = rawIso.trim();
+      final hasTz = trimmed.endsWith('Z') ||
+          trimmed.endsWith('z') ||
+          RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(trimmed);
+      final parsed = DateTime.tryParse(hasTz ? trimmed : '${trimmed}Z');
       if (parsed != null) return parsed.toUtc().millisecondsSinceEpoch;
     }
     return null;
@@ -166,6 +170,80 @@ class BodockSafePrefsGuard {
       return splitUpdatedAt > canonicalUpdatedAt;
     }
     return splitMtime.isAfter(canonicalMtime);
+  }
+
+  static bool _hasSymlinkInHierarchySync(String filePath) {
+    try {
+      var current = File(filePath).absolute.path;
+      for (var depth = 0; depth < 64; depth++) {
+        if (FileSystemEntity.isLinkSync(current)) {
+          return true;
+        }
+        final parent = Directory(current).parent.path;
+        if (parent == current || parent.isEmpty) break;
+        current = parent;
+      }
+    } catch (e) {
+      debugPrint('[BodockSafePrefs] symlink hierarchy check failed ($filePath): $e');
+      return true;
+    }
+    return false;
+  }
+
+  static void _pruneOldQuarantineFilesSync(
+    File originalFile, {
+    int keepLatest = 5,
+  }) {
+    try {
+      final parent = originalFile.parent;
+      if (!parent.existsSync() || FileSystemEntity.isLinkSync(parent.path)) {
+        return;
+      }
+      final segs = originalFile.uri.pathSegments;
+      final baseName = segs.isNotEmpty ? segs.last : defaultPrefsFileName;
+      final prefix = '$baseName.corrupt-';
+      final backups = parent
+          .listSync(followLinks: false)
+          .whereType<File>()
+          .where((f) {
+            final fSegs = f.uri.pathSegments;
+            return fSegs.isNotEmpty && fSegs.last.startsWith(prefix);
+          })
+          .toList()
+        ..sort((a, b) => b.path.compareTo(a.path));
+      for (final stale in backups.skip(keepLatest)) {
+        try {
+          stale.deleteSync();
+        } catch (e) {
+          debugPrint('[BodockSafePrefs] prune old quarantine failed (${stale.path}): $e');
+        }
+      }
+    } catch (e) {
+      debugPrint('[BodockSafePrefs] prune quarantine list failed: $e');
+    }
+  }
+
+  static String _normalizeWriteChainKey(String filePath) {
+    final abs = File(filePath).absolute.path;
+    return Platform.isWindows ? abs.toLowerCase() : abs;
+  }
+
+  static void _mergeOobeProfileKey(
+    Map<String, Object?> merged,
+    Map<String, Object?> older,
+    Map<String, Object?> newer,
+  ) {
+    const profileKey = 'flutter.bodock_oobe_profile_v1';
+    final olderProfile = _decodeOobeProfileMap(older);
+    final newerProfile = _decodeOobeProfileMap(newer);
+    if (olderProfile == null || newerProfile == null) return;
+    final combined = Map<String, Object?>.from(olderProfile)
+      ..addAll(newerProfile);
+    if (newer[profileKey] is String) {
+      merged[profileKey] = jsonEncode(combined);
+    } else {
+      merged[profileKey] = combined;
+    }
   }
 
   static bool _jsonValuesEqual(Object? a, Object? b) {
@@ -209,10 +287,8 @@ class BodockSafePrefsGuard {
       }
       final canonicalFile = File(canonicalPath);
       final splitFile = File(splitPath);
-      if (FileSystemEntity.isLinkSync(canonicalPath) ||
-          FileSystemEntity.isLinkSync(splitPath) ||
-          FileSystemEntity.isLinkSync(canonicalFile.parent.path) ||
-          FileSystemEntity.isLinkSync(splitFile.parent.path)) {
+      if (_hasSymlinkInHierarchySync(canonicalPath) ||
+          _hasSymlinkInHierarchySync(splitPath)) {
         return false;
       }
       if (!splitFile.existsSync()) return false;
@@ -272,7 +348,10 @@ class BodockSafePrefsGuard {
       }
 
       if (canonicalMap == null || canonicalMap.isEmpty) {
-        writeJsonAtomicSync(canonicalPath, utf8.decode(splitBytes));
+        final stamped = Map<String, Object?>.from(splitMap)
+          ..[splitMergedMtimeKey] = splitMtimeMs
+          ..[splitMergedLengthKey] = splitByteLen;
+        writeJsonAtomicSync(canonicalPath, jsonEncode(stamped));
         return true;
       }
 
@@ -292,6 +371,7 @@ class BodockSafePrefsGuard {
       final newer = splitIsNewer ? splitMap : canonicalMap;
 
       final merged = Map<String, Object?>.from(older)..addAll(newer);
+      _mergeOobeProfileKey(merged, older, newer);
       var anyDataChanged = false;
       for (final entry in merged.entries) {
         if (entry.key == splitMergedMtimeKey ||
@@ -305,6 +385,12 @@ class BodockSafePrefsGuard {
         }
       }
       if (!anyDataChanged) {
+        if (prevMergedMtime != splitMtimeMs || prevMergedLen != splitByteLen) {
+          final stamped = Map<String, Object?>.from(canonicalMap)
+            ..[splitMergedMtimeKey] = splitMtimeMs
+            ..[splitMergedLengthKey] = splitByteLen;
+          writeJsonAtomicSync(canonicalPath, jsonEncode(stamped));
+        }
         return false;
       }
 
@@ -481,6 +567,7 @@ class BodockSafePrefsGuard {
     final targetPath = _uniqueBackupPath(file.path, ts);
     try {
       file.renameSync(targetPath);
+      _pruneOldQuarantineFilesSync(file);
       return targetPath;
     } catch (renameErr) {
       debugPrint(
@@ -494,6 +581,7 @@ class BodockSafePrefsGuard {
         file.copySync(targetPath);
         copied = true;
         file.deleteSync();
+        _pruneOldQuarantineFilesSync(file);
         return targetPath;
       } catch (copyErr) {
         if (copied) {
@@ -536,7 +624,11 @@ class BodockSafePrefsGuard {
       final path = prefsPathOverride ?? resolveDefaultWindowsPrefsPath();
       if (path == null || path.isEmpty) return null;
       if (prefsPathOverride == null) {
-        migrateSplitProductPrefsSync(canonicalPrefsPath: path);
+        migrateSplitProductPrefsSync(
+          canonicalPrefsPath: path,
+          now: now,
+          recoveryLogPath: recoveryLogPath,
+        );
       }
       return validateAndQuarantineFileSync(
         path,
@@ -645,6 +737,9 @@ class BodockSafePrefsGuard {
         'Refusing atomic prefs write: invalid JSON object ($reason)',
       );
     }
+    if (_hasSymlinkInHierarchySync(filePath)) {
+      throw const FileSystemException('Refusing atomic prefs write through symlink');
+    }
     final target = File(filePath);
     if (!target.parent.existsSync()) {
       target.parent.createSync(recursive: true);
@@ -698,12 +793,22 @@ class BodockSafePrefsGuard {
         ),
       );
     }
-    final prev = _writeChains[filePath] ?? Future<void>.value();
+    final chainKey = _normalizeWriteChainKey(filePath);
+    final prev = _writeChains[chainKey] ?? Future<void>.value();
     final completer = Completer<void>();
     late final Future<void> chain;
     chain = prev.catchError((Object err) {
       debugPrint('[BodockSafePrefs] prior write chain error ignored: $err');
     }).then((_) async {
+      if (_hasSymlinkInHierarchySync(filePath)) {
+        completer.completeError(
+          const FileSystemException('Refusing atomic prefs write through symlink'),
+        );
+        if (identical(_writeChains[chainKey], chain)) {
+          _writeChains.remove(chainKey);
+        }
+        return;
+      }
       final target = File(filePath);
       final tmpFile = File('$filePath.$pid.${++_tmpWriteSeq}.tmp');
       try {
@@ -743,12 +848,12 @@ class BodockSafePrefsGuard {
         } catch (e) {
           debugPrint('[BodockSafePrefs] Failed to remove temp prefs file ${tmpFile.path}: $e');
         }
-        if (identical(_writeChains[filePath], chain)) {
-          _writeChains.remove(filePath);
+        if (identical(_writeChains[chainKey], chain)) {
+          _writeChains.remove(chainKey);
         }
       }
     });
-    _writeChains[filePath] = chain;
+    _writeChains[chainKey] = chain;
     return completer.future;
   }
 }

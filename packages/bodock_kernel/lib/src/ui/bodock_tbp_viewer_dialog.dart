@@ -141,12 +141,10 @@ class BodockTbpPageDHash {
   static final RegExp _hex16 = RegExp(r'^[0-9a-fA-F]{16}$');
 
   /// Computes Hamming distance between two 16-char hex dHash strings.
-  /// Rejects non-hex (including +/- signs) and degenerate all-zero/all-one hashes (BDK-R36-C9/C10).
+  /// Rejects non-hex (including +/- signs) and degenerate all-zero blank hashes (BDK-R36-C9/C10).
   static int hammingDistance(String hexA, String hexB) {
     if (!_hex16.hasMatch(hexA) || !_hex16.hasMatch(hexB)) return 64;
-    final lowerA = hexA.toLowerCase();
-    final lowerB = hexB.toLowerCase();
-    if (lowerA == '0000000000000000' || lowerB == '0000000000000000') {
+    if (hexA == '0000000000000000' || hexB == '0000000000000000') {
       return 64;
     }
     final hiA = int.parse(hexA.substring(0, 8), radix: 16);
@@ -964,9 +962,19 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   String _selectedClass = BodockTbpViewerStateData.defaultClassId;
   List<String> _availableClasses =
       List<String>.from(BodockTbpViewerStateData.defaultClasses);
-  // 0ms instant in-memory cache keyed by '$classId::$dHash'
+  static const int _maxCachedStrokePages = 32;
+  // 0ms instant in-memory LRU cache keyed by '$classId::$dHash'
   final Map<String, List<BodockPenStroke>> _pageStrokesMemory =
       <String, List<BodockPenStroke>>{};
+
+  void _cachePageStrokesLru(String key, List<BodockPenStroke> strokes) {
+    _pageStrokesMemory.remove(key);
+    if (strokes.isEmpty) return;
+    _pageStrokesMemory[key] = strokes;
+    while (_pageStrokesMemory.length > _maxCachedStrokePages) {
+      _pageStrokesMemory.remove(_pageStrokesMemory.keys.first);
+    }
+  }
   Map<int, String> _pageStrokesJson = <int, String>{};
   Map<String, String> _hashStrokesJson = <String, String>{};
   Map<String, String> _classHashStrokesJson = <String, String>{};
@@ -1380,14 +1388,13 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       if (raw != null && raw.trim().isNotEmpty) {
         try {
           _penController.importNormalizedJson(raw, _surfaceSize);
-          _pageStrokesMemory[memKey] =
-              List<BodockPenStroke>.from(_penController.strokes);
+          _cachePageStrokesLru(memKey, List<BodockPenStroke>.from(_penController.strokes));
           _lastStrokeCount = _penController.strokes.length;
           return;
         } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
       }
       _penController.clear();
-      _pageStrokesMemory[memKey] = <BodockPenStroke>[];
+      _cachePageStrokesLru(memKey, <BodockPenStroke>[]);
       _lastStrokeCount = 0;
     } finally {
       _isSwitchingPage = prevSwitching;
@@ -1397,7 +1404,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   void _snapshotCurrentStrokesIntoMaps() {
     final memKey = _currentClassCacheKey;
     final snapshot = List<BodockPenStroke>.from(_penController.strokes);
-    _pageStrokesMemory[memKey] = snapshot;
+    _cachePageStrokesLru(memKey, snapshot);
 
     final currentJson = _penController.exportNormalizedJson(_surfaceSize);
     final isDefaultClass =
@@ -1532,6 +1539,16 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         _subModalOpenCount--;
         if (mounted) {
           setState(() {});
+          if (_subModalOpenCount == 0 && !_isClosing) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted &&
+                  !_isClosing &&
+                  _subModalOpenCount == 0 &&
+                  _keyboardFocus.canRequestFocus) {
+                _keyboardFocus.requestFocus();
+              }
+            });
+          }
         }
       }
     }
@@ -1838,8 +1855,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         _isSwitchingPage = true;
         try {
           _penController.importJson(diskStrokes);
-          _pageStrokesMemory[_currentClassCacheKey] =
-              List<BodockPenStroke>.from(_penController.strokes);
+          _cachePageStrokesLru(_currentClassCacheKey, List<BodockPenStroke>.from(_penController.strokes));
           _lastStrokeCount = _penController.strokes.length;
         } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); } finally {
           _isSwitchingPage = false;
@@ -2201,6 +2217,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     BodockModalOverlayRegistry.instance
         .markTbpClosed(guard: const Duration(seconds: 2));
 
+    if (!mounted) return;
     final dialogRoute = ModalRoute.of(context);
     final routeNav = dialogRoute?.navigator ?? Navigator.of(context);
     setState(() => _isClosing = true);
@@ -2546,7 +2563,12 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         context: context,
         useRootNavigator: false,
         position: RelativeRect.fromRect(
-        Rect.fromLTWH(gpos.dx, gpos.dy, 1, 1),
+        Rect.fromLTWH(
+          gpos.dx.clamp(0.0, (overlay.size.width - 1).clamp(0.0, double.infinity)),
+          gpos.dy.clamp(0.0, (overlay.size.height - 1).clamp(0.0, double.infinity)),
+          1,
+          1,
+        ),
         Offset.zero & overlay.size,
       ),
       items: <PopupMenuEntry<_TbpCtxAction>>[
@@ -2745,7 +2767,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         image.dispose();
       }
       if (byteData == null) return;
-      final bytes = byteData.buffer.asUint8List();
+      final bytes = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
       final ts = DateTime.now().millisecondsSinceEpoch;
       final savedPath =
           await saveTbpCapturePng(bytes, 'bodock_tbp_p${_currentPage}_$ts.png');
