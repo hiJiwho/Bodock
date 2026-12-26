@@ -47,87 +47,136 @@ class BodockFloatingWindowEntry {
 /// over the Bodock launcher workspace.
 class BodockFloatingWindowController extends ChangeNotifier {
   final List<BodockFloatingWindowEntry> _windows = [];
+  int _seq = 0;
+  bool _disposed = false;
 
   List<BodockFloatingWindowEntry> get windows => List.unmodifiable(_windows);
 
   bool get hasWindows => _windows.isNotEmpty;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _windows.clear();
+    super.dispose();
+  }
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
 
   void openFloating({
     required BodockModuleManifest module,
     Map<String, dynamic> params = const {},
     Size initialSize = const Size(520, 440),
   }) {
+    if (_disposed) return;
     final existingIdx = _windows.indexWhere((w) => w.module.id == module.id);
     if (existingIdx >= 0) {
       final existing = _windows.removeAt(existingIdx);
       existing.minimized = false;
       _windows.add(existing);
-      notifyListeners();
+      _safeNotify();
       return;
     }
 
+    final safeW = initialSize.width.isFinite && initialSize.width > 0
+        ? initialSize.width
+        : 520.0;
+    final safeH = initialSize.height.isFinite && initialSize.height > 0
+        ? initialSize.height
+        : 440.0;
     final cascade = (_windows.length % 5) * 28.0;
     _windows.add(
       BodockFloatingWindowEntry(
-        id: '${module.id}_${DateTime.now().microsecondsSinceEpoch}',
+        id: '${module.id}_${++_seq}',
         module: module,
         params: Map<String, dynamic>.from(params),
         offset: Offset(64 + cascade, 64 + cascade),
-        size: initialSize,
+        size: Size(safeW, safeH),
       ),
     );
-    notifyListeners();
+    _safeNotify();
   }
 
   void bringToFront(String id) {
+    if (_disposed) return;
     final idx = _windows.indexWhere((w) => w.id == id);
     if (idx < 0 || idx == _windows.length - 1) return;
     final entry = _windows.removeAt(idx);
     _windows.add(entry);
-    notifyListeners();
+    _safeNotify();
   }
 
   void moveWindow(String id, Offset delta, Size viewport) {
+    if (_disposed) return;
+    if (!delta.dx.isFinite ||
+        !delta.dy.isFinite ||
+        !viewport.width.isFinite ||
+        !viewport.height.isFinite) {
+      return;
+    }
     final idx = _windows.indexWhere((w) => w.id == id);
     if (idx < 0) return;
     final entry = _windows[idx];
-    final maxX = (viewport.width - entry.size.width).clamp(0.0, double.infinity);
-    final maxY = (viewport.height - 56).clamp(0.0, double.infinity);
+    final effectiveWidth = entry.minimized ? 260.0 : entry.size.width;
+    final maxX = math.max(0.0, viewport.width - effectiveWidth);
+    final maxY = math.max(0.0, viewport.height - 56);
     entry.offset = Offset(
       (entry.offset.dx + delta.dx).clamp(0.0, maxX),
       (entry.offset.dy + delta.dy).clamp(0.0, maxY),
     );
-    notifyListeners();
+    _safeNotify();
   }
 
   void resizeWindow(String id, Offset delta, Size viewport) {
+    if (_disposed) return;
+    if (!delta.dx.isFinite ||
+        !delta.dy.isFinite ||
+        !viewport.width.isFinite ||
+        !viewport.height.isFinite) {
+      return;
+    }
     final idx = _windows.indexWhere((w) => w.id == id);
     if (idx < 0) return;
     final entry = _windows[idx];
-    final nextW = (entry.size.width + delta.dx)
-        .clamp(320.0, (viewport.width - 32).clamp(320.0, 1200.0));
-    final nextH = (entry.size.height + delta.dy)
-        .clamp(240.0, (viewport.height - 48).clamp(240.0, 900.0));
+    final maxW = (viewport.width - 32).clamp(320.0, 1200.0);
+    final maxH = (viewport.height - 48).clamp(240.0, 900.0);
+    final nextW = (entry.size.width + delta.dx).clamp(320.0, maxW);
+    final nextH = (entry.size.height + delta.dy).clamp(240.0, maxH);
     entry.size = Size(nextW, nextH);
-    notifyListeners();
+    final maxX = math.max(0.0, viewport.width - nextW);
+    final maxY = math.max(0.0, viewport.height - 56);
+    entry.offset = Offset(
+      entry.offset.dx.clamp(0.0, maxX),
+      entry.offset.dy.clamp(0.0, maxY),
+    );
+    _safeNotify();
   }
 
   void toggleMinimize(String id) {
+    if (_disposed) return;
     final idx = _windows.indexWhere((w) => w.id == id);
     if (idx < 0) return;
     _windows[idx].minimized = !_windows[idx].minimized;
-    notifyListeners();
+    _safeNotify();
   }
 
   void closeWindow(String id) {
+    if (_disposed) return;
+    final before = _windows.length;
     _windows.removeWhere((w) => w.id == id);
-    notifyListeners();
+    if (_windows.length != before) {
+      _safeNotify();
+    }
   }
 
   void closeAll() {
-    if (_windows.isEmpty) return;
+    if (_disposed || _windows.isEmpty) return;
     _windows.clear();
-    notifyListeners();
+    _safeNotify();
   }
 }
 
@@ -220,8 +269,9 @@ class _FloatingModuleWindow extends StatelessWidget {
       top: entry.offset.dy.clamp(0.0, math.max(0.0, viewport.height - 56)),
       width: width,
       height: height,
-      child: GestureDetector(
-        onTapDown: (_) => controller.bringToFront(entry.id),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => controller.bringToFront(entry.id),
         child: Material(
           type: MaterialType.transparency,
           child: BodockModuleWindow(
@@ -461,7 +511,10 @@ class BodockModuleWindow extends StatelessWidget {
                             child: GestureDetector(
                               key: const Key('bodock_window_resize_handle'),
                               behavior: HitTestBehavior.opaque,
-                              onPanUpdate: (d) => onResizeDrag!(d.delta),
+                              onPanUpdate: (d) {
+                                final resize = onResizeDrag;
+                                if (resize != null) resize(d.delta);
+                              },
                               child: SizedBox(
                                 width: resizeHandleSize,
                                 height: resizeHandleSize,
@@ -519,47 +572,73 @@ class _DesktopModuleWindowOverlayState
     unawaited(_loadGeometry());
   }
 
+  double? _parseFiniteDouble(Object? value) {
+    if (value is! num) return null;
+    final d = value.toDouble();
+    return d.isFinite ? d : null;
+  }
+
   Future<void> _loadGeometry() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_geometryPrefKey);
       if (raw == null || raw.isEmpty || !mounted) return;
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) return;
-      final w = (decoded['width'] as num?)?.toDouble();
-      final h = (decoded['height'] as num?)?.toDouble();
-      final left = (decoded['left'] as num?)?.toDouble();
-      final top = (decoded['top'] as num?)?.toDouble();
-      if (w != null && h != null && mounted) {
-        setState(() {
-          _windowSize = Size(w, h);
-          if (left != null && top != null) {
-            _windowOffset = Offset(left, top);
-          }
-        });
+      if (decoded is! Map) {
+        await prefs.remove(_geometryPrefKey);
+        return;
+      }
+      final w = _parseFiniteDouble(decoded['width']);
+      final h = _parseFiniteDouble(decoded['height']);
+      final left = _parseFiniteDouble(decoded['left']);
+      final top = _parseFiniteDouble(decoded['top']);
+      if (w == null || h == null || w <= 0 || h <= 0) {
+        await prefs.remove(_geometryPrefKey);
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _windowSize = Size(w, h);
+        if (left != null && top != null) {
+          _windowOffset = Offset(left, top);
+        }
+      });
+    } on FormatException catch (err) {
+      debugPrint('[BodockModuleLauncher] invalid geometry JSON: $err');
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_geometryPrefKey);
+      } catch (removeErr) {
+        debugPrint('[BodockModuleLauncher] remove invalid geometry failed: $removeErr');
       }
     } catch (err) {
-      debugPrint('[BodockModuleLauncher] suppressed error: $err');
+      debugPrint('[BodockModuleLauncher] loadGeometry failed: $err');
     }
   }
 
-  Future<void> _saveGeometry() async {
-    final size = _windowSize;
-    final offset = _windowOffset;
-    if (size == null) return;
+  Future<void> _saveGeometry({Size? sizeOverride, Offset? offsetOverride}) async {
+    final size = sizeOverride ?? _windowSize;
+    final offset = offsetOverride ?? _windowOffset;
+    if (size == null ||
+        !size.width.isFinite ||
+        !size.height.isFinite ||
+        size.width <= 0 ||
+        size.height <= 0) {
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _geometryPrefKey,
-        jsonEncode({
-          'width': size.width,
-          'height': size.height,
-          if (offset != null) 'left': offset.dx,
-          if (offset != null) 'top': offset.dy,
-        }),
-      );
+      final payload = <String, double>{
+        'width': size.width,
+        'height': size.height,
+        if (offset != null && offset.dx.isFinite && offset.dy.isFinite) ...{
+          'left': offset.dx,
+          'top': offset.dy,
+        },
+      };
+      await prefs.setString(_geometryPrefKey, jsonEncode(payload));
     } catch (err) {
-      debugPrint('[BodockModuleLauncher] suppressed error: $err');
+      debugPrint('[BodockModuleLauncher] saveGeometry failed: $err');
     }
   }
 
@@ -577,22 +656,30 @@ class _DesktopModuleWindowOverlayState
   }
 
   Size _clampedSize(Size raw, Size viewport) {
-    final maxW = viewport.width * 0.9;
-    final maxH = viewport.height * 0.9;
+    final safeViewW =
+        viewport.width.isFinite && viewport.width > 0 ? viewport.width : 1280.0;
+    final safeViewH =
+        viewport.height.isFinite && viewport.height > 0 ? viewport.height : 800.0;
+    final maxW = safeViewW * 0.9;
+    final maxH = safeViewH * 0.9;
     final minW = math.min(_minWidth, maxW);
     final minH = math.min(_minHeight, maxH);
+    final w = raw.width.isFinite && raw.width > 0 ? raw.width : maxW;
+    final h = raw.height.isFinite && raw.height > 0 ? raw.height : maxH;
     return Size(
-      raw.width.clamp(minW, maxW),
-      raw.height.clamp(minH, maxH),
+      w.clamp(minW, maxW),
+      h.clamp(minH, maxH),
     );
   }
 
   Offset _clampedOffset(Offset raw, Size size, Size viewport) {
     final maxX = math.max(0.0, viewport.width - size.width);
     final maxY = math.max(0.0, viewport.height - size.height);
+    final dx = raw.dx.isFinite ? raw.dx : 0.0;
+    final dy = raw.dy.isFinite ? raw.dy : 0.0;
     return Offset(
-      raw.dx.clamp(0.0, maxX),
-      raw.dy.clamp(0.0, maxY),
+      dx.clamp(0.0, maxX),
+      dy.clamp(0.0, maxY),
     );
   }
 
@@ -675,14 +762,19 @@ class _DesktopModuleWindowOverlayState
                   onHeaderDrag: _maximized
                       ? null
                       : (delta) {
+                          final nextOffset = _clampedOffset(
+                            offset + delta,
+                            size,
+                            viewport,
+                          );
                           setState(() {
-                            _windowOffset = _clampedOffset(
-                              offset + delta,
-                              size,
-                              viewport,
-                            );
+                            _windowSize = size;
+                            _windowOffset = nextOffset;
                           });
-                          unawaited(_saveGeometry());
+                          unawaited(_saveGeometry(
+                            sizeOverride: size,
+                            offsetOverride: nextOffset,
+                          ));
                         },
                   onResizeDrag: _maximized
                       ? null
@@ -1176,7 +1268,11 @@ abstract final class BodockModuleLauncher {
             module: targetModule,
             initialParams: resolvedParams,
             hideHeader: true,
-            onClose: () => Navigator.of(context, rootNavigator: true).maybePop(),
+            onClose: () {
+              if (context.mounted) {
+                Navigator.of(context, rootNavigator: true).maybePop();
+              }
+            },
           ),
         ),
       );

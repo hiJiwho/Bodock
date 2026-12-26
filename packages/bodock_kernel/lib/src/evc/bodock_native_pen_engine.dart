@@ -39,11 +39,17 @@ class BodockPenStroke {
       };
 
   factory BodockPenStroke.fromJson(Map<String, dynamic> json) {
-    final rawPoints = (json['p'] as List<dynamic>?) ?? const [];
+    final rawPoints = json['p'];
     final pts = <Offset>[];
-    for (final p in rawPoints) {
-      if (p is List && p.length >= 2) {
-        pts.add(Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()));
+    if (rawPoints is List) {
+      for (final p in rawPoints) {
+        if (p is List && p.length >= 2 && p[0] is num && p[1] is num) {
+          final dx = (p[0] as num).toDouble();
+          final dy = (p[1] as num).toDouble();
+          if (dx.isFinite && dy.isFinite) {
+            pts.add(Offset(dx, dy));
+          }
+        }
       }
     }
     BodockPenShapeType? parsedShape;
@@ -56,12 +62,24 @@ class BodockPenStroke {
         }
       }
     }
+    final rawColor = json['c'];
+    final colorValue = (rawColor is num && rawColor.isFinite)
+        ? rawColor.toInt()
+        : 0xFF000000;
+    final rawWidth = json['w'];
+    final strokeWidth =
+        (rawWidth is num && rawWidth.isFinite && rawWidth > 0)
+            ? rawWidth.toDouble()
+            : 4.0;
+    final isEraser = json['e'] == true && parsedShape == null;
+    final isHighlighter =
+        json['h'] == true && !isEraser && parsedShape == null;
     return BodockPenStroke(
       points: pts,
-      colorValue: (json['c'] as num?)?.toInt() ?? 0xFF000000,
-      strokeWidth: (json['w'] as num?)?.toDouble() ?? 4.0,
-      isEraser: json['e'] == true,
-      isHighlighter: json['h'] == true,
+      colorValue: colorValue,
+      strokeWidth: strokeWidth,
+      isEraser: isEraser,
+      isHighlighter: isHighlighter,
       shapeType: parsedShape,
     );
   }
@@ -566,16 +584,24 @@ class BodockPenController extends ChangeNotifier {
   String exportJson() =>
       jsonEncode(_strokes.map((s) => s.toJson()).toList(growable: false));
 
+  bool _isValidSurface(Size surface) =>
+      surface.width.isFinite &&
+      surface.height.isFinite &&
+      surface.width > 0 &&
+      surface.height > 0;
+
   /// Exports strokes with coordinates normalized to [0..1] relative to [surface]
   /// so ink stays anchored across window resizes and WebView zoom changes.
   String exportNormalizedJson(Size surface) {
-    if (surface.width <= 0 || surface.height <= 0) {
+    if (!_isValidSurface(surface)) {
       return exportJson();
     }
     final normalizedStrokes = _strokes.map((s) {
       final m = s.toJson();
       m['p'] = s.points
+          .where((pt) => pt.dx.isFinite && pt.dy.isFinite)
           .map((pt) => [pt.dx / surface.width, pt.dy / surface.height])
+          .where((pair) => pair[0].isFinite && pair[1].isFinite)
           .toList(growable: false);
       return m;
     }).toList(growable: false);
@@ -588,27 +614,44 @@ class BodockPenController extends ChangeNotifier {
   /// Imports either normalized (`{"normalized": true, "strokes": [...]}`) or
   /// legacy logical-pixel stroke JSON, scaling normalized points to [surface].
   void importNormalizedJson(String raw, Size surface) {
+    tryImportNormalizedJson(raw, surface);
+  }
+
+  /// Returns `true` when [raw] was parsed and committed cleanly.
+  bool tryImportNormalizedJson(String raw, Size surface) {
     dynamic decoded;
     try {
       decoded = jsonDecode(raw);
-    } catch (_) {
-      return;
+    } catch (e) {
+      debugPrint('[BodockNativePenEngine] importNormalizedJson failed: $e');
+      return false;
     }
     if (decoded is Map &&
         decoded['normalized'] == true &&
         decoded['strokes'] is List) {
-      final hasSurface = surface.width > 0 && surface.height > 0;
+      final hasSurface = _isValidSurface(surface);
+      if (!hasSurface) {
+        debugPrint(
+          '[BodockNativePenEngine] importNormalizedJson invalid surface: $surface',
+        );
+      }
       final rawList = decoded['strokes'] as List;
       final parsed = <BodockPenStroke>[];
       for (final item in rawList) {
         if (item is! Map) continue;
         final stroke = BodockPenStroke.fromJson(Map<String, dynamic>.from(item));
         if (hasSurface) {
+          final scaled = <Offset>[];
+          for (final pt in stroke.points) {
+            final sx = pt.dx * surface.width;
+            final sy = pt.dy * surface.height;
+            if (sx.isFinite && sy.isFinite && sx >= -1e6 && sy >= -1e6 && sx <= 1e6 && sy <= 1e6) {
+              scaled.add(Offset(sx, sy));
+            }
+          }
           parsed.add(
             BodockPenStroke(
-              points: stroke.points
-                  .map((pt) => Offset(pt.dx * surface.width, pt.dy * surface.height))
-                  .toList(growable: false),
+              points: scaled,
               colorValue: stroke.colorValue,
               strokeWidth: stroke.strokeWidth,
               isEraser: stroke.isEraser,
@@ -620,15 +663,16 @@ class BodockPenController extends ChangeNotifier {
           parsed.add(stroke);
         }
       }
+      _activePoints = null;
       _strokes
         ..clear()
         ..addAll(parsed);
       _undoStack.clear();
       _redoStack.clear();
       notifyListeners();
-      return;
+      return true;
     }
-    importJson(raw);
+    return _applyDecodedJson(decoded);
   }
 
   String exportAllPagesJson() => jsonEncode({
@@ -639,44 +683,82 @@ class BodockPenController extends ChangeNotifier {
       });
 
   void importJson(String raw) {
+    tryImportJson(raw);
+  }
+
+  /// Returns `true` when [raw] was parsed and committed cleanly.
+  bool tryImportJson(String raw) {
     dynamic decoded;
     try {
       decoded = jsonDecode(raw);
-    } catch (_) {
-      return;
+    } catch (e) {
+      debugPrint('[BodockNativePenEngine] importJson failed: $e');
+      return false;
     }
+    return _applyDecodedJson(decoded);
+  }
+
+  bool _applyDecodedJson(dynamic decoded) {
     if (decoded is Map && decoded['pages'] is List) {
       final rawPages = decoded['pages'] as List;
       if (rawPages.isNotEmpty) {
+        final parsedPages = <List<BodockPenStroke>>[];
+        for (final pg in rawPages) {
+          final pageStrokes = <BodockPenStroke>[];
+          if (pg is List) {
+            for (final m in pg) {
+              if (m is Map) {
+                pageStrokes.add(
+                  BodockPenStroke.fromJson(Map<String, dynamic>.from(m)),
+                );
+              }
+            }
+          }
+          parsedPages.add(pageStrokes);
+        }
+        final rawPage = decoded['page'];
+        final pageIdx = (rawPage is num && rawPage.isFinite)
+            ? rawPage.toInt().clamp(0, parsedPages.length - 1)
+            : 0;
+        _activePoints = null;
         _pages
           ..clear()
-          ..addAll(rawPages.map((pg) => (pg is List ? pg : const [])
-              .whereType<Map>()
-              .map((m) => BodockPenStroke.fromJson(Map<String, dynamic>.from(m)))
-              .toList()));
+          ..addAll(parsedPages);
         _undoPages
           ..clear()
           ..addAll(List.generate(_pages.length, (_) => <_PenHistoryEntry>[]));
         _redoPages
           ..clear()
           ..addAll(List.generate(_pages.length, (_) => <_PenHistoryEntry>[]));
-        _currentPage =
-            ((decoded['page'] as num?)?.toInt() ?? 0).clamp(0, _pages.length - 1);
+        _currentPage = pageIdx;
         notifyListeners();
-        return;
+        return true;
+      }
+      debugPrint('[BodockNativePenEngine] importJson empty pages list');
+      return false;
+    }
+    if (decoded is! List) {
+      debugPrint(
+        '[BodockNativePenEngine] importJson unexpected JSON type: ${decoded.runtimeType}',
+      );
+      return false;
+    }
+    final parsedStrokes = <BodockPenStroke>[];
+    for (final m in decoded) {
+      if (m is Map) {
+        parsedStrokes.add(
+          BodockPenStroke.fromJson(Map<String, dynamic>.from(m)),
+        );
       }
     }
-    if (decoded is! List) return;
+    _activePoints = null;
     _strokes
       ..clear()
-      ..addAll(
-        decoded
-            .whereType<Map>()
-            .map((m) => BodockPenStroke.fromJson(Map<String, dynamic>.from(m))),
-      );
+      ..addAll(parsedStrokes);
     _undoStack.clear();
     _redoStack.clear();
     notifyListeners();
+    return true;
   }
 }
 
@@ -814,7 +896,9 @@ class _BodockNativePenPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 
-    if (shapeType != null && pts.isNotEmpty) {
+    if (pts.isEmpty) return;
+
+    if (shapeType != null) {
       paintBodockPenShape(
         canvas,
         shapeType,

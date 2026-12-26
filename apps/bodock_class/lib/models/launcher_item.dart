@@ -498,28 +498,34 @@ class ReorderPreviewResult {
   final Map<int, ({int cellX, int cellY, int spanX, int spanY})> placements;
 
   factory ReorderPreviewResult.fromJson(Map<String, dynamic> json) {
-    final isSol = (json['isSolution'] as bool?) ?? false;
+    int? asInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
+    final rawIsSol = json['isSolution'];
+    final isSol = rawIsSol is bool ? rawIsSol : false;
     if (!isSol) {
       return const ReorderPreviewResult(isSolution: false);
     }
     final map = <int, ({int cellX, int cellY, int spanX, int spanY})>{};
-    final rawList = json['placements'] as List<dynamic>? ?? const [];
+    final rawPlacements = json['placements'];
+    final rawList = rawPlacements is List ? rawPlacements : const <dynamic>[];
     for (final entry in rawList) {
-      final m = Map<String, dynamic>.from(entry as Map);
-      final id = (m['id'] as num).toInt();
-      map[id] = (
-        cellX: (m['cellX'] as num).toInt(),
-        cellY: (m['cellY'] as num).toInt(),
-        spanX: (m['spanX'] as num).toInt(),
-        spanY: (m['spanY'] as num).toInt(),
-      );
+      if (entry is! Map) continue;
+      final m = Map<String, dynamic>.from(entry);
+      final id = asInt(m['id']);
+      final cellX = asInt(m['cellX']);
+      final cellY = asInt(m['cellY']);
+      final spanX = asInt(m['spanX']);
+      final spanY = asInt(m['spanY']);
+      if (id == null || cellX == null || cellY == null || spanX == null || spanY == null) {
+        continue;
+      }
+      map[id] = (cellX: cellX, cellY: cellY, spanX: spanX, spanY: spanY);
     }
     return ReorderPreviewResult(
       isSolution: true,
-      targetCellX: (json['targetCellX'] as num?)?.toInt() ?? 0,
-      targetCellY: (json['targetCellY'] as num?)?.toInt() ?? 0,
-      targetSpanX: (json['targetSpanX'] as num?)?.toInt() ?? 1,
-      targetSpanY: (json['targetSpanY'] as num?)?.toInt() ?? 1,
+      targetCellX: asInt(json['targetCellX']) ?? 0,
+      targetCellY: asInt(json['targetCellY']) ?? 0,
+      targetSpanX: asInt(json['targetSpanX']) ?? 1,
+      targetSpanY: asInt(json['targetSpanY']) ?? 1,
       placements: map,
     );
   }

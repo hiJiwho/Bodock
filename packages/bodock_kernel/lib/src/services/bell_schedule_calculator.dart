@@ -282,20 +282,19 @@ class BodockBellScheduleCalculator {
   static int? parseTimeToMinutes(String? text) {
     if (text == null) return null;
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return null;
-    final parts = trimmed.split(':');
-    if (parts.length < 2) return null;
-    final hour = int.tryParse(parts[0].trim());
-    final minute = int.tryParse(parts[1].trim());
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(trimmed);
+    if (match == null) return null;
+    final hour = int.tryParse(match.group(1) ?? '');
+    final minute = int.tryParse(match.group(2) ?? '');
     if (hour == null || minute == null) return null;
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
     return hour * 60 + minute;
   }
 
-  /// Formats minutes since midnight as `HH:mm`.
+  /// Formats minutes since midnight as `HH:mm` (wrapping across midnight).
   static String formatMinutes(int minutes) {
-    final normalized = minutes.clamp(0, 24 * 60);
-    final h = (normalized ~/ 60) % 24;
+    final normalized = ((minutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+    final h = normalized ~/ 60;
     final m = normalized % 60;
     return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
   }

@@ -265,7 +265,11 @@ void main() {
         isWindowsOverride: false,
         processRunner: (exe, args) async {
           expect(exe, 'soffice');
-          await File(expectedPdf).writeAsBytes([0x25, 0x50, 0x44, 0x46]);
+          final outIdx = args.indexOf('--outdir');
+          final targetDir = outIdx >= 0 && outIdx + 1 < args.length
+              ? args[outIdx + 1]
+              : tmpDir.path;
+          await File('$targetDir${Platform.pathSeparator}notice.pdf').writeAsBytes([0x25, 0x50, 0x44, 0x46]);
           return ProcessResult(0, 0, 'converted', '');
         },
       );

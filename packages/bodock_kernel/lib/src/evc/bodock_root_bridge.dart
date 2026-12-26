@@ -1750,6 +1750,7 @@ class BodockRootBridge {
               '[BodockRootBridge] loopback callback error: ${BodockErrorSanitizer.sanitize(e)}',
             );
             try {
+              req.response.statusCode = HttpStatus.internalServerError;
               await req.response.close();
             } catch (closeErr) {
               debugPrint(

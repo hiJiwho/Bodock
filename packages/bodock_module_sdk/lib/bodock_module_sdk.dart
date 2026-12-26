@@ -1708,7 +1708,10 @@ class DefaultBodockOsApi extends BodockOsApi {
   DefaultBodockOsApi({
     this.callerTier = BodockTier.system,
     String loginPortalBaseUrl = defaultLoginPortalBaseUrl,
-  }) : loginPortalBaseUrl = loginPortalBaseUrl.trim().toLowerCase();
+  }) : loginPortalBaseUrl = loginPortalBaseUrl
+            .trim()
+            .toLowerCase()
+            .replaceFirst(RegExp(r'/+$'), '');
 
   final BodockTier callerTier;
   final String loginPortalBaseUrl;
@@ -1976,13 +1979,13 @@ class DefaultBodockOsApi extends BodockOsApi {
               ..write(htmlResponse);
             await req.response.close();
           } catch (e) {
-            debugPrint('[ModuleSdk] DefaultBodockOsApi.startLoopback request failed: $e');
+            debugPrint('[ModuleSdk] DefaultBodockOsApi.startLoopback request failed: ${e.runtimeType}');
             try {
               req.response.statusCode = HttpStatus.internalServerError;
               await req.response.close();
             } catch (closeErr) {
               debugPrint(
-                '[ModuleSdk] DefaultBodockOsApi.startLoopback error response close failed: $closeErr',
+                '[ModuleSdk] DefaultBodockOsApi.startLoopback error response close failed: ${closeErr.runtimeType}',
               );
             }
           }

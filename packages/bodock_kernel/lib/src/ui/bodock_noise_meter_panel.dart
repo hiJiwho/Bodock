@@ -25,7 +25,12 @@ class _NoisePreset {
 
 /// Native Flutter UI for NoiseDock (교실 소음 측정기).
 class BodockNoiseMeterPanel extends StatefulWidget {
-  const BodockNoiseMeterPanel({super.key});
+  const BodockNoiseMeterPanel({
+    super.key,
+    this.monitor,
+  });
+
+  final BodockNoiseAudioMonitorPort? monitor;
 
   @override
   State<BodockNoiseMeterPanel> createState() => _BodockNoiseMeterPanelState();
@@ -55,9 +60,10 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
     ),
   ];
 
-  final BodockNoiseAudioMonitor _monitor = BodockNoiseAudioMonitor();
+  late final BodockNoiseAudioMonitorPort _monitor =
+      widget.monitor ?? BodockNoiseAudioMonitor();
   bool _listening = false;
-  bool _starting = false;
+  bool _busy = false;
   double _currentDb = 30;
   double _peakDb = 30;
   double _thresholdDb = 65;
@@ -75,8 +81,16 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
 
   @override
   void dispose() {
-    unawaited(_monitor.stop());
+    unawaited(_safeStop());
     super.dispose();
+  }
+
+  Future<void> _safeStop() async {
+    try {
+      await _monitor.stop();
+    } catch (err) {
+      debugPrint('[BodockNoiseMeterPanel] stop failed: $err');
+    }
   }
 
   Future<void> _loadState() async {
@@ -131,24 +145,52 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
     }
   }
 
+  void _onMonitorError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _listening = false;
+      _wasOverLimit = false;
+      _statusNotice = message;
+    });
+    unawaited(_safeStop());
+  }
+
   Future<void> _toggleListening() async {
-    if (_starting) return;
+    if (_busy) return;
     if (_listening) {
-      await _monitor.stop();
-      if (!mounted) return;
-      setState(() {
-        _listening = false;
-        _wasOverLimit = false;
-      });
+      _busy = true;
+      try {
+        await _monitor.stop();
+        if (!mounted) return;
+        setState(() {
+          _listening = false;
+          _wasOverLimit = false;
+        });
+      } catch (err) {
+        debugPrint('[BodockNoiseMeterPanel] stop error: $err');
+        if (!mounted) return;
+        setState(() {
+          _listening = false;
+          _wasOverLimit = false;
+          _statusNotice = '마이크 측정을 중지하는 중 오류가 발생했습니다. 다시 시도해 주세요.';
+        });
+      } finally {
+        _busy = false;
+      }
       return;
     }
 
-    _starting = true;
-    setState(() {
-      _statusNotice = null;
-    });
+    _busy = true;
+    if (mounted) {
+      setState(() {
+        _statusNotice = null;
+      });
+    }
     try {
-      final err = await _monitor.start(_onDecibelSample);
+      final err = await _monitor.start(
+        _onDecibelSample,
+        onError: _onMonitorError,
+      );
       if (!mounted) return;
       if (err != null) {
         setState(() {
@@ -161,8 +203,17 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
         _listening = true;
         _statusNotice = null;
       });
+    } catch (err) {
+      debugPrint('[BodockNoiseMeterPanel] start error: $err');
+      unawaited(_safeStop());
+      if (!mounted) return;
+      setState(() {
+        _listening = false;
+        _wasOverLimit = false;
+        _statusNotice = '마이크 측정을 시작하지 못했습니다. 장치 연결 및 권한을 확인해 주세요.';
+      });
     } finally {
-      _starting = false;
+      _busy = false;
     }
   }
 
@@ -369,7 +420,7 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          _statusNotice!,
+                          _statusNotice ?? '',
                           style: const TextStyle(
                             color: BodockSurfaceTokens.textPrimary,
                             fontSize: 12.5,

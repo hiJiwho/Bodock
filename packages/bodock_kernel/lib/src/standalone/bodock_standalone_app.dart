@@ -250,6 +250,7 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
   }
 
   void _handleRetry() {
+    if (!mounted) return;
     bodockWebRevokeObjectUrl(_mount?.webUrl);
     setState(() {
       _loading = true;
@@ -262,10 +263,12 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
   }
 
   void _handleCancelLoading() {
+    if (!mounted) return;
     _mountGeneration++;
     bodockWebRevokeObjectUrl(_mount?.webUrl);
-    if (widget.onReturnHome != null) {
-      widget.onReturnHome!();
+    final onReturnHome = widget.onReturnHome;
+    if (onReturnHome != null) {
+      onReturnHome();
       return;
     }
     setState(() {
@@ -286,15 +289,16 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
     String? code,
     String? technicalDetail,
   }) async {
+    final mount = _mount;
     final report = bodockFormatStandaloneDiagnostics(
       title: title,
       message: message,
       code: code,
-      moduleId: _mount?.moduleId ?? widget.source.moduleId,
-      moduleName: _mount?.manifest.name,
-      modKind: _mount == null
+      moduleId: mount?.moduleId ?? widget.source.moduleId,
+      moduleName: mount?.manifest.name,
+      modKind: mount == null
           ? null
-          : (_mount!.isWebModule ? 'web' : 'flutter'),
+          : (mount.isWebModule ? 'web' : 'flutter'),
       sourceLabel: widget.source.url ??
           widget.source.filePath ??
           widget.source.fileName ??
@@ -568,13 +572,19 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
         });
         return;
       }
-      widget.onMounted?.call(mount);
       setState(() {
         _mount = mount;
         _moduleWidget = built;
         _loading = false;
         _errorDetail = null;
       });
+      if (mounted && gen == _mountGeneration) {
+        try {
+          widget.onMounted?.call(mount);
+        } catch (cbErr, cbSt) {
+          debugPrint('[BodockStandaloneApp] onMounted callback error: $cbErr\n$cbSt');
+        }
+      }
     } on BodockStandaloneUnsupportedModuleException catch (e) {
       if (!mounted || gen != _mountGeneration) return;
       setState(() {
@@ -735,7 +745,7 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                           icon: const Icon(Icons.settings_outlined, size: 20),
                           onPressed: widget.onOpenSettings,
                         ),
-                      if (_mount != null)
+                      if (_mount case final currentMount?)
                         Padding(
                           padding: const EdgeInsets.only(left: 4),
                           child: Center(
@@ -749,12 +759,12 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                               ),
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(12),
-                                color: _mount!.modKind == BodockModKind.web
+                                color: currentMount.modKind == BodockModKind.web
                                     ? Colors.blue.withValues(alpha: 0.14)
                                     : Colors.indigo.withValues(alpha: 0.14),
                               ),
                               child: Text(
-                                _mount!.modKind == BodockModKind.web
+                                currentMount.modKind == BodockModKind.web
                                     ? 'Web'
                                     : 'Flutter',
                                 style: const TextStyle(
@@ -843,8 +853,9 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
         ),
       );
     }
-    if (_errorDetail != null) {
-      final detail = _errorDetail!;
+    final errorDetail = _errorDetail;
+    if (errorDetail != null) {
+      final detail = errorDetail;
       return Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),

@@ -78,7 +78,8 @@ class _StudentHomeState extends State<StudentHome> {
           .ipcCall('sys-rtdb', 'get', {'path': path});
       final v = r is Map && r.containsKey('value') ? r['value'] : r;
       return v is Map ? Map<String, dynamic>.from(v) : null;
-    } catch (_) {
+    } catch (err) {
+      debugPrint('[StudentHome] _get($path) failed: $err');
       return null;
     }
   }

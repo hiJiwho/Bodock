@@ -52,13 +52,15 @@ class LauncherIcon extends StatelessWidget {
                 (labelFontSize * 1.28 * textScale).ceilToDouble() +
                 8.0)
             : 4.0;
+        final maxIconH = iconSize < 28.0 ? 28.0 : iconSize;
+        final maxIconW = iconSize < 24.0 ? 24.0 : iconSize;
         var effectiveIconSize = constraints.hasBoundedHeight
-            ? (constraints.maxHeight - labelReserve).clamp(28.0, iconSize)
+            ? (constraints.maxHeight - labelReserve).clamp(28.0, maxIconH)
             : iconSize;
         if (constraints.hasBoundedWidth) {
           effectiveIconSize = effectiveIconSize.clamp(
             24.0,
-            (constraints.maxWidth - 4.0).clamp(24.0, iconSize),
+            (constraints.maxWidth - 4.0).clamp(24.0, maxIconW),
           );
         }
 
@@ -67,7 +69,9 @@ class LauncherIcon extends StatelessWidget {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: onSecondaryTap,
-          child: InkWell(
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
             onTap: onTap,
             onLongPress: onLongPress,
             borderRadius: BorderRadius.circular(18),
@@ -154,6 +158,7 @@ class LauncherIcon extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
         );
       },

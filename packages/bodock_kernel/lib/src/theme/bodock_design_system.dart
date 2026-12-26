@@ -380,6 +380,15 @@ class BodockPluginBrand {
       icon: Icons.verified_user_rounded,
       badgeText: 'SYS',
     ),
+    'cloud-core': BodockPluginBrand(
+      id: 'cloud-core',
+      displayName: '클라우드 코어',
+      tagline: 'Google Drive · RTDB 실시간 클라우드 동기화 코어',
+      gradientStart: Color(0xFF2563EB),
+      gradientEnd: Color(0xFF06B6D4),
+      icon: Icons.cloud_sync_rounded,
+      badgeText: 'SYS',
+    ),
     'sys-rtdb': BodockPluginBrand(
       id: 'sys-rtdb',
       displayName: '실시간 교실 동기화',

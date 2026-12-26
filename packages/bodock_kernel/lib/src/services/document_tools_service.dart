@@ -1,4 +1,5 @@
 import 'bodock_error_sanitizer.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -164,7 +165,8 @@ class BodockPdfAnnotatorService {
       if (stat.size > 16 * 1024 * 1024) return {};
       final raw = await file.readAsString();
       return decodeFilePen(raw);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockPenSidecar] loadSidecar failed: ${BodockErrorSanitizer.sanitize(e)}');
       return {};
     }
   }
@@ -219,18 +221,62 @@ typedef BodockProcessRunner = Future<ProcessResult> Function(
   List<String> arguments,
 );
 
+/// Injectable process starter that returns a killable [Process] handle.
+typedef BodockDocProcessStarter = Future<Process> Function(
+  String executable,
+  List<String> arguments,
+);
+
+Future<ProcessResult> _runProcessWithTimeout({
+  required String executable,
+  required List<String> arguments,
+  required Duration timeout,
+  BodockProcessRunner? processRunner,
+  BodockDocProcessStarter? processStarter,
+}) async {
+  if (processRunner != null) {
+    return processRunner(executable, arguments).timeout(timeout);
+  }
+  final starter = processStarter ?? Process.start;
+  final proc = await starter(executable, arguments);
+  final stdoutFuture =
+      proc.stdout.transform(const Utf8Decoder(allowMalformed: true)).join();
+  final stderrFuture =
+      proc.stderr.transform(const Utf8Decoder(allowMalformed: true)).join();
+  try {
+    final code = await proc.exitCode.timeout(timeout);
+    final stdoutText = await stdoutFuture;
+    final stderrText = await stderrFuture;
+    return ProcessResult(proc.pid, code, stdoutText, stderrText);
+  } on TimeoutException {
+    try {
+      proc.kill(ProcessSignal.sigkill);
+    } catch (e) {
+      debugPrint(
+        '[BodockDocumentTools] kill timed-out process failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
+    }
+    unawaited(stdoutFuture.catchError((_) => ''));
+    unawaited(stderrFuture.catchError((_) => ''));
+    rethrow;
+  }
+}
+
 /// Windows COM PowerPoint automation bridge (`PowerPoint.Application`)
 /// supporting slide show state polling, slide navigation, and animation step tracking.
 class BodockPowerPointBridge {
   BodockPowerPointBridge({
     BodockProcessRunner? processRunner,
+    BodockDocProcessStarter? processStarter,
     bool? isWindowsOverride,
     Duration commandTimeout = const Duration(seconds: 10),
-  })  : _runProcess = processRunner ?? Process.run,
+  })  : _processRunner = processRunner,
+        _processStarter = processStarter,
         _isWindowsOverride = isWindowsOverride,
         _commandTimeout = commandTimeout;
 
-  final BodockProcessRunner _runProcess;
+  final BodockProcessRunner? _processRunner;
+  final BodockDocProcessStarter? _processStarter;
   final bool? _isWindowsOverride;
   final Duration _commandTimeout;
 
@@ -266,9 +312,9 @@ try {
 }
 ''';
     try {
-      final res = await _runProcess(
-        'powershell',
-        [
+      final res = await _runProcessWithTimeout(
+        executable: 'powershell',
+        arguments: [
           '-NoProfile',
           '-NonInteractive',
           '-ExecutionPolicy',
@@ -276,7 +322,10 @@ try {
           '-Command',
           script,
         ],
-      ).timeout(_commandTimeout);
+        timeout: _commandTimeout,
+        processRunner: _processRunner,
+        processStarter: _processStarter,
+      );
       final out = res.stdout.toString().trim();
       if (out.isEmpty) {
         return const BodockPptSlideState(isRunning: false);
@@ -284,7 +333,10 @@ try {
       final decoded = jsonDecode(out) as Map<String, dynamic>;
       return BodockPptSlideState.fromJson(decoded);
     } catch (e) {
-      return BodockPptSlideState(isRunning: false, error: '$e');
+      return BodockPptSlideState(
+        isRunning: false,
+        error: BodockErrorSanitizer.sanitize(e),
+      );
     }
   }
 
@@ -312,9 +364,9 @@ try {
 }
 ''';
     try {
-      final res = await _runProcess(
-        'powershell',
-        [
+      final res = await _runProcessWithTimeout(
+        executable: 'powershell',
+        arguments: [
           '-NoProfile',
           '-NonInteractive',
           '-ExecutionPolicy',
@@ -322,9 +374,15 @@ try {
           '-Command',
           script,
         ],
-      ).timeout(_commandTimeout);
+        timeout: _commandTimeout,
+        processRunner: _processRunner,
+        processStarter: _processStarter,
+      );
       return res.exitCode == 0 && res.stdout.toString().contains('OK');
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockPowerPointBridge] command failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return false;
     }
   }
@@ -336,13 +394,16 @@ try {
 class BodockDocumentConverter {
   BodockDocumentConverter({
     BodockProcessRunner? processRunner,
+    BodockDocProcessStarter? processStarter,
     bool? isWindowsOverride,
     Duration commandTimeout = const Duration(seconds: 45),
-  })  : _runProcess = processRunner ?? Process.run,
+  })  : _processRunner = processRunner,
+        _processStarter = processStarter,
         _isWindowsOverride = isWindowsOverride,
         _commandTimeout = commandTimeout;
 
-  final BodockProcessRunner _runProcess;
+  final BodockProcessRunner? _processRunner;
+  final BodockDocProcessStarter? _processStarter;
   final bool? _isWindowsOverride;
   final Duration _commandTimeout;
 
@@ -370,24 +431,39 @@ class BodockDocumentConverter {
     required String outputDir,
   }) async {
     final input = File(hwpPath);
-    if (!await input.exists()) return null;
+    if (!await input.exists() || FileSystemEntity.isLinkSync(hwpPath)) {
+      return null;
+    }
 
-    final outDir = Directory(outputDir);
+    final normalizedOutPath =
+        outputDir.replaceFirst(RegExp(r'[\\/]+$'), '');
+    final outDir =
+        Directory(normalizedOutPath.isEmpty ? outputDir : normalizedOutPath);
     if (!await outDir.exists()) {
       await outDir.create(recursive: true);
     }
 
-    final baseName = input.uri.pathSegments.last.replaceAll(
+    final lastSegment = input.uri.pathSegments.isNotEmpty
+        ? input.uri.pathSegments.last
+        : '';
+    final baseName = lastSegment.replaceAll(
       RegExp(r'\.(hwpx|hwp)$', caseSensitive: false),
       '',
     );
+    if (baseName.isEmpty) return null;
+
+    final safeHwpPath = input.absolute.path;
     final expectedPdf =
         '${outDir.path}${Platform.pathSeparator}$baseName.pdf';
+    final expectedAbsPdf = File(expectedPdf).absolute.path;
+    if (FileSystemEntity.isLinkSync(expectedPdf)) {
+      return null;
+    }
 
     // 1. On Windows, try Hancom HWP COM automation first.
     if (_isWindows) {
-      final inB64 = base64Encode(utf8.encode(hwpPath));
-      final outB64 = base64Encode(utf8.encode(expectedPdf));
+      final inB64 = base64Encode(utf8.encode(safeHwpPath));
+      final outB64 = base64Encode(utf8.encode(expectedAbsPdf));
       final comScript = '''
 \$hwp = \$null
 try {
@@ -407,9 +483,9 @@ try {
 }
 ''';
       try {
-        final res = await _runProcess(
-          'powershell',
-          [
+        final res = await _runProcessWithTimeout(
+          executable: 'powershell',
+          arguments: [
             '-NoProfile',
             '-NonInteractive',
             '-ExecutionPolicy',
@@ -417,9 +493,13 @@ try {
             '-Command',
             comScript,
           ],
-        ).timeout(_commandTimeout);
+          timeout: _commandTimeout,
+          processRunner: _processRunner,
+          processStarter: _processStarter,
+        );
         if (res.exitCode == 0 &&
             res.stdout.toString().contains('OK') &&
+            !FileSystemEntity.isLinkSync(expectedPdf) &&
             await File(expectedPdf).exists()) {
           return expectedPdf;
         }
@@ -428,18 +508,53 @@ try {
       }
     }
 
-    // 2. Fallback to LibreOffice headless (`soffice`).
+    // 2. Fallback to LibreOffice headless (`soffice`) using isolated temp dirs.
+    Directory? stageDir;
+    Directory? profileDir;
     try {
-      final safeHwpPath = File(hwpPath).absolute.path;
-      final res = await _runProcess(
-        'soffice',
-        ['--headless', '--convert-to', 'pdf', '--outdir', outDir.path, safeHwpPath],
-      ).timeout(_commandTimeout);
-      if (res.exitCode == 0 && await File(expectedPdf).exists()) {
+      stageDir = await Directory.systemTemp.createTemp('bodock_hwp_stage_');
+      profileDir = await Directory.systemTemp.createTemp('bodock_lo_profile_');
+      final res = await _runProcessWithTimeout(
+        executable: 'soffice',
+        arguments: [
+          '--headless',
+          '-env:UserInstallation=${profileDir.uri}',
+          '--convert-to',
+          'pdf',
+          '--outdir',
+          stageDir.path,
+          safeHwpPath,
+        ],
+        timeout: _commandTimeout,
+        processRunner: _processRunner,
+        processStarter: _processStarter,
+      );
+      final stagedPdf =
+          File('${stageDir.path}${Platform.pathSeparator}$baseName.pdf');
+      if (res.exitCode == 0 &&
+          !FileSystemEntity.isLinkSync(stagedPdf.path) &&
+          await stagedPdf.exists()) {
+        if (FileSystemEntity.isLinkSync(expectedPdf)) {
+          return null;
+        }
+        await stagedPdf.copy(expectedPdf);
         return expectedPdf;
       }
     } catch (e) {
       debugPrint('[BodockDocumentConverter] soffice conversion failed: ${BodockErrorSanitizer.sanitize(e)}');
+    } finally {
+      for (final dir in [stageDir, profileDir]) {
+        if (dir == null) continue;
+        try {
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+          }
+        } catch (e) {
+          debugPrint(
+            '[BodockDocumentConverter] temp cleanup failed: ${BodockErrorSanitizer.sanitize(e)}',
+          );
+        }
+      }
     }
 
     return null;
@@ -470,7 +585,7 @@ class BodockTextbookCoverService {
         );
       }
     } catch (e) {
-      debugPrint('[BodockTextbookCoverService] loadAll failed: $e');
+      debugPrint('[BodockTextbookCoverService] loadAll failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
     return {};
   }

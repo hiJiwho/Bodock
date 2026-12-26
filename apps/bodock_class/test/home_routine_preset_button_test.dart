@@ -1,4 +1,8 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'package:bodock_class/screens/home_screen.dart';
+import 'package:bodock_class/widgets/all_apps_drawer.dart';
 import 'package:bodock_class/widgets/routine_preset_sheet.dart';
 import 'package:bodock_kernel/bodock_kernel.dart';
 // ignore: deprecated_member_use
@@ -7,8 +11,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+Future<void> _pumpBounded(WidgetTester tester, {int ticks = 4}) async {
+  for (var i = 0; i < ticks; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
 void main() {
-  group('HomeScreen 수업 루틴 button responsiveness (Y-4)', () {
+  group('HomeScreen 수업 루틴 & 앱 서랍 pill responsiveness (R47)', () {
     setUp(() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
     });
@@ -31,7 +41,7 @@ void main() {
             home: HomeScreen(bodockManager: manager),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         final hitArea = find.byKey(const Key('routine_preset_button_hit_area'));
         final button = find.byKey(const Key('routine_preset_button'));
@@ -41,24 +51,38 @@ void main() {
         // 1st click on the outer vertical hit-slop (top edge inside 8px padding).
         final rect = tester.getRect(hitArea);
         await tester.tapAt(Offset(rect.center.dx, rect.top + 2.0));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.byType(RoutinePresetSheet), findsOneWidget);
 
         // Close sheet cleanly.
         Navigator.of(tester.element(find.byType(RoutinePresetSheet))).pop();
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.byType(RoutinePresetSheet), findsNothing);
 
-        // 2nd & 3rd consecutive clicks on the button must open the sheet every time.
-        for (var i = 0; i < 2; i++) {
-          await tester.tap(button);
-          await tester.pumpAndSettle();
-          expect(find.byType(RoutinePresetSheet), findsOneWidget);
+        // 2nd click on bottom edge inside 8px padding.
+        await tester.tapAt(Offset(rect.center.dx, rect.bottom - 2.0));
+        await _pumpBounded(tester);
+        expect(find.byType(RoutinePresetSheet), findsOneWidget);
 
-          Navigator.of(tester.element(find.byType(RoutinePresetSheet))).pop();
-          await tester.pumpAndSettle();
-          expect(find.byType(RoutinePresetSheet), findsNothing);
-        }
+        Navigator.of(tester.element(find.byType(RoutinePresetSheet))).pop();
+        await _pumpBounded(tester);
+        expect(find.byType(RoutinePresetSheet), findsNothing);
+
+        // 3rd click directly on button center.
+        await tester.tap(button);
+        await _pumpBounded(tester);
+        expect(find.byType(RoutinePresetSheet), findsOneWidget);
+
+        Navigator.of(tester.element(find.byType(RoutinePresetSheet))).pop();
+        await _pumpBounded(tester);
+        expect(find.byType(RoutinePresetSheet), findsNothing);
+
+        // Verify App Drawer pill also responds cleanly (unified single InkWell).
+        final drawerPill = find.byKey(const Key('all_apps_drawer_handle'));
+        expect(drawerPill, findsOneWidget);
+        await tester.tap(drawerPill);
+        await _pumpBounded(tester);
+        expect(find.byType(AllAppsDrawer), findsOneWidget);
       },
     );
   });

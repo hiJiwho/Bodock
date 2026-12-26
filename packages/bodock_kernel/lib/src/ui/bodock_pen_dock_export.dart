@@ -31,6 +31,7 @@ String _colorToHex(int argb) {
 
 String _escapeXml(String raw) {
   return raw
+      .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '')
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
@@ -187,8 +188,9 @@ String buildBodockPenAllPagesSvg({
   final h = height.isFinite && height > 1 ? height : kBodockPenDefaultExportHeight;
   final safePages =
       pages.isEmpty ? const <List<BodockPenStroke>>[<BodockPenStroke>[]] : pages;
+  final safeGap = pageGap.isFinite && pageGap >= 0 ? pageGap : 0.0;
   final totalHeight =
-      safePages.length * h + (safePages.length - 1) * pageGap;
+      safePages.length * h + (safePages.length - 1) * safeGap;
 
   final buf = StringBuffer();
   buf.writeln('<?xml version="1.0" encoding="UTF-8"?>');

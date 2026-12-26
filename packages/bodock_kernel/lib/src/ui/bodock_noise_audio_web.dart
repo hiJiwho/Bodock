@@ -6,8 +6,20 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
+/// Common port for live classroom microphone decibel monitoring.
+abstract interface class BodockNoiseAudioMonitorPort {
+  bool get isSupported;
+
+  Future<String?> start(
+    void Function(double db) onLevel, {
+    void Function(String message)? onError,
+  });
+
+  Future<void> stop();
+}
+
 /// Web Audio API microphone decibel monitor for NoiseDock.
-class BodockNoiseAudioMonitor {
+class BodockNoiseAudioMonitor implements BodockNoiseAudioMonitorPort {
   JSObject? _audioCtx;
   JSObject? _source;
   JSObject? _analyser;
@@ -16,6 +28,7 @@ class BodockNoiseAudioMonitor {
   bool _running = false;
   int _sessionId = 0;
 
+  @override
   bool get isSupported {
     try {
       final nav = globalContext.getProperty<JSAny?>('navigator'.toJS);
@@ -31,12 +44,17 @@ class BodockNoiseAudioMonitor {
               globalContext.getProperty<JSAny?>('webkitAudioContext'.toJS) !=
                   null;
       return hasAudioCtx;
-    } catch (_) {
+    } catch (err) {
+      debugPrint('[BodockNoiseAudio] isSupported failed: $err');
       return false;
     }
   }
 
-  Future<String?> start(void Function(double db) onLevel) async {
+  @override
+  Future<String?> start(
+    void Function(double db) onLevel, {
+    void Function(String message)? onError,
+  }) async {
     await stop();
     final session = ++_sessionId;
     if (!isSupported) {
@@ -51,14 +69,16 @@ class BodockNoiseAudioMonitor {
         constraints,
       );
       final streamAny = await promise.toDart;
+      if (session != _sessionId) {
+        if (streamAny != null && streamAny.isA<JSObject>()) {
+          _stopStreamTracks(streamAny as JSObject);
+        }
+        return null;
+      }
       if (streamAny == null || !streamAny.isA<JSObject>()) {
         return '마이크 스트림을 초기화하지 못했습니다.';
       }
       final stream = streamAny as JSObject;
-      if (session != _sessionId) {
-        _stopStreamTracks(stream);
-        return null;
-      }
       _stream = stream;
 
       final ctorAny =
@@ -95,13 +115,16 @@ class BodockNoiseAudioMonitor {
       _running = true;
 
       final sampleBuf = Uint8List(512).toJS;
+      var consecutiveErrors = 0;
       _pollTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
-        if (!_running || _analyser == null) return;
+        final activeAnalyser = _analyser;
+        if (!_running || activeAnalyser == null) return;
         try {
-          _analyser!.callMethod<JSAny?>(
+          activeAnalyser.callMethod<JSAny?>(
             'getByteTimeDomainData'.toJS,
             sampleBuf,
           );
+          consecutiveErrors = 0;
           final dartBytes = sampleBuf.toDart;
           if (dartBytes.isEmpty) return;
           double sumSq = 0;
@@ -113,8 +136,13 @@ class BodockNoiseAudioMonitor {
           final rawDb = rms > 1e-5 ? (20.0 * (math.log(rms) / math.ln10) + 95.0) : 25.0;
           final clampedDb = rawDb.clamp(25.0, 110.0);
           onLevel(clampedDb);
-        } catch (_) {
-          // Ignore transient sample frame errors.
+        } catch (err) {
+          consecutiveErrors++;
+          debugPrint('[BodockNoiseAudio] poll error ($consecutiveErrors): $err');
+          if (consecutiveErrors >= 5) {
+            unawaited(stop());
+            onError?.call('마이크 입력이 중단되었습니다. 장치 연결 및 권한을 확인해 주세요.');
+          }
         }
       });
       return null;
@@ -153,6 +181,7 @@ class BodockNoiseAudioMonitor {
     }
   }
 
+  @override
   Future<void> stop() async {
     _sessionId++;
     _running = false;
@@ -167,6 +196,7 @@ class BodockNoiseAudioMonitor {
       debugPrint('[BodockNoiseAudio] suppressed error: $err');
     }
     _source = null;
+    _analyser = null;
     final stream = _stream;
     _stream = null;
     if (stream != null) {
@@ -184,6 +214,5 @@ class BodockNoiseAudioMonitor {
     } catch (err) {
       debugPrint('[BodockNoiseAudio] suppressed error: $err');
     }
-    _analyser = null;
   }
 }

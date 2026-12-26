@@ -91,6 +91,12 @@ class BodockBackupExportService {
     'secret',
     'session_v1',
     'drive_token',
+    'apikey',
+    'api_key',
+    'credential',
+    'private_key',
+    'cookie',
+    'bearer',
   ];
 
   static bool isBlockedKey(String key) {

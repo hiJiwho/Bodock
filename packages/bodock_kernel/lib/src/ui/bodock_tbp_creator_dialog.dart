@@ -135,7 +135,8 @@ class _BodockTbpCreatorDialogState extends State<BodockTbpCreatorDialog> {
 
   Future<void> _handleSubmit() async {
     if (_isCreating) return;
-    if (!_formKey.currentState!.validate()) return;
+    final formState = _formKey.currentState;
+    if (formState == null || !formState.validate()) return;
     final rawTitle = _titleController.text.trim();
     var rawUrl = _urlController.text.trim();
     final lowerUrl = rawUrl.toLowerCase();
