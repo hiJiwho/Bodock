@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import '../services/bodock_safe_prefs.dart';
 
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
@@ -186,15 +187,18 @@ class BodockAbSlotStore {
       if (jsonText.trim().isEmpty) return false;
       final raw = jsonDecode(jsonText);
       if (raw is! Map) return false;
-      _records.clear();
+      final parsed = <String, BodockAbModuleRecord>{};
       for (final entry in raw.entries) {
         if (entry.value is Map) {
           final rec = BodockAbModuleRecord.fromJson(
             Map<String, dynamic>.from(entry.value as Map),
           );
-          if (rec.id.isNotEmpty) _records[rec.id] = rec;
+          if (rec.id.isNotEmpty) parsed[rec.id] = rec;
         }
       }
+      _records
+        ..clear()
+        ..addAll(parsed);
       return true;
     }
 
@@ -208,8 +212,39 @@ class BodockAbSlotStore {
       } catch (e) {
         debugPrint('[BodockAbSlotStore] Failed to parse ab_index.json: $e');
         try {
-          final ts = DateTime.now().toUtc().millisecondsSinceEpoch;
-          await _indexFile.rename('${_indexFile.path}.corrupt-$ts');
+          if (!BodockSafePrefsGuard.hasSymlinkInHierarchySync(_indexFile.path)) {
+            final ts = DateTime.now().toUtc().millisecondsSinceEpoch;
+            final baseBackup = '${_indexFile.path}.corrupt-$ts';
+            var backupPath = baseBackup;
+            if (File(backupPath).existsSync()) {
+              for (var i = 1; i <= 999; i++) {
+                final candidate = '$baseBackup-${i.toString().padLeft(3, '0')}';
+                if (!File(candidate).existsSync()) {
+                  backupPath = candidate;
+                  break;
+                }
+              }
+            }
+            await _indexFile.rename(backupPath);
+            final parent = _indexFile.parent;
+            const prefix = 'ab_index.json.corrupt-';
+            final backups = parent
+                .listSync(followLinks: false)
+                .whereType<File>()
+                .where((f) {
+                  final segs = f.uri.pathSegments;
+                  return segs.isNotEmpty && segs.last.startsWith(prefix);
+                })
+                .toList()
+              ..sort((a, b) => b.path.compareTo(a.path));
+            for (final stale in backups.skip(5)) {
+              try {
+                await stale.delete();
+              } catch (delErr) {
+                debugPrint('[BodockAbSlotStore] prune old corrupt index failed (${stale.path}): $delErr');
+              }
+            }
+          }
         } catch (qErr) {
           debugPrint('[BodockAbSlotStore] corrupt ab_index quarantine failed: $qErr');
         }
@@ -217,11 +252,19 @@ class BodockAbSlotStore {
     }
     if (!loadedPrimary && await indexBakFile.exists()) {
       try {
-        final recovered = tryLoadIndexFrom(await indexBakFile.readAsString());
+        final bakText = await indexBakFile.readAsString();
+        final recovered = tryLoadIndexFrom(bakText);
         if (recovered) {
           debugPrint(
             '[BodockAbSlotStore] Recovered ${_records.length} records from ab_index.json.bak',
           );
+          try {
+            await _persistIndex();
+          } catch (persistErr) {
+            debugPrint(
+              '[BodockAbSlotStore] Failed to re-materialize ab_index.json after bak recovery: $persistErr',
+            );
+          }
         }
       } catch (bakErr) {
         debugPrint('[BodockAbSlotStore] Failed to parse ab_index.json.bak: $bakErr');
@@ -362,6 +405,9 @@ class BodockAbSlotStore {
   }) async {
     if (skipIfInUse && isModuleInUse(moduleId)) {
       return false;
+    }
+    if (encryptedBytes.isEmpty) {
+      throw FormatException('Empty module payload for $moduleId');
     }
 
     final actualSha = BodockModuleCrypto.sha256Hex(encryptedBytes);

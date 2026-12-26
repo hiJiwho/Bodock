@@ -934,18 +934,20 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         message = '모듈 업데이트 실패 (${failedLabels.join(', ')})';
         bgColor = BodockSurfaceTokens.danger;
       }
+      final snackFg = (bgColor == BodockSurfaceTokens.warning ||
+              bgColor == BodockSurfaceTokens.danger)
+          ? const Color(0xFF111827)
+          : Colors.white;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
-          content: Text(message),
+          content: Text(message, style: TextStyle(color: snackFg)),
           backgroundColor: bgColor,
           behavior: SnackBarBehavior.floating,
           persist: false,
           action: failedMods.isNotEmpty
               ? SnackBarAction(
                   label: '실패 항목 재시도',
-                  textColor: bgColor == BodockSurfaceTokens.warning
-                      ? const Color(0xFF111827)
-                      : Colors.white,
+                  textColor: snackFg,
                   onPressed: () {
                     if (!mounted) return;
                     _updateAll(targets: failedMods);
@@ -958,7 +960,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
-            content: Text('일괄 업데이트 중 오류: $e'),
+            content: Text(
+              '일괄 업데이트 중 오류: $e',
+              style: const TextStyle(color: Color(0xFF111827)),
+            ),
             backgroundColor: BodockSurfaceTokens.danger,
             behavior: SnackBarBehavior.floating,
           ),
@@ -1009,7 +1014,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: BodockSurfaceTokens.danger,
-              foregroundColor: BodockSurfaceTokens.textPrimary,
+              foregroundColor: const Color(0xFF111827),
             ),
             onPressed: () => Navigator.maybeOf(ctx)?.pop(true),
             child: const Text('제거'),
@@ -1705,7 +1710,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                           child: Text(
                             _error!,
                             style: const TextStyle(
-                              color: Color(0xFFB45309),
+                              color: BodockSurfaceTokens.warning,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -1818,7 +1823,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     final cacheSuffix = fetchedAt != null
         ? ' · ${BodockConnectivityService.formatCacheLabel(fetchedAt)}'
         : '';
-    return Container(
+    return Semantics(
+      liveRegion: true,
+      label: '${BodockConnectivityService.offlineBannerLabel}$cacheSuffix',
+      child: Container(
       key: const Key('bodock_store_offline_banner'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -1858,6 +1866,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           ),
         ],
       ),
+    ),
     );
   }
 

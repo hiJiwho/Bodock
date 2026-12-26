@@ -23,7 +23,7 @@ $AppCatalog = @{
     'bodock' = @{
         DisplayName = 'Bodock'
         InstallDir  = 'Bo-dock'
-        ExeNames    = @('launcher3_app.exe', 'Bo-dock.exe', 'bodock.exe')
+        ExeNames    = @('launcher3_app.exe', 'Bo-dock.exe', 'bodock.exe', 'bodock_class.exe')
     }
     'codock' = @{
         DisplayName = 'Codock Studio'
@@ -506,6 +506,8 @@ function Install-SingleApp {
         try {
             Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to staging dir before swapping into {1}" -f $meta.DisplayName, $installDir)
             Expand-ZipSafe -ZipPath $zipPath -TargetDir $stageDir
+            # R44: Validate staged payload contains a valid executable BEFORE swapping/deleting backup.
+            $null = Find-AppExecutable -InstallDir $stageDir -ExeNames $meta.ExeNames
             if ($hadExisting) {
                 $normInstallRoot = ([System.IO.Path]::GetFullPath($installDir)).TrimEnd('\') + '\'
                 foreach ($exeBase in ($meta.ExeNames | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })) {

@@ -161,6 +161,68 @@ String? _readWindowsSystemProxy() {
 /// Performs an HTTP GET with a standard browser `User-Agent` header and
 /// retries automatically on transient network errors ([TimeoutException],
 /// [SocketException], [HandshakeException], [TlsException], [http.ClientException]).
+Future<Uint8List> _readHttpStreamWithTimeout(
+  Stream<List<int>> stream, {
+  required Duration timeout,
+  int? maxBytes,
+}) {
+  if (timeout <= Duration.zero) {
+    return Future<Uint8List>.error(
+      TimeoutException('HTTP response stream timed out'),
+    );
+  }
+  final completer = Completer<Uint8List>();
+  final builder = BytesBuilder(copy: false);
+  var received = 0;
+  late StreamSubscription<List<int>> sub;
+  Timer? timer;
+
+  void fail(Object error, StackTrace st) {
+    timer?.cancel();
+    if (!completer.isCompleted) {
+      completer.completeError(error, st);
+    }
+    unawaited(sub.cancel().catchError((Object e) {
+      debugPrint('[BodockHttpGet] stream cancel error: $e');
+    }));
+  }
+
+  timer = Timer(timeout, () {
+    fail(
+      TimeoutException('HTTP response stream timed out', timeout),
+      StackTrace.current,
+    );
+  });
+
+  sub = stream.listen(
+    (chunk) {
+      received += chunk.length;
+      if (maxBytes != null && received > maxBytes) {
+        fail(
+          FormatException(
+            '다운로드 파일 크기가 허용 한도($maxBytes바이트)를 초과했습니다.',
+          ),
+          StackTrace.current,
+        );
+        return;
+      }
+      builder.add(chunk);
+    },
+    onError: (Object error, StackTrace st) {
+      fail(error, st);
+    },
+    onDone: () {
+      timer?.cancel();
+      if (!completer.isCompleted) {
+        completer.complete(builder.takeBytes());
+      }
+    },
+    cancelOnError: true,
+  );
+
+  return completer.future;
+}
+
 Future<http.Response> bodockHttpGet(
   Uri uri, {
   Map<String, String>? headers,
@@ -180,12 +242,16 @@ Future<http.Response> bodockHttpGet(
   if (initialScheme != 'http' && initialScheme != 'https') {
     throw FormatException('허용되지 않은 요청 스킴입니다: $initialScheme');
   }
+  if (uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    throw FormatException('허용되지 않은 요청 호스트/자격증명 URL입니다: $uri');
+  }
 
   var attempt = 0;
   while (true) {
     try {
       final ownsClient = client == null;
       final activeClient = client ?? http.Client();
+      final deadline = DateTime.now().add(timeout);
       try {
         var currentUri = uri;
         var currentHeaders = Map<String, String>.from(mergedHeaders);
@@ -193,31 +259,43 @@ Future<http.Response> bodockHttpGet(
         late http.StreamedResponse streamed;
         const maxRedirects = 5;
         for (var hop = 0; hop <= maxRedirects; hop++) {
+          final hopRemaining = deadline.difference(DateTime.now());
+          if (hopRemaining <= Duration.zero) {
+            throw TimeoutException('HTTP request timed out', timeout);
+          }
           final request = http.Request('GET', currentUri)
             ..followRedirects = false
             ..headers.addAll(currentHeaders);
-          streamed = await activeClient.send(request).timeout(timeout);
+          streamed = await activeClient.send(request).timeout(hopRemaining);
           final isRedirect = streamed.statusCode == 301 ||
               streamed.statusCode == 302 ||
               streamed.statusCode == 303 ||
               streamed.statusCode == 307 ||
               streamed.statusCode == 308;
           if (!isRedirect) break;
-          await streamed.stream.drain<void>().catchError((Object drainErr) {
+          await streamed.stream
+              .drain<void>()
+              .timeout(const Duration(seconds: 2))
+              .catchError((Object drainErr) {
             debugPrint('[BodockHttpGet] redirect drain error: $drainErr');
           });
           if (hop == maxRedirects) {
             throw const FormatException('리다이렉트 횟수가 허용 한도(5회)를 초과했습니다.');
           }
           final location = streamed.headers['location']?.trim() ?? '';
-          if (location.isEmpty) {
-            throw const FormatException('리다이렉트 Location 헤더가 비어 있습니다.');
+          if (location.isEmpty || RegExp(r'[\x00-\x1F\x7F]').hasMatch(location)) {
+            throw const FormatException('리다이렉트 Location 헤더가 비어 있거나 제어 문자를 포함합니다.');
           }
           final nextUri = currentUri.resolve(location);
           final nextScheme = nextUri.scheme.toLowerCase();
           if (nextScheme != 'http' && nextScheme != 'https') {
             throw FormatException(
               '허용되지 않은 리다이렉트 스킴입니다: $nextScheme',
+            );
+          }
+          if (nextUri.host.isEmpty || nextUri.userInfo.isNotEmpty) {
+            throw FormatException(
+              '허용되지 않은 리다이렉트 호스트/자격증명 URL입니다: $nextUri',
             );
           }
           if (currentUri.scheme.toLowerCase() == 'https' &&
@@ -241,7 +319,8 @@ Future<http.Response> bodockHttpGet(
                 final k = e.key.toLowerCase();
                 return k != 'authorization' &&
                     k != 'cookie' &&
-                    k != 'proxy-authorization';
+                    k != 'proxy-authorization' &&
+                    k != 'host';
               }),
             );
           }
@@ -251,31 +330,22 @@ Future<http.Response> bodockHttpGet(
         if (maxBytes != null &&
             declaredLength != null &&
             declaredLength > maxBytes) {
-          await streamed.stream.drain<void>().catchError((Object drainErr) {
+          await streamed.stream
+              .drain<void>()
+              .timeout(const Duration(seconds: 2))
+              .catchError((Object drainErr) {
             debugPrint('[BodockHttpGet] oversize drain error: $drainErr');
           });
           throw FormatException(
             '다운로드 파일 크기($declaredLength바이트)가 허용 한도($maxBytes바이트)를 초과했습니다.',
           );
         }
-        if (maxBytes == null) {
-          return await http.Response.fromStream(streamed).timeout(timeout);
-        }
-        final bytes = await () async {
-          final builder = BytesBuilder(copy: false);
-          var received = 0;
-          await for (final chunk in streamed.stream) {
-            received += chunk.length;
-            if (received > maxBytes) {
-              throw FormatException(
-                '다운로드 파일 크기가 허용 한도($maxBytes바이트)를 초과했습니다.',
-              );
-            }
-            builder.add(chunk);
-          }
-          return builder.takeBytes();
-        }()
-            .timeout(timeout);
+        final bodyRemaining = deadline.difference(DateTime.now());
+        final bytes = await _readHttpStreamWithTimeout(
+          streamed.stream,
+          timeout: bodyRemaining,
+          maxBytes: maxBytes,
+        );
         return http.Response.bytes(
           bytes,
           streamed.statusCode,
@@ -288,15 +358,20 @@ Future<http.Response> bodockHttpGet(
       } finally {
         if (ownsClient) activeClient.close();
       }
-    } on TimeoutException {
+    } on TimeoutException catch (e) {
+      debugPrint('[BodockHttpGet] attempt ${attempt + 1} timed out ($uri): $e');
       if (attempt >= retries) rethrow;
-    } on SocketException {
+    } on SocketException catch (e) {
+      debugPrint('[BodockHttpGet] attempt ${attempt + 1} socket error ($uri): $e');
       if (attempt >= retries) rethrow;
-    } on HandshakeException {
+    } on HandshakeException catch (e) {
+      debugPrint('[BodockHttpGet] attempt ${attempt + 1} handshake error ($uri): $e');
       if (attempt >= retries) rethrow;
-    } on TlsException {
+    } on TlsException catch (e) {
+      debugPrint('[BodockHttpGet] attempt ${attempt + 1} TLS error ($uri): $e');
       if (attempt >= retries) rethrow;
-    } on http.ClientException {
+    } on http.ClientException catch (e) {
+      debugPrint('[BodockHttpGet] attempt ${attempt + 1} client error ($uri): $e');
       if (attempt >= retries) rethrow;
     }
     attempt++;
@@ -515,7 +590,8 @@ class BodockKernelUpdateService {
         sha256: resolvedSha256,
         source: 'bdo',
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockKernelUpdateService] _checkVersionJson failed: $e');
       return null;
     }
   }
@@ -535,7 +611,8 @@ class BodockKernelUpdateService {
       final decoded = jsonDecode(resp.body);
       if (decoded is Map<String, dynamic>) return decoded;
       return null;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockKernelUpdateService] _fetchGithubReleaseJson failed ($url): $e');
       return null;
     }
   }
@@ -626,8 +703,8 @@ class BodockKernelUpdateService {
                   final map = parseSha256Sums(sumsResp.body);
                   resolvedSha256 = normalizeSha256Digest(map[assetName]);
                 }
-              } catch (_) {
-                // Fail-closed downstream when sha256 remains null.
+              } catch (e) {
+                debugPrint('[BodockKernelUpdateService] SHA256SUMS fetch failed: $e');
               }
             }
             break;
@@ -648,7 +725,8 @@ class BodockKernelUpdateService {
         sha256: resolvedSha256,
         source: 'github',
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockKernelUpdateService] _checkGithubLatestRelease failed: $e');
       return null;
     }
   }
@@ -868,7 +946,12 @@ class BodockKernelUpdateService {
             resp.statusCode == 308;
         if (isRedirect) {
           final location = resp.headers['location'];
-          await resp.stream.drain<void>();
+          await resp.stream
+              .drain<void>()
+              .timeout(chunkTimeout)
+              .catchError((Object drainErr) {
+            debugPrint('[BodockKernelUpdateService] redirect drain error: $drainErr');
+          });
           if (location == null || location.trim().isEmpty || hop == 5) {
             throw HttpException(
               'Invalid or excessive redirect during update download',
@@ -891,6 +974,14 @@ class BodockKernelUpdateService {
       if (streamed == null ||
           streamed.statusCode < 200 ||
           streamed.statusCode >= 300) {
+        if (streamed != null) {
+          await streamed.stream
+              .drain<void>()
+              .timeout(const Duration(seconds: 2))
+              .catchError((Object drainErr) {
+            debugPrint('[BodockKernelUpdateService] non-2xx drain error: $drainErr');
+          });
+        }
         throw HttpException(
           'Update download failed (${streamed?.statusCode ?? 0})',
           uri: currentUri,

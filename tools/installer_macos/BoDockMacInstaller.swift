@@ -481,8 +481,8 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
     // MARK: - Stage 3: Extract via /usr/bin/ditto -xk, copy to /Applications/Bo-dock.app (fallback ~/Applications), clear quarantine
     private func handleExtractAndCopyApp(reqId: String, zipPath: String) {
         let fm = FileManager.default
-        let resolvedZip = URL(fileURLWithPath: zipPath).standardizedFileURL.path
-        let tempPrefix = tempWorkDir.standardizedFileURL.path + "/"
+        let resolvedZip = URL(fileURLWithPath: zipPath).resolvingSymlinksInPath().standardizedFileURL.path
+        let tempPrefix = tempWorkDir.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         guard !zipPath.isEmpty, resolvedZip.hasPrefix(tempPrefix), fm.fileExists(atPath: resolvedZip) else {
             sendError(reqId: reqId, message: "허용되지 않거나 존재하지 않는 ZIP 경로입니다.")
             return
@@ -601,10 +601,10 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
             }
             return true
         } catch {
+            if fm.fileExists(atPath: destination.path) {
+                try? fm.removeItem(at: destination)
+            }
             if hadExisting, fm.fileExists(atPath: backup.path) {
-                if fm.fileExists(atPath: destination.path) {
-                    try? fm.removeItem(at: destination)
-                }
                 try? fm.moveItem(at: backup, to: destination)
             }
             return false

@@ -222,11 +222,35 @@ class BodockClassTaskSync {
     return Map<String, int>.fromEntries(entries);
   }
 
+  static String _itemExtraSig(Map<String, dynamic> item) {
+    const coreKeys = <String>{
+      'id',
+      'title',
+      'subject',
+      'dday',
+      'dueDate',
+      'due_date',
+      'date',
+      'createdAt',
+      'savedAt',
+      'priority',
+      'done',
+      'updatedAt',
+    };
+    final extraKeys = item.keys
+        .where((k) => !coreKeys.contains(k))
+        .toList()
+      ..sort();
+    if (extraKeys.isEmpty) return '';
+    return extraKeys.map((k) => '$k=${item[k] ?? ''}').join('&');
+  }
+
   static String _itemTieBreakSig(Map<String, dynamic> item, String id) {
+    final extra = _itemExtraSig(item);
     return '${item['title'] ?? ''}|${item['subject'] ?? ''}|${item['dday'] ?? ''}|'
         '${item['dueDate'] ?? ''}|${item['due_date'] ?? ''}|${item['date'] ?? ''}|'
         '${item['createdAt'] ?? ''}|${item['savedAt'] ?? ''}|'
-        '${item['priority'] ?? ''}|${item['done'] == true ? 1 : 0}|$id';
+        '${item['priority'] ?? ''}|${item['done'] == true ? 1 : 0}|$id|$extra';
   }
 
   static bool _isCandidateNewerOrHigherTie(
@@ -254,7 +278,8 @@ class BodockClassTaskSync {
         (a['savedAt'] ?? '') == (b['savedAt'] ?? '') &&
         (a['priority'] ?? '') == (b['priority'] ?? '') &&
         (a['done'] == true) == (b['done'] == true) &&
-        _parseInt(a['updatedAt']) == _parseInt(b['updatedAt']);
+        _parseInt(a['updatedAt']) == _parseInt(b['updatedAt']) &&
+        _itemExtraSig(a) == _itemExtraSig(b);
   }
 
   /// Losslessly merges local and remote TaskDock items + tombstones.

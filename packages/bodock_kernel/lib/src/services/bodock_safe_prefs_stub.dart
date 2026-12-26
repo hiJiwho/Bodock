@@ -40,6 +40,8 @@ class BodockPrefsRecoveryEvent {
 
 /// Web / non-IO stub for [BodockSafePrefsGuard].
 class BodockSafePrefsGuard {
+  static bool hasSymlinkInHierarchySync(String filePath) => false;
+
   BodockSafePrefsGuard._();
 
   static const String defaultCompanyDir = 'com.launcher3';

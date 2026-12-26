@@ -35,6 +35,81 @@ enum AllAppsItemAction {
   uninstall,
 }
 
+/// Minimum viewport margin (logical px) kept around AOSP context popups.
+const double kAospPopupViewportMargin = 12.0;
+
+/// Computes an overlay-local [RelativeRect] anchored to [anchorContext]'s
+/// [RenderBox] (preferred), [anchorGlobalRect], or fallback [globalPosition].
+///
+/// Flips horizontally/vertically when the menu would overflow the overlay and
+/// clamps inside `[margin, overlaySize - margin]` so menus never drift off-screen
+/// or misalign under nested overlays / display scaling.
+RelativeRect computeAospPopupPosition(
+  BuildContext context, {
+  Offset? globalPosition,
+  BuildContext? anchorContext,
+  Rect? anchorGlobalRect,
+  Size? estimatedMenuSize,
+  double margin = kAospPopupViewportMargin,
+}) {
+  final overlayObj = Overlay.of(context).context.findRenderObject();
+  if (overlayObj is! RenderBox || !overlayObj.hasSize || !overlayObj.attached) {
+    final pos = globalPosition ?? Offset.zero;
+    return RelativeRect.fromLTRB(pos.dx, pos.dy, 0, 0);
+  }
+  final overlaySize = overlayObj.size;
+
+  Rect anchorRect;
+  final anchorObj = anchorContext?.findRenderObject();
+  if (anchorObj is RenderBox && anchorObj.hasSize && anchorObj.attached) {
+    final topLeft = anchorObj.localToGlobal(Offset.zero, ancestor: overlayObj);
+    final bottomRight = anchorObj.localToGlobal(
+      anchorObj.size.bottomRight(Offset.zero),
+      ancestor: overlayObj,
+    );
+    anchorRect = Rect.fromPoints(topLeft, bottomRight);
+  } else if (anchorGlobalRect != null) {
+    final topLeft = overlayObj.globalToLocal(anchorGlobalRect.topLeft);
+    final bottomRight = overlayObj.globalToLocal(anchorGlobalRect.bottomRight);
+    anchorRect = Rect.fromPoints(topLeft, bottomRight);
+  } else {
+    final raw = globalPosition ?? Offset.zero;
+    final local = overlayObj.globalToLocal(raw);
+    anchorRect = Rect.fromLTWH(local.dx, local.dy, 1, 1);
+  }
+
+  final estW = estimatedMenuSize?.width ?? AospThemeTokens.popupWidth;
+  final estH = estimatedMenuSize?.height ?? (AospThemeTokens.popupRowHeight * 4);
+  final effectiveMargin = math.min(
+    margin,
+    math.min(overlaySize.width, overlaySize.height) / 4,
+  );
+
+  double left = anchorRect.left;
+  if (left + estW > overlaySize.width - effectiveMargin) {
+    left = anchorRect.right - estW;
+  }
+  final maxLeft = math.max(
+    effectiveMargin,
+    overlaySize.width - estW - effectiveMargin,
+  );
+  left = left.clamp(effectiveMargin, maxLeft);
+
+  double top = anchorRect.bottom;
+  if (top + estH > overlaySize.height - effectiveMargin) {
+    top = anchorRect.top - estH;
+  }
+  final maxTop = math.max(
+    effectiveMargin,
+    overlaySize.height - estH - effectiveMargin,
+  );
+  top = top.clamp(effectiveMargin, maxTop);
+
+  final right = math.max(effectiveMargin, overlaySize.width - (left + estW));
+  final bottom = math.max(effectiveMargin, overlaySize.height - (top + 1));
+  return RelativeRect.fromLTRB(left, top, right, bottom);
+}
+
 bool _isUninstallableSystemApp(LauncherItem item) {
   if (item.type != LauncherItemType.app) return false;
   final pkg = item.packageName;
@@ -49,11 +124,14 @@ bool _isUninstallableSystemApp(LauncherItem item) {
 Future<HomeOptionAction?> showHomeOptionsPopup(
   BuildContext context,
   Offset globalPosition,
-  LauncherVisualSettings settings,
-) {
+  LauncherVisualSettings settings, {
+  BuildContext? anchorContext,
+  Rect? anchorGlobalRect,
+}) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlay.size.width - 32.0));
   final popupMinWidth = math.min(AospThemeTokens.popupWidth, popupMaxWidth);
+  final estimatedSize = Size(popupMinWidth, AospThemeTokens.popupRowHeight * 6 + 16.0);
   return showMenu<HomeOptionAction>(
     context: context,
     color: settings.popupBackground,
@@ -65,9 +143,12 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
     ),
-    position: RelativeRect.fromRect(
-      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
-      Offset.zero & overlay.size,
+    position: computeAospPopupPosition(
+      context,
+      globalPosition: globalPosition,
+      anchorContext: anchorContext,
+      anchorGlobalRect: anchorGlobalRect,
+      estimatedMenuSize: estimatedSize,
     ),
     items: [
       _aospPopupItem(
@@ -122,8 +203,10 @@ Future<ItemOptionAction?> showItemContextPopup(
   BuildContext context,
   Offset globalPosition,
   LauncherItem item,
-  LauncherVisualSettings settings,
-) {
+  LauncherVisualSettings settings, {
+  BuildContext? anchorContext,
+  Rect? anchorGlobalRect,
+}) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   final items = <PopupMenuEntry<ItemOptionAction>>[
     if ((item.type == LauncherItemType.app ||
@@ -183,9 +266,15 @@ Future<ItemOptionAction?> showItemContextPopup(
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
     ),
-    position: RelativeRect.fromRect(
-      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
-      Offset.zero & overlay.size,
+    position: computeAospPopupPosition(
+      context,
+      globalPosition: globalPosition,
+      anchorContext: anchorContext,
+      anchorGlobalRect: anchorGlobalRect,
+      estimatedMenuSize: Size(
+        popupMinWidth,
+        items.length * AospThemeTokens.popupRowHeight + 16.0,
+      ),
     ),
     items: items,
   );
@@ -197,10 +286,17 @@ Future<AllAppsItemAction?> showAllAppsItemPopup(
   Offset globalPosition,
   LauncherVisualSettings settings, {
   LauncherItem? item,
+  BuildContext? anchorContext,
+  Rect? anchorGlobalRect,
 }) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlay.size.width - 32.0));
   final popupMinWidth = math.min(AospThemeTokens.popupWidth, popupMaxWidth);
+  final itemCount = (item != null && _isUninstallableSystemApp(item)) ? 4 : 3;
+  final estimatedSize = Size(
+    popupMinWidth,
+    itemCount * AospThemeTokens.popupRowHeight + 16.0,
+  );
   return showMenu<AllAppsItemAction>(
     context: context,
     color: settings.popupBackground,
@@ -212,9 +308,12 @@ Future<AllAppsItemAction?> showAllAppsItemPopup(
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
     ),
-    position: RelativeRect.fromRect(
-      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
-      Offset.zero & overlay.size,
+    position: computeAospPopupPosition(
+      context,
+      globalPosition: globalPosition,
+      anchorContext: anchorContext,
+      anchorGlobalRect: anchorGlobalRect,
+      estimatedMenuSize: estimatedSize,
     ),
     items: [
       _aospPopupItem(

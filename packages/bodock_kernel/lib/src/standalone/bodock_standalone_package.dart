@@ -272,12 +272,14 @@ class BodockStandaloneBdmSource {
         final client = httpClient ?? http.Client();
         try {
           var currentUri = resolved;
+          final seenUris = <String>{currentUri.toString()};
           late http.StreamedResponse streamed;
           var redirects = 0;
           while (true) {
             final request = http.Request('GET', currentUri)
               ..followRedirects = false
-              ..maxRedirects = 0;
+              ..maxRedirects = 0
+              ..headers['Accept-Encoding'] = 'identity';
             streamed = await client.send(request).timeout(requestTimeout);
 
             // Re-validate final request URI in case an underlying platform
@@ -313,7 +315,14 @@ class BodockStandaloneBdmSource {
                 );
               }
               final nextRaw = currentUri.resolve(location).toString();
-              currentUri = resolveBdmUri(nextRaw, baseUri: currentUri);
+              final nextUri = resolveBdmUri(nextRaw, baseUri: currentUri);
+              if (!seenUris.add(nextUri.toString())) {
+                throw BodockBdmPackageException(
+                  code: BodockBdmPackageErrorCodes.fetchFailed,
+                  message: 'BDM URL 리다이렉트 순환이 감지되었습니다: $nextUri',
+                );
+              }
+              currentUri = nextUri;
               continue;
             }
             break;

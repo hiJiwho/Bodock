@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import '../services/bodock_tbp_link_service.dart';
 import '../services/bodock_tbp_link_store.dart';
-import 'dart:io';
+import 'dart:io' hide BytesBuilder;
+import 'dart:typed_data';
 import 'dart:math';
 
 import 'package:archive/archive.dart';
@@ -550,18 +551,29 @@ class BodockModuleManager extends ChangeNotifier {
       return raw;
     }
     try {
-      final decoded = gzip.decode(raw);
-      if (decoded.length > maxDecompressedBytes) {
-        throw FormatException(
-          'gzip 압축 해제 크기(${decoded.length}바이트)가 허용 한도($maxDecompressedBytes바이트)를 초과했습니다.',
-        );
-      }
-      return Uint8List.fromList(decoded);
+      final builder = BytesBuilder(copy: false);
+      var total = 0;
+      final boundedSink = _BoundedGzipByteSink(
+        maxBytes: maxDecompressedBytes,
+        onChunk: (chunk) {
+          total += chunk.length;
+          if (total > maxDecompressedBytes) {
+            throw FormatException(
+              'gzip 압축 해제 크기($total바이트)가 허용 한도($maxDecompressedBytes바이트)를 초과했습니다.',
+            );
+          }
+          builder.add(chunk);
+        },
+      );
+      final inSink = gzip.decoder.startChunkedConversion(boundedSink);
+      inSink.add(raw);
+      inSink.close();
+      return builder.takeBytes();
     } on FormatException {
       rethrow;
     } catch (e) {
       debugPrint('[BodockModuleManager] gzip binary decompression failed: $e');
-      return raw;
+      throw FormatException('손상되거나 잘린 gzip 바이너리 응답입니다: $e');
     }
   }
 
@@ -955,9 +967,13 @@ class BodockModuleManager extends ChangeNotifier {
     final entries = List<MapEntry<String, BodockModuleManifest>>.from(
       _installed.entries,
     );
+    final checkedEntries = <String, BodockModuleManifest>{};
     for (final entry in entries) {
       final mod = entry.value;
       final canonical = BodockModuleIds.canonicalize(mod.id);
+      if (_inFlightModuleOps.containsKey(canonical)) {
+        continue;
+      }
       if (bodockIsNativeIntegratedModule(canonical) && !mod.isService) {
         continue;
       }
@@ -978,16 +994,28 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
       if (missing) {
-        missingIds.add(entry.key);
+        if (!_inFlightModuleOps.containsKey(canonical) &&
+            identical(_installed[entry.key], entry.value)) {
+          missingIds.add(entry.key);
+          checkedEntries[entry.key] = entry.value;
+        }
       }
     }
     if (pruneMissing && missingIds.isNotEmpty) {
+      var prunedAny = false;
       for (final id in missingIds) {
-        _installed.remove(id);
+        final canonical = BodockModuleIds.canonicalize(id);
+        if (_inFlightModuleOps.containsKey(canonical)) continue;
+        if (identical(_installed[id], checkedEntries[id])) {
+          _installed.remove(id);
+          prunedAny = true;
+        }
       }
-      _installedModulesVersion++;
-      await _persistInstalled();
-      _safeNotifyListeners();
+      if (prunedAny) {
+        _installedModulesVersion++;
+        await _persistInstalled();
+        _safeNotifyListeners();
+      }
     }
     return missingIds;
   }
@@ -1125,6 +1153,9 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
       bytes = _maybeDecompressGzipBinaryPackage(resp);
+      if (bytes.isEmpty) {
+        throw FormatException('모듈(${manifest.id}) 다운로드 응답이 비어 있습니다.');
+      }
       final stageContentType =
           (resp.headers['content-type'] ?? '').toLowerCase();
       if (!_hasValidBinaryPackageMagic(bytes) &&
@@ -2014,6 +2045,7 @@ class BodockModuleManager extends ChangeNotifier {
   Future<String?>? _classroomAuthInFlight;
   int _classroomAuthGeneration = 0;
   String? _classroomAuthErrorCode;
+  bool _lastRefreshTransientNetworkError = false;
   bool _classroomAuthNeedsRelogin = false;
   bool _rootBootstrapExecuted = false;
   DateTime? _lastClassroomCheckInAt;
@@ -2190,11 +2222,13 @@ class BodockModuleManager extends ChangeNotifier {
           return null;
         }
         if (session != null && session.idToken.isNotEmpty) {
+          _lastRefreshTransientNetworkError = false;
           _classroomAuthIdentityKey = identityKey;
           setClassroomAuthIdToken(session.idToken, session: session);
           return session.idToken;
         }
         final errCode = svc.lastAuthErrorCode;
+        _lastRefreshTransientNetworkError = errCode == 'NETWORK_ERROR';
         if (errCode != null && errCode != 'NETWORK_ERROR') {
           _classroomAuthErrorCode = errCode;
           if (svc.isNonRetryableAuthFailure ||
@@ -2639,7 +2673,7 @@ class BodockModuleManager extends ChangeNotifier {
       final updatedKst = _parseUpdatedAtToKst(cached['updatedAt']);
       if (updatedKst != null) {
         final updatedDay =
-            DateTime(updatedKst.year, updatedKst.month, updatedKst.day);
+            DateTime.utc(updatedKst.year, updatedKst.month, updatedKst.day);
         if (updatedDay.isBefore(monday)) return true;
       }
       return false;
@@ -4658,6 +4692,9 @@ class BodockModuleManager extends ChangeNotifier {
           _rtdbAuthErrorLogged = false;
           _rtdbUnauthorizedPaths.clear();
           _pendingRtdbWrites.clear();
+          _classroomTasks.clear();
+          _classroomTaskTombstones.clear();
+          _lastRefreshTransientNetworkError = false;
           await _removeAuthSessionKv();
           await syscalls.kvRemove('sys-auth', 'class_drive_token');
           await syscalls.kvRemove('sys-auth', 'teacher_drive_token');
@@ -4784,7 +4821,9 @@ class BodockModuleManager extends ChangeNotifier {
                   status = resp['status'] as int? ?? 500;
                 }
               }
-              if (status == 401) {
+              if (status == 401 &&
+                  !_lastRefreshTransientNetworkError &&
+                  _classroomAuthErrorCode != 'NETWORK_ERROR') {
                 _sysRtdbAuthBlocked = true;
                 if (!_rtdbAuthErrorLogged) {
                   _rtdbAuthErrorLogged = true;
@@ -4859,7 +4898,9 @@ class BodockModuleManager extends ChangeNotifier {
               if (shouldQueue) {
                 _enqueuePendingRtdbWrite(path, 'PUT', value);
               }
-              if (status == 401) {
+              if (status == 401 &&
+                  !_lastRefreshTransientNetworkError &&
+                  _classroomAuthErrorCode != 'NETWORK_ERROR') {
                 _sysRtdbAuthBlocked = true;
                 _classroomAuthNeedsRelogin = true;
                 _safeNotifyListeners();
@@ -4937,7 +4978,9 @@ class BodockModuleManager extends ChangeNotifier {
               }
               final isEatCallPath =
                   path.startsWith('eat_calls/') || path.startsWith('meal_calls/');
-              if (status == 401) {
+              if (status == 401 &&
+                  !_lastRefreshTransientNetworkError &&
+                  _classroomAuthErrorCode != 'NETWORK_ERROR') {
                 if (!isEatCallPath) {
                   _sysRtdbAuthBlocked = true;
                 }
@@ -4958,6 +5001,9 @@ class BodockModuleManager extends ChangeNotifier {
             }
             return {'ok': false, 'status': status};
           } catch (e) {
+            if (_disposed || patchAuthGen != _classroomAuthGeneration) {
+              return {'ok': false, 'staleSession': true, 'status': 0};
+            }
             connectivity.reportFailure(source: 'rtdb', error: e);
             _enqueuePendingRtdbWrite(path, 'PATCH', value);
             return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
@@ -5002,7 +5048,9 @@ class BodockModuleManager extends ChangeNotifier {
               if (shouldQueue) {
                 _enqueuePendingRtdbWrite(path, 'DELETE', null);
               }
-              if (status == 401) {
+              if (status == 401 &&
+                  !_lastRefreshTransientNetworkError &&
+                  _classroomAuthErrorCode != 'NETWORK_ERROR') {
                 _sysRtdbAuthBlocked = true;
                 _classroomAuthNeedsRelogin = true;
                 _safeNotifyListeners();
@@ -5021,6 +5069,9 @@ class BodockModuleManager extends ChangeNotifier {
             }
             return {'ok': false, 'status': status};
           } catch (e) {
+            if (_disposed || removeAuthGen != _classroomAuthGeneration) {
+              return {'ok': false, 'staleSession': true, 'status': 0};
+            }
             connectivity.reportFailure(source: 'rtdb', error: e);
             _enqueuePendingRtdbWrite(path, 'DELETE', null);
             return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
@@ -7372,21 +7423,22 @@ class BodockModuleManager extends ChangeNotifier {
     }
     final offset = (params['offset'] as num?)?.toInt() ?? 0;
     final now = _currentNow();
+    final kstNow = _normalizeToKst(now);
     final forceRefresh = params['forceRefresh'] == true;
-    final rawWeekday = (params['weekday'] as num?)?.toInt() ?? now.weekday;
+    final rawWeekday = (params['weekday'] as num?)?.toInt() ?? kstNow.weekday;
     final isWeekend =
         rawWeekday == DateTime.saturday || rawWeekday == DateTime.sunday;
     final weekday = isWeekend ? 1 : rawWeekday.clamp(1, 5);
     final todayIsWeekend =
-        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+        kstNow.weekday == DateTime.saturday || kstNow.weekday == DateTime.sunday;
     final todayExpectedWeekday =
-        todayIsWeekend ? 1 : now.weekday.clamp(1, 5);
+        todayIsWeekend ? 1 : kstNow.weekday.clamp(1, 5);
     final isOwnCurrentTimetable = offset == 0 &&
         grade == _grade &&
         classNo == _classNo &&
         weekday == todayExpectedWeekday;
-    final targetWeekBase =
-        DateTime(now.year, now.month, now.day).add(Duration(days: offset * 7));
+    final targetWeekBase = DateTime.utc(kstNow.year, kstNow.month, kstNow.day)
+        .add(Duration(days: offset * 7));
     final targetWeekMonday =
         targetWeekBase.subtract(Duration(days: targetWeekBase.weekday - 1));
     final targetWeekFromYmd = _formatYmd(targetWeekMonday);
@@ -9134,17 +9186,27 @@ class BodockModuleManager extends ChangeNotifier {
   /// - For 2nd-party URL-only modules (when `downloadUrl` is empty or `url` is set),
   ///   registers directly in `_installed` without requiring a `.bodock` zip download.
   /// - Otherwise downloads, verifies SHA-256, and unpacks the `.bodock` zip bundle.
+  Future<void> _persistUninstalledChain = Future<void>.value();
+
+  Future<void> _persistUserUninstalledIds() {
+    final snapshot = _userUninstalledIds.toList()..sort();
+    _persistUninstalledChain = _persistUninstalledChain.then((_) async {
+      try {
+        final prefs = await BodockSafePrefsGuard.safeGetInstance();
+        if (prefs != null) {
+          await prefs.setStringList(_uninstalledPrefKey, snapshot);
+        }
+      } catch (e) {
+        debugPrint('[BodockModuleManager] persist uninstall tombstones failed: $e');
+      }
+    });
+    return _persistUninstalledChain;
+  }
+
   void _commitInstalledModule(BodockModuleManifest branded) {
     final canonical = BodockModuleIds.canonicalize(branded.id);
     if (_userUninstalledIds.remove(canonical)) {
-      unawaited(SharedPreferences.getInstance().then((prefs) async {
-        await prefs.setStringList(
-          _uninstalledPrefKey,
-          _userUninstalledIds.toList()..sort(),
-        );
-      }).catchError((Object e) {
-        debugPrint('[BodockModuleManager] clear uninstall tombstone failed: $e');
-      }));
+      unawaited(_persistUserUninstalledIds());
     }
     _installed.removeWhere(
       (k, _) => k != branded.id && BodockModuleIds.canonicalize(k) == canonical,
@@ -10131,7 +10193,8 @@ class BodockModuleManager extends ChangeNotifier {
     return _runSerializedModuleOp(id, () async {
       final canonical = BodockModuleIds.canonicalize(id);
       final existing = _installed[id] ?? _installed[canonical];
-      if (existing != null && existing.isService) {
+      if ((existing?.isService ?? false) ||
+          BodockModuleIds.isSystemModule(canonical)) {
         throw StateError('시스템 모듈($id)은 제거할 수 없습니다. 스토어에서 업데이트만 가능합니다.');
       }
       if (kIsWeb) {
@@ -10170,15 +10233,7 @@ class BodockModuleManager extends ChangeNotifier {
         _availableUpdates.remove(k);
       }
       _userUninstalledIds.add(canonical);
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setStringList(
-          _uninstalledPrefKey,
-          _userUninstalledIds.toList()..sort(),
-        );
-      } catch (e) {
-        debugPrint('[BodockModuleManager] persist uninstall tombstone failed: $e');
-      }
+      await _persistUserUninstalledIds();
       _installedModulesVersion++;
       await _persistInstalled();
       notifyListeners();
@@ -10204,6 +10259,11 @@ class BodockModuleManager extends ChangeNotifier {
       final total = targetIds.length;
       for (var i = 0; i < total; i++) {
         final id = targetIds[i];
+        final canonical = BodockModuleIds.canonicalize(id);
+        if (_userUninstalledIds.contains(canonical) &&
+            !BodockModuleIds.isSystemModule(canonical)) {
+          continue;
+        }
         final remote = reg.modules.where((m) => m.id == id).firstOrNull;
         if (remote == null) continue;
         final current = _installed[id];
@@ -12152,7 +12212,13 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         _classroomTasksVersion++;
         _safeNotifyListeners();
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockModuleManager] loadClassroomTasks failed: $e');
+      if (_disposed ||
+          authGen != _classroomAuthGeneration ||
+          pathKey != classTasksRtdbPath) {
+        return classroomTasks;
+      }
       _classTasksOfflineFallback = true;
       _classroomTasksVersion++;
       _safeNotifyListeners();
@@ -14816,3 +14882,19 @@ Future<http.Response> runWithEphemeralHttpClientForTest(
   Future<http.Response> Function(http.Client client) request,
 ) =>
     _runWithEphemeralHttpClient(injected, timeout, request);
+
+class _BoundedGzipByteSink implements Sink<List<int>> {
+  _BoundedGzipByteSink({
+    required this.maxBytes,
+    required this.onChunk,
+  });
+
+  final int maxBytes;
+  final void Function(List<int> chunk) onChunk;
+
+  @override
+  void add(List<int> data) => onChunk(data);
+
+  @override
+  void close() {}
+}

@@ -144,7 +144,7 @@ class BodockSafePrefsGuard {
       final trimmed = rawIso.trim();
       final hasTz = trimmed.endsWith('Z') ||
           trimmed.endsWith('z') ||
-          RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(trimmed);
+          RegExp(r'[+-]\d{2}(?::?\d{2})?$').hasMatch(trimmed);
       final parsed = DateTime.tryParse(hasTz ? trimmed : '${trimmed}Z');
       if (parsed != null) return parsed.toUtc().millisecondsSinceEpoch;
     }
@@ -172,22 +172,41 @@ class BodockSafePrefsGuard {
     return splitMtime.isAfter(canonicalMtime);
   }
 
+  static String _stripTrailingSeparators(String path) {
+    var out = path;
+    while (out.length > 1 && (out.endsWith('/') || out.endsWith('\\'))) {
+      // Preserve Windows drive roots such as `C:\` or `C:/`.
+      if (out.length == 3 && out[1] == ':') break;
+      out = out.substring(0, out.length - 1);
+    }
+    return out;
+  }
+
+  /// Returns `true` if [filePath] or any ancestor directory is a symlink.
+  /// Strips trailing path separators, fails closed if depth limit is exceeded,
+  /// and allows macOS OS-managed `/var`, `/tmp`, and `/etc` root symlinks.
+  static bool hasSymlinkInHierarchySync(String filePath) =>
+      _hasSymlinkInHierarchySync(filePath);
+
   static bool _hasSymlinkInHierarchySync(String filePath) {
     try {
-      var current = File(filePath).absolute.path;
+      var current = _stripTrailingSeparators(File(filePath).absolute.path);
       for (var depth = 0; depth < 64; depth++) {
-        if (FileSystemEntity.isLinkSync(current)) {
+        final isMacOsSystemRootLink = Platform.isMacOS &&
+            (current == '/var' || current == '/tmp' || current == '/etc');
+        if (!isMacOsSystemRootLink && FileSystemEntity.isLinkSync(current)) {
           return true;
         }
-        final parent = Directory(current).parent.path;
-        if (parent == current || parent.isEmpty) break;
+        final parent = _stripTrailingSeparators(Directory(current).parent.path);
+        if (parent == current || parent.isEmpty) return false;
         current = parent;
       }
+      debugPrint('[BodockSafePrefs] symlink hierarchy depth limit exceeded ($filePath)');
+      return true;
     } catch (e) {
       debugPrint('[BodockSafePrefs] symlink hierarchy check failed ($filePath): $e');
       return true;
     }
-    return false;
   }
 
   static void _pruneOldQuarantineFilesSync(
@@ -228,6 +247,26 @@ class BodockSafePrefsGuard {
     return Platform.isWindows ? abs.toLowerCase() : abs;
   }
 
+  static Map<String, Object?> _deepMergeMaps(
+    Map<String, Object?> older,
+    Map<String, Object?> newer,
+  ) {
+    final result = Map<String, Object?>.from(older);
+    for (final entry in newer.entries) {
+      final prev = result[entry.key];
+      final next = entry.value;
+      if (prev is Map && next is Map) {
+        result[entry.key] = _deepMergeMaps(
+          prev.map((k, v) => MapEntry(k.toString(), v)),
+          next.map((k, v) => MapEntry(k.toString(), v)),
+        );
+      } else {
+        result[entry.key] = next;
+      }
+    }
+    return result;
+  }
+
   static void _mergeOobeProfileKey(
     Map<String, Object?> merged,
     Map<String, Object?> older,
@@ -236,9 +275,12 @@ class BodockSafePrefsGuard {
     const profileKey = 'flutter.bodock_oobe_profile_v1';
     final olderProfile = _decodeOobeProfileMap(older);
     final newerProfile = _decodeOobeProfileMap(newer);
+    if (olderProfile != null && newerProfile == null) {
+      merged[profileKey] = older[profileKey];
+      return;
+    }
     if (olderProfile == null || newerProfile == null) return;
-    final combined = Map<String, Object?>.from(olderProfile)
-      ..addAll(newerProfile);
+    final combined = _deepMergeMaps(olderProfile, newerProfile);
     if (newer[profileKey] is String) {
       merged[profileKey] = jsonEncode(combined);
     } else {
@@ -464,7 +506,7 @@ class BodockSafePrefsGuard {
     final base = '$filePath.corrupt-${_formatTimestamp(timestamp)}';
     if (!File(base).existsSync()) return base;
     for (var i = 1; i <= 999; i++) {
-      final candidate = '$base-$i';
+      final candidate = '$base-${i.toString().padLeft(3, '0')}';
       if (!File(candidate).existsSync()) return candidate;
     }
     return '$base-${timestamp.microsecondsSinceEpoch}';
@@ -487,7 +529,7 @@ class BodockSafePrefsGuard {
     if (!writeRecoveryLog) return;
     try {
       final logPath = recoveryLogPath ?? _defaultRecoveryLogPath(event.filePath);
-      if (FileSystemEntity.isLinkSync(logPath)) return;
+      if (_hasSymlinkInHierarchySync(logPath)) return;
       final logFile = File(logPath);
       if (!logFile.parent.existsSync()) {
         logFile.parent.createSync(recursive: true);
@@ -518,6 +560,10 @@ class BodockSafePrefsGuard {
     bool writeRecoveryLog = true,
     String? recoveryLogPath,
   }) {
+    if (_hasSymlinkInHierarchySync(filePath)) {
+      debugPrint('[BodockSafePrefs] refusing validateAndQuarantineFileSync through symlink: $filePath');
+      return null;
+    }
     final file = File(filePath);
     if (!file.existsSync()) return null;
 
