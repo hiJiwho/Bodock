@@ -5,7 +5,6 @@ import 'package:bodock_class/models/launcher_item.dart';
 import 'package:bodock_class/theme/aosp_theme.dart';
 import 'package:bodock_class/widgets/aosp_wallpaper.dart';
 import 'package:bodock_class/widgets/folder_dialog.dart';
-import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
