@@ -479,7 +479,7 @@ void main() {
     test('bodock_pen_dock_export handles invalid pageGap and strips control chars', () {
       final svg = buildBodockPenAllPagesSvg(
         pages: [const []],
-        background: BodockPenBackground.blank,
+        background: BodockPenBackground.white,
         pageGap: double.nan,
         title: 'Test\x00<"&>',
       );
