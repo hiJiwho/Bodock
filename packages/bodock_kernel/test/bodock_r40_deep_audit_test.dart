@@ -364,4 +364,73 @@ void main() {
       expect((weekly['1'] as List).length, 1);
     });
   });
+
+
+  group('R40 Slot3 Kernel regressions (S3-02 & S3-03)', () {
+    test('S3-02: BodockNativeWindowLauncher refuses detached OS sub-window for store', () async {
+      final res1 = await BodockNativeWindowLauncher.launch(moduleId: 'store');
+      final res2 = await BodockNativeWindowLauncher.launch(moduleId: 'sys-store');
+      expect(res1.launched, isFalse);
+      expect(res2.launched, isFalse);
+    });
+
+    test('S3-03: migrateSplitProductPrefsSync migrates R38/R39 Bodock prefs without overwriting existing Bo-dock prefs', () {
+      final tmp = Directory.systemTemp.createTempSync('bodock_s303_');
+      addTearDown(() {
+        if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+      });
+      final canonical = '${tmp.path}/com.launcher3/Bo-dock/shared_preferences.json';
+      final split = '${tmp.path}/com.launcher3/Bodock/shared_preferences.json';
+      File(split).parent.createSync(recursive: true);
+      File(split).writeAsStringSync('{"flutter.bodock_oobe_profile_v1":"{\"oobeCompleted\":true,\"schoolName\":\"테스트고\"}"}');
+
+      // Case 1: Canonical missing -> migrates from split Bodock dir.
+      final migrated = BodockSafePrefsGuard.migrateSplitProductPrefsSync(
+        canonicalPrefsPath: canonical,
+        splitPrefsPath: split,
+      );
+      expect(migrated, isTrue);
+      expect(File(canonical).existsSync(), isTrue);
+      expect(File(canonical).readAsStringSync(), contains('테스트고'));
+
+      // Case 2: Canonical already exists with valid user data -> never overwritten!
+      File(canonical).writeAsStringSync('{"flutter.bodock_oobe_profile_v1":"{\"oobeCompleted\":true,\"schoolName\":\"기존12-23학교\"}"}');
+      final overwritten = BodockSafePrefsGuard.migrateSplitProductPrefsSync(
+        canonicalPrefsPath: canonical,
+        splitPrefsPath: split,
+      );
+      expect(overwritten, isFalse);
+      expect(File(canonical).readAsStringSync(), contains('기존12-23학교'));
+    });
+
+    test('S3-03: parseOobeCompletedFlag and legacy top-level oobeCompleted fallback', () async {
+      expect(BodockModuleManager.parseOobeCompletedFlag(true), isTrue);
+      expect(BodockModuleManager.parseOobeCompletedFlag('true'), isTrue);
+      expect(BodockModuleManager.parseOobeCompletedFlag(1), isTrue);
+      expect(BodockModuleManager.parseOobeCompletedFlag(false), isFalse);
+      expect(BodockModuleManager.parseOobeCompletedFlag('false'), isFalse);
+      expect(BodockModuleManager.parseOobeCompletedFlag(null), isNull);
+
+      // Profile without oobeCompleted field + top-level oobeCompleted=true -> completed!
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'bodock_oobe_profile_v1': '{"role":"class","schoolName":"기존학교"}',
+        'oobeCompleted': true,
+      });
+      final mgr1 = BodockModuleManager();
+      await mgr1.loadLocalState();
+      expect(mgr1.oobeCompleted, isTrue);
+      expect(mgr1.schoolName, '기존학교');
+      mgr1.dispose();
+
+      // Explicit oobeCompleted=false in profile (after resetOobeProfile) must NOT be overridden.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'bodock_oobe_profile_v1': '{"role":"class","oobeCompleted":false}',
+        'oobeCompleted': true,
+      });
+      final mgr2 = BodockModuleManager();
+      await mgr2.loadLocalState();
+      expect(mgr2.oobeCompleted, isFalse);
+      mgr2.dispose();
+    });
+  });
 }

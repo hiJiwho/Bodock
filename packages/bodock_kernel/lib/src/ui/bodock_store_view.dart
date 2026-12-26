@@ -1,4 +1,4 @@
-import 'dart:async' show FutureOr;
+import 'dart:async' show FutureOr, unawaited;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -16,6 +16,7 @@ import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_modal_overlay_registry.dart';
 import 'bodock_module_launcher.dart';
 
 /// Bodock Module Store & Central Update Manager — used in unified Bodock.
@@ -78,7 +79,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _loading = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_refresh());
+      }
+    });
   }
 
   @override
@@ -579,7 +585,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       _error = null;
     });
     try {
-      await widget.manager.checkAllUpdates();
+      await widget.manager
+          .checkAllUpdates()
+          .timeout(const Duration(seconds: 12));
     } catch (e) {
       if (mounted && seq == _refreshSeq) {
         _error = '레지스트리를 불러오지 못했습니다: $e';
@@ -1176,8 +1184,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           return CallbackShortcuts(
             bindings: <ShortcutActivator, VoidCallback>{
               if (widget.onClose != null)
-                const SingleActivator(LogicalKeyboardKey.escape):
-                    widget.onClose!,
+                const SingleActivator(LogicalKeyboardKey.escape): () {
+                  if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;
+                  final route = ModalRoute.of(context);
+                  if (route != null && !route.isCurrent) return;
+                  widget.onClose!();
+                },
               const SingleActivator(LogicalKeyboardKey.pageDown): () =>
                   _scrollByPage(_activeScrollController, direction: 1),
               const SingleActivator(LogicalKeyboardKey.pageUp): () =>

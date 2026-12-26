@@ -1035,6 +1035,32 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _recentModulesPrefKey = 'bodock_recent_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
   static const String _oobeProfilePrefKey = 'bodock_oobe_profile_v1';
+
+  /// S3-03: Parses legacy/mixed OOBE completion flags (`bool`, `1`, `'true'`).
+  @visibleForTesting
+  static bool? parseOobeCompletedFlag(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    if (raw is String) {
+      final norm = raw.trim().toLowerCase();
+      if (norm == 'true' || norm == '1' || norm == 'yes') return true;
+      if (norm == 'false' || norm == '0' || norm == 'no') return false;
+    }
+    return null;
+  }
+
+  static bool _resolveLegacyOobeFallback(SharedPreferences prefs) {
+    for (final key in const <String>[
+      'oobeCompleted',
+      'bodock_oobe_completed',
+      'oobe_completed',
+    ]) {
+      final parsed = parseOobeCompletedFlag(prefs.get(key));
+      if (parsed == true) return true;
+    }
+    return false;
+  }
   static const String _lowSpecModePrefKey = 'bodock_low_spec_mode_v1';
   static const String _sysSchoolProfileKvKey = 'sys_school_profile_v1';
   static const String _sysAuthSessionMirrorKey = 'sys_auth_session_v1';
@@ -4004,10 +4030,13 @@ class BodockModuleManager extends ChangeNotifier {
           _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
           _teacherId = decoded['teacherId']?.toString() ?? '';
           _schoolCode = decoded['schoolCode']?.toString() ?? '';
-          _oobeCompleted = decoded['oobeCompleted'] == true;
+          final parsedOobe = parseOobeCompletedFlag(decoded['oobeCompleted']);
+          _oobeCompleted = parsedOobe ?? _resolveLegacyOobeFallback(prefs);
         } catch (err) {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
+      } else if (_resolveLegacyOobeFallback(prefs)) {
+        _oobeCompleted = true;
       }
 
       final loadedTimetable =
@@ -4108,7 +4137,8 @@ class BodockModuleManager extends ChangeNotifier {
           _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
           _teacherId = decoded['teacherId']?.toString() ?? '';
           _schoolCode = decoded['schoolCode']?.toString() ?? '';
-          _oobeCompleted = decoded['oobeCompleted'] == true;
+          final parsedOobe = parseOobeCompletedFlag(decoded['oobeCompleted']);
+          _oobeCompleted = parsedOobe ?? _resolveLegacyOobeFallback(prefs);
           await syscalls.kvSet(
             'sys-school',
             _sysSchoolProfileKvKey,
@@ -4117,6 +4147,8 @@ class BodockModuleManager extends ChangeNotifier {
         } catch (err) {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
+      } else if (_resolveLegacyOobeFallback(prefs)) {
+        _oobeCompleted = true;
       }
 
       final loadedTimetable =

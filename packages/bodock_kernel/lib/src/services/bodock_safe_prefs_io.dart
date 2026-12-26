@@ -51,6 +51,7 @@ class BodockSafePrefsGuard {
 
   static const String defaultCompanyDir = 'com.launcher3';
   static const String defaultProductDir = 'Bo-dock';
+  static const String splitProductDir = 'Bodock';
   static const String defaultPrefsFileName = 'shared_preferences.json';
   static const String defaultRecoveryLogFileName =
       'shared_preferences_recovery.log';
@@ -73,12 +74,13 @@ class BodockSafePrefsGuard {
     _recoveryHistory.clear();
   }
 
-  /// Resolves `%APPDATA%\com.launcher3\Bo-dock\shared_preferences.json` on
+  /// Resolves `%APPDATA%\com.launcher3\<productDir>\shared_preferences.json` on
   /// Windows. Returns `null` on non-Windows platforms (unless [forceWindows] is
   /// set for testing) or when `APPDATA` is missing/empty.
   static String? resolveDefaultWindowsPrefsPath({
     Map<String, String>? envOverride,
     bool forceWindows = false,
+    String productDir = defaultProductDir,
   }) {
     if (!forceWindows && !Platform.isWindows) return null;
     final env = envOverride ?? Platform.environment;
@@ -87,7 +89,57 @@ class BodockSafePrefsGuard {
     final sep = appData.contains('\\') ? '\\' : Platform.pathSeparator;
     final normalized =
         appData.endsWith('\\') || appData.endsWith('/') ? appData.substring(0, appData.length - 1) : appData;
-    return '$normalized$sep$defaultCompanyDir$sep$defaultProductDir$sep$defaultPrefsFileName';
+    return '$normalized$sep$defaultCompanyDir$sep$productDir$sep$defaultPrefsFileName';
+  }
+
+  /// S3-03: Migrates a valid `shared_preferences.json` created under the
+  /// temporary R38/R39 `Bodock` product directory back into the canonical
+  /// `Bo-dock` directory when the canonical file is missing or lacks an OOBE
+  /// profile, without ever overwriting an existing valid canonical profile.
+  static bool migrateSplitProductPrefsSync({
+    String? canonicalPrefsPath,
+    String? splitPrefsPath,
+  }) {
+    try {
+      final canonicalPath =
+          canonicalPrefsPath ?? resolveDefaultWindowsPrefsPath();
+      final splitPath = splitPrefsPath ??
+          resolveDefaultWindowsPrefsPath(productDir: splitProductDir);
+      if (canonicalPath == null ||
+          canonicalPath.isEmpty ||
+          splitPath == null ||
+          splitPath.isEmpty ||
+          canonicalPath == splitPath) {
+        return false;
+      }
+      final splitFile = File(splitPath);
+      if (!splitFile.existsSync()) return false;
+      final splitBytes = splitFile.readAsBytesSync();
+      if (inspectCorruptionReason(splitBytes) != null) return false;
+
+      final canonicalFile = File(canonicalPath);
+      if (canonicalFile.existsSync()) {
+        final canonicalBytes = canonicalFile.readAsBytesSync();
+        if (inspectCorruptionReason(canonicalBytes) == null) {
+          final decoded = jsonDecode(utf8.decode(canonicalBytes));
+          if (decoded is Map && decoded.isNotEmpty) {
+            return false;
+          }
+        }
+      }
+
+      canonicalFile.parent.createSync(recursive: true);
+      final tmpFile = File('$canonicalPath.migrate.tmp');
+      tmpFile.writeAsBytesSync(splitBytes, flush: true);
+      if (canonicalFile.existsSync()) {
+        canonicalFile.deleteSync();
+      }
+      tmpFile.renameSync(canonicalPath);
+      return true;
+    } catch (e) {
+      debugPrint('[BodockSafePrefs] migrateSplitProductPrefsSync error: $e');
+      return false;
+    }
   }
 
   /// Inspects raw bytes of a `shared_preferences.json` file.
@@ -297,6 +349,9 @@ class BodockSafePrefsGuard {
     try {
       final path = prefsPathOverride ?? resolveDefaultWindowsPrefsPath();
       if (path == null || path.isEmpty) return null;
+      if (prefsPathOverride == null) {
+        migrateSplitProductPrefsSync(canonicalPrefsPath: path);
+      }
       return validateAndQuarantineFileSync(
         path,
         now: now,

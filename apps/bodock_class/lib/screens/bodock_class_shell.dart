@@ -810,24 +810,39 @@ class _BodockClassShellState extends State<BodockClassShell>
     }
   }
 
+  bool _storeDialogOpen = false;
+
   void _openStore() {
-    if (!mounted) return;
+    if (!mounted || _storeDialogOpen) return;
+    _storeDialogOpen = true;
     showDialog<void>(
-      context: context,
+      context: _launchContext,
       barrierDismissible: true,
       barrierColor: Colors.black54,
       builder: (storeCtx) {
         final size = MediaQuery.sizeOf(storeCtx);
         final dialogW = (size.width * 0.92).clamp(320.0, 1240.0);
         final dialogH = (size.height * 0.88).clamp(420.0, 820.0);
+        void handleStoreEscape() {
+          if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;
+          final route = ModalRoute.of(storeCtx);
+          if (route != null && !route.isCurrent) return;
+          Navigator.of(storeCtx).maybePop();
+        }
         return CallbackShortcuts(
           bindings: <ShortcutActivator, VoidCallback>{
-            const SingleActivator(LogicalKeyboardKey.escape): () {
-              Navigator.of(storeCtx).maybePop();
-            },
+            const SingleActivator(LogicalKeyboardKey.escape): handleStoreEscape,
           },
           child: Focus(
             autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                handleStoreEscape();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
             child: Dialog(
               backgroundColor: Colors.transparent,
               insetPadding: const EdgeInsets.all(16),
@@ -883,7 +898,10 @@ class _BodockClassShellState extends State<BodockClassShell>
           ),
         );
       },
-    );
+    ).whenComplete(() {
+      _storeDialogOpen = false;
+      if (mounted) _restoreShellFocus();
+    });
   }
 
   Future<Map<String, dynamic>> _loadSchoolProfileMap() async {

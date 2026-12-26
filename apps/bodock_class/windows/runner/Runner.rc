@@ -95,7 +95,9 @@ BEGIN
             VALUE "InternalName", "Bo-dock" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.launcher3. All rights reserved." "\0"
             VALUE "OriginalFilename", "Bo-dock.exe" "\0"
-            VALUE "ProductName", "Bodock" "\0"
+            // Functional identifier: path_provider_windows / shared_preferences_windows
+            // resolves %APPDATA%\<CompanyName>\<ProductName>\shared_preferences.json.
+            VALUE "ProductName", "Bo-dock" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

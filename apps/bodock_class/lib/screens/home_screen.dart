@@ -224,6 +224,67 @@ class HomeScreen extends StatefulWidget {
     return specs;
   }
 
+  /// S3-01: Seeds default classroom Bento widgets on a clean install while
+  /// clearing the colliding default-seeded `PenDock · 칠판 판서` shortcut
+  /// (PenDock remains pinned in Hotseat) so 15x9 page 0 lands at 135/135.
+  @visibleForTesting
+  static Future<({EngineWorkspaceState state, bool seededAny})>
+      seedClassroomBentoWidgets(
+    LauncherEngineClient engine,
+    EngineWorkspaceState initialState,
+    BodockModuleManager? manager,
+  ) async {
+    var state = initialState;
+    final autoWidgets = HomeScreen.buildClassroomAutoWidgetSpecs(manager);
+    if (autoWidgets.isEmpty) {
+      return (state: state, seededAny: false);
+    }
+    final useExplicitBento = state.countX >= 15 && state.countY >= 9;
+    if (useExplicitBento) {
+      final collidingSeeds = state.items
+          .where((it) => (it.url ?? '').trim() == 'widget://bodock_pendock_shortcut')
+          .toList();
+      for (final seed in collidingSeeds) {
+        state = await engine.removeItem(seed.id);
+      }
+    }
+    final existingUrls = state.items
+        .map((it) => (it.url ?? '').trim())
+        .where((u) => u.isNotEmpty)
+        .toSet();
+    var seededAny = false;
+    for (final spec in autoWidgets) {
+      if (existingUrls.contains(spec.url)) continue;
+      final clampedSpanX = spec.spanX.clamp(1, state.countX);
+      final clampedSpanY = spec.spanY.clamp(1, state.countY);
+      final targetCellX =
+          useExplicitBento && spec.cellX + clampedSpanX <= state.countX
+              ? spec.cellX
+              : -1;
+      final targetCellY =
+          useExplicitBento && spec.cellY + clampedSpanY <= state.countY
+              ? spec.cellY
+              : -1;
+      state = await engine.addItem(
+        title: spec.title,
+        itemType: AospFavorites.itemTypeAppWidget,
+        screenId: state.screenOrder.isNotEmpty ? state.screenOrder.first : 0,
+        cellX: targetCellX,
+        cellY: targetCellY,
+        spanX: clampedSpanX,
+        spanY: clampedSpanY,
+        minSpanX: spec.minSpanX.clamp(1, clampedSpanX),
+        minSpanY: spec.minSpanY.clamp(1, clampedSpanY),
+        packageName: spec.packageName,
+        url: spec.url,
+        colorValue: spec.colorValue,
+      );
+      existingUrls.add(spec.url);
+      seededAny = true;
+    }
+    return (state: state, seededAny: seededAny);
+  }
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -496,49 +557,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
 
     if (savedLayout == null && !_isTeacherMode) {
-      final autoWidgets =
-          HomeScreen.buildClassroomAutoWidgetSpecs(widget.bodockManager);
-      if (autoWidgets.isNotEmpty) {
-        final existingUrls = state.items
-            .map((it) => (it.url ?? '').trim())
-            .where((u) => u.isNotEmpty)
-            .toSet();
-        var seededAny = false;
-        final useExplicitBento = state.countX >= 15 && state.countY >= 9;
-        for (final spec in autoWidgets) {
-          if (existingUrls.contains(spec.url)) continue;
-          final clampedSpanX = spec.spanX.clamp(1, state.countX);
-          final clampedSpanY = spec.spanY.clamp(1, state.countY);
-          final targetCellX = useExplicitBento &&
-                  spec.cellX + clampedSpanX <= state.countX
-              ? spec.cellX
-              : -1;
-          final targetCellY = useExplicitBento &&
-                  spec.cellY + clampedSpanY <= state.countY
-              ? spec.cellY
-              : -1;
-          state = await _engine.addItem(
-            title: spec.title,
-            itemType: AospFavorites.itemTypeAppWidget,
-            screenId: state.screenOrder.isNotEmpty ? state.screenOrder.first : 0,
-            cellX: targetCellX,
-            cellY: targetCellY,
-            spanX: clampedSpanX,
-            spanY: clampedSpanY,
-            minSpanX: spec.minSpanX.clamp(1, clampedSpanX),
-            minSpanY: spec.minSpanY.clamp(1, clampedSpanY),
-            packageName: spec.packageName,
-            url: spec.url,
-            colorValue: spec.colorValue,
-          );
-          existingUrls.add(spec.url);
-          seededAny = true;
-        }
-        if (seededAny) {
-          unawaited(_saveWorkspaceState(state, isLandscape: wantsVerticalBar));
-        }
-        if (!mounted) return;
+      final seeded = await HomeScreen.seedClassroomBentoWidgets(
+        _engine,
+        state,
+        widget.bodockManager,
+      );
+      state = seeded.state;
+      if (seeded.seededAny) {
+        unawaited(_saveWorkspaceState(state, isLandscape: wantsVerticalBar));
       }
+      if (!mounted) return;
     }
 
     final gridOption =
