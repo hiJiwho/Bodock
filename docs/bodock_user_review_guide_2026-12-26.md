@@ -8,7 +8,7 @@
 
 | 항목 | 확인 기준 | 비고 |
 | --- | --- | --- |
-| **기준 커밋** | **R41 `main@395b8749`** (PR #344 머지 완료)<br>+ **R42 심층 교차 감사 및 실사용 안정화 PR** (`fix/round42-deep-audit-stabilization`, 머지 승인 대기) | R38~R41 반영분 + R42 10축 교차 감사(일반화 SSoT·`Bo-dock`↔`Bodock` 양방향 세대 병합·ZIP/리다이렉트 보안·TBP/시간표/RTDB 세대 가드·인스톨러 롤백) 보강 기준 |
+| **기준 커밋** | **R41 `main@395b8749`** (PR #344 머지 완료)<br>+ **R42 심층 교차 감사 및 실사용 안정화 PR** (`fix/round42-deep-audit-stabilization`, 머지 승인 대기) | R38~R41 반영분 + R42 긴급 **R4-01**(클린 OOBE `.bodock` ZIP 매직바이트 우선 HTML 가드 + `Accept-Encoding: identity`) 및 10축 교차 감사(일반화 SSoT·`Bo-dock`↔`Bodock` 양방향 세대 병합·ZIP/리다이렉트 보안·TBP/시간표/RTDB 세대 가드·인스톨러 롤백) 보강 기준 |
 | **실행 산출물** | GitHub Releases (`hiJiwho/Bodock` · `hiJiwho/Bodock-releases` `latest` 태그):<br>• Windows 온라인 인스톨러: `BoDock-Install.exe` / `BoDock-Online-Installer.exe`<br>• Windows 포터블: `bodock-launcher-windows.zip` (내부 `launcher3_app.exe`), `bodock-standalone-windows.zip`<br>• Android: `bodock-launcher-android.apk`<br>• Standalone Web: `https://fast.bodock.753210.xyz/` 또는 `bodock-standalone-web.zip`<br>• macOS: `bodock-launcher-macos.zip`, `BoDock-Online-Installer-macOS.zip` *(ad-hoc 서명 안내 확인; `release-manifest.json` 미포함 구빌드 `2026-12-25 19:05 UTC` 여부 확인)*<br>• 무결성 메타: `release-manifest.json`, `SHA256SUMS.txt` | `2026-12-26 08:55 KST` 기준 `release-manifest.json`은 R37(`8b310c82`, `08:06 KST`)이며 R38 `main` `build.yml` 실행(`51865810035`) 완료 후 최신화됨 |
 | **데이터 초기화 여부** | **시나리오 A (클린 설치)**: `%APPDATA%\com.launcher3\Bo-dock\`(Windows) 또는 앱 데이터 완전 초기화 후 OOBE부터 시작<br>**시나리오 B (업그레이드)**: 기존 설치 상태(R35/R36 prefs 유지)에서 새 바이너리 덮어쓰기 실행 | Bento 15×9 및 시스템 모듈 등록은 클린/업그레이드 모두 확인 |
 | **테스트 계정** | 교사용 일반 Google 계정 1개(비밀값 별도 보관) + 교실 기기용 OTP 연동 대기 화면 | `.bodock.local` 내부 계정은 교사 쓰기 권한 제외 대상 |

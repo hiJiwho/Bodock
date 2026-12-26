@@ -3,11 +3,11 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -498,6 +498,97 @@ void main() {
       expect(ba.items.length, 1);
       expect(ab.items.first['title'], equals(ba.items.first['title']));
       expect(ab.items.first['done'], equals(ba.items.first['done']));
+    });
+  });
+  group('R4-01: Binary package download Accept-Encoding: identity & ZIP magic-byte-first HTML guard', () {
+    test(r'installModule accepts valid ZIP (PK\x03\x04) even with text/html header and sends Accept-Encoding: identity', () async {
+      final tempDir = Directory.systemTemp.createTempSync('bodock_r401_zip_');
+      const pathProviderChannel = MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProviderChannel, (call) async {
+        return tempDir.path;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(pathProviderChannel, null);
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      String? capturedAcceptEncoding;
+      final zipBytes = _buildTestZip(<String, List<int>>{
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'sys-store',
+          'name': 'Store Core',
+          'version': '2.0.0',
+          'layer': 'sysmod',
+          'entry': 'service.js',
+        })),
+        'service.js': utf8.encode('/* sys-store ok */'),
+      });
+
+      final client = MockClient((req) async {
+        capturedAcceptEncoding =
+            req.headers['Accept-Encoding'] ?? req.headers['accept-encoding'];
+        return http.Response.bytes(
+          zipBytes,
+          200,
+          headers: const <String, String>{
+            'content-type': 'text/html; charset=utf-8',
+          },
+        );
+      });
+
+      final manager = await _createManagerWithAbStore(tempDir, httpClient: client);
+      addTearDown(manager.dispose);
+
+      const manifest = BodockModuleManifest(
+        id: 'sys-store',
+        name: 'Store Core',
+        version: '2.0.0',
+        layer: BodockLayer.sysmod,
+        entry: 'service.js',
+        downloadUrl: 'https://bdo.753210.xyz/sysmod/sys-store.bodock',
+      );
+
+      final installed = await manager.installModule(manifest);
+      expect(installed.id, 'sys-store');
+      expect(capturedAcceptEncoding, 'identity');
+      expect(installed.localPath, isNotNull);
+      expect(Directory(installed.localPath!).existsSync(), isTrue);
+    });
+
+    test('installModule still rejects genuine HTML error page on legacy .bodock download', () async {
+      final tempDir = Directory.systemTemp.createTempSync('bodock_r401_html_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final client = MockClient((req) async {
+        return http.Response(
+          '<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>',
+          200,
+          headers: const <String, String>{
+            'content-type': 'text/html; charset=utf-8',
+          },
+        );
+      });
+
+      final manager = await _createManagerWithAbStore(tempDir, httpClient: client);
+      addTearDown(manager.dispose);
+
+      const manifest = BodockModuleManifest(
+        id: 'sys-store',
+        name: 'Store Core',
+        version: '2.0.0',
+        layer: BodockLayer.sysmod,
+        entry: 'service.js',
+        downloadUrl: 'https://bdo.753210.xyz/sysmod/sys-store.bodock',
+      );
+
+      await expectLater(
+        manager.installModule(manifest),
+        throwsA(isA<FormatException>()),
+      );
     });
   });
 }

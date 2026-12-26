@@ -1087,6 +1087,7 @@ class BodockModuleManager extends ChangeNotifier {
       if (parsedUri == null) return false;
       final resp = await bodockHttpGet(
         parsedUri,
+        headers: _binaryDownloadHeaders,
         timeout: const Duration(seconds: 20),
         client: _moduleHttpClientOverride,
       );
@@ -9042,6 +9043,7 @@ class BodockModuleManager extends ChangeNotifier {
         }
         final resp = await bodockHttpGet(
           parsedUri,
+          headers: _binaryDownloadHeaders,
           timeout: const Duration(seconds: 20),
           client: _moduleHttpClientOverride,
           maxBytes: maxThirdPartyArchiveBytes,
@@ -9054,7 +9056,8 @@ class BodockModuleManager extends ChangeNotifier {
         }
         final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
         bytes = resp.bodyBytes;
-        if (contentType.contains('text/html') || _looksLikeHtmlBytes(bytes)) {
+        if (!_hasValidBinaryPackageMagic(bytes) &&
+            (contentType.contains('text/html') || _looksLikeHtmlBytes(bytes))) {
           throw FormatException(
             '모듈(${manifest.id}) 다운로드 응답이 올바르지 않습니다 (HTML 페이지가 반환되었습니다: ${contentType.isEmpty ? 'content-type 없음' : contentType}). 기존 설치된 모듈은 유지됩니다.',
           );
@@ -9203,6 +9206,7 @@ class BodockModuleManager extends ChangeNotifier {
     }
     final resp = await bodockHttpGet(
       parsedDownloadUri,
+      headers: _binaryDownloadHeaders,
       timeout: const Duration(seconds: 20),
       client: _moduleHttpClientOverride,
       maxBytes: maxThirdPartyArchiveBytes,
@@ -9215,7 +9219,8 @@ class BodockModuleManager extends ChangeNotifier {
     }
     final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
     final bytes = resp.bodyBytes;
-    if (contentType.contains('text/html') || _looksLikeHtmlBytes(bytes)) {
+    if (!_hasZipMagic(bytes) &&
+        (contentType.contains('text/html') || _looksLikeHtmlBytes(bytes))) {
       throw FormatException(
         '모듈(${manifest.id}) 다운로드 응답이 HTML 페이지입니다 (${contentType.isEmpty ? 'content-type 없음' : contentType}).',
       );
@@ -9465,6 +9470,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (lowerPath.endsWith('.bodock') || lowerPath.endsWith('.bdm') || lowerPath.endsWith('.zip')) {
       final resp = await bodockHttpGet(
         uri,
+        headers: _binaryDownloadHeaders,
         timeout: const Duration(seconds: 25),
         client: _moduleHttpClientOverride,
         maxBytes: maxThirdPartyArchiveBytes,
@@ -9476,7 +9482,8 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
       final ct = (resp.headers['content-type'] ?? '').toLowerCase();
-      if (ct.contains('text/html') || _looksLikeHtmlBytes(resp.bodyBytes)) {
+      if (!_hasValidBinaryPackageMagic(resp.bodyBytes) &&
+          (ct.contains('text/html') || _looksLikeHtmlBytes(resp.bodyBytes))) {
         throw HttpException(
           '패키지 대신 HTML 페이지가 응답되었습니다 (content-type: ${ct.isEmpty ? 'none' : ct})',
           uri: uri,
@@ -9521,6 +9528,33 @@ class BodockModuleManager extends ChangeNotifier {
     r'^<(?:!doctype\s+html\b|html\b|head\b|body\b|script\b|meta\b|title\b|style\b)',
     caseSensitive: false,
   );
+
+  /// R4-01: Returns true when [bytes] starts with a standard ZIP signature
+  /// (`PK\x03\x04` local file header or `PK\x05\x06` empty archive EOCD).
+  static bool _hasZipMagic(List<int> bytes) {
+    if (bytes.length < 4) return false;
+    return bytes[0] == 0x50 &&
+        bytes[1] == 0x4B &&
+        ((bytes[2] == 0x03 && bytes[3] == 0x04) ||
+            (bytes[2] == 0x05 && bytes[3] == 0x06));
+  }
+
+  /// R4-01: Returns true when [bytes] starts with the encrypted BDEC header.
+  static bool _hasBdecMagic(List<int> bytes) {
+    final magic = BodockModuleCrypto.magic;
+    if (bytes.length < magic.length) return false;
+    for (var i = 0; i < magic.length; i++) {
+      if (bytes[i] != magic[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _hasValidBinaryPackageMagic(List<int> bytes) =>
+      _hasZipMagic(bytes) || _hasBdecMagic(bytes);
+
+  static const Map<String, String> _binaryDownloadHeaders = <String, String>{
+    'Accept-Encoding': 'identity',
+  };
 
   static bool _looksLikeHtmlBytes(List<int> bytes) {
     if (bytes.isEmpty) return false;
