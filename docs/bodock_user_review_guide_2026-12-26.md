@@ -8,8 +8,8 @@
 
 | 항목 | 확인 기준 | 비고 |
 | --- | --- | --- |
-| **기준 커밋** | R38 PR 머지 전: R37 `main` (`8b310c82`, PR #340)<br>R38 PR 머지 후: R38 `fix/round38-pre-review-final-polish` 머지 커밋 | R38 신규 서드파티 오류 진단·브랜딩 통일 검증은 R38 빌드 기준 |
-| **실행 산출물** | R37/R38 롤링 빌드 산출물:<br>• Windows: `BoDock-Install.exe` / `launcher3_app.exe`<br>• Android: `bodock-launcher-android.apk`<br>• macOS: `bodock-launcher-macos.zip` (ad-hoc 서명 안내 확인)<br>• Standalone Web: `https://fast.bodock.753210.xyz/` 또는 `bodock-standalone-web.zip` | GitHub Actions `build.yml` 산출물 기준 |
+| **기준 커밋** | **R38 `main@442b3d71`** (PR #341, 2026-12-26 08:42 KST squash merge 완료)<br>+ **R39 최종 안정화 PR** (`fix/round39-final-review-readiness`, 머지 승인 대기) | R38 반영분(서드파티 오류 진단·`Bodock` 브랜딩·`cloud_notes` 규칙 강화·모듈 매니저 직렬화) + R39 엣지 케이스 보강 기준 |
+| **실행 산출물** | GitHub Releases (`hiJiwho/Bodock` · `hiJiwho/Bodock-releases` `latest` 태그):<br>• Windows 온라인 인스톨러: `BoDock-Install.exe` / `BoDock-Online-Installer.exe`<br>• Windows 포터블: `bodock-launcher-windows.zip` (내부 `launcher3_app.exe`), `bodock-standalone-windows.zip`<br>• Android: `bodock-launcher-android.apk`<br>• Standalone Web: `https://fast.bodock.753210.xyz/` 또는 `bodock-standalone-web.zip`<br>• macOS: `bodock-launcher-macos.zip`, `BoDock-Online-Installer-macOS.zip` *(ad-hoc 서명 안내 확인; `release-manifest.json` 미포함 구빌드 `2026-12-25 19:05 UTC` 여부 확인)*<br>• 무결성 메타: `release-manifest.json`, `SHA256SUMS.txt` | `2026-12-26 08:55 KST` 기준 `release-manifest.json`은 R37(`8b310c82`, `08:06 KST`)이며 R38 `main` `build.yml` 실행(`51865810035`) 완료 후 최신화됨 |
 | **데이터 초기화 여부** | **시나리오 A (클린 설치)**: `%APPDATA%\com.launcher3\Bo-dock\`(Windows) 또는 앱 데이터 완전 초기화 후 OOBE부터 시작<br>**시나리오 B (업그레이드)**: 기존 설치 상태(R35/R36 prefs 유지)에서 새 바이너리 덮어쓰기 실행 | Bento 15×9 및 시스템 모듈 등록은 클린/업그레이드 모두 확인 |
 | **테스트 계정** | 교사용 일반 Google 계정 1개(비밀값 별도 보관) + 교실 기기용 OTP 연동 대기 화면 | `.bodock.local` 내부 계정은 교사 쓰기 권한 제외 대상 |
 
@@ -30,7 +30,7 @@
 
 ---
 
-## 2. Bodock 스토어 검증
+## 2. Bodock 스토어 및 서드파티 BDM 진단 검증
 
 | 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
 | --- | --- | --- | --- | --- |
@@ -38,11 +38,22 @@
 | **세컨드파티 권한 안내** | 세컨드파티(2nd-party) 모듈 카드 선택 → 설치 클릭 | **권한 요청 확인** 모달이 열리고, 각 권한의 한글 설명과 `허용 후 설치` 버튼 표시 | 모달 제목 `권한 요청 확인`, 권한 항목별 설명 줄바꿈 정상 | `[ ] PASS`<br>`[ ] FAIL` |
 | **시스템 모듈 배지** | 스토어에서 시스템 필터(`시스템`) 선택 | 핵심 시스템 모듈(시간표·판서·TBP·메시징 등)이 **`최신 · 시스템`** 배지로 표시되며 **`[설치]` 버튼 없음** | 시스템 카드 우측 `최신 · 시스템` 표시, `미설치` 0건 | `[ ] PASS`<br>`[ ] FAIL` |
 | **200% DPI & 좁은 창 반응형** | 1. Windows 200% 배율(논리 `1368×912`)에서 스토어 탐색<br>2. 창 폭을 `< 560px`로 축소 | 헤더 버튼·검색바·빠른 탐색 선반·모듈 카드 텍스트 잘림(overflow) 없음 | 노란/검정 Overflow 경고 바 0건, 좁은 폭에서 `서드파티 설치` 아이콘 툴팁 정상 | `[ ] PASS`<br>`[ ] FAIL` |
-| **R38 신규: 서드파티 평문 JSON `.web.BDM` 설치 실패 안내** | 1. 스토어 상단 **`서드파티 설치`** 버튼 클릭 → `서드파티 모듈 설치` 다이얼로그 열기<br>2. **URL 설치** 탭 또는 **로컬 `.web.BDM` 파일** 탭에서 평문 JSON으로 된 `*.web.BDM`(예: `timer-web.web.BDM`) 설치 시도 | 단순 빨간 원문(`FormatException: ...`) 대신 **진단 카드** 표시:<br>• **원인**: 평문 JSON 형식의 `.web.BDM` 패키지(ZIP 아카이브 필요)<br>• **해결 방법**: 1) ZIP 기반 `.web.BDM` 재패키징 2) 외부 웹 앱 URL은 `[URL 설치]` 탭 사용 3) 기존 모듈 안전 유지<br>• **`오류 복사`** 버튼 동작 | `bodock_thirdparty_error_card` 노출, 카탈로그 오류 다이얼로그 문구도 `[서드파티 설치] → [서드파티 모듈 설치] → [URL 설치]`로 일치 | `[ ] PASS`<br>`[ ] FAIL` |
+| **R38 반영: 서드파티 평문 JSON `.web.BDM` 설치 실패 안내** | 1. 스토어 상단 **`서드파티 설치`** 버튼 클릭 → `서드파티 모듈 설치` 다이얼로그 열기<br>2. **URL 설치** 탭 또는 **로컬 `.web.BDM` 파일** 탭에서 평문 JSON으로 된 `*.web.BDM` 설치 시도 | 단순 원문(`FormatException: ...`) 대신 **진단 카드** 표시:<br>• **원인**: 평문 JSON 형식의 `.web.BDM` 패키지(ZIP 아카이브 필요)<br>• **해결 방법**: 1) ZIP 기반 `.web.BDM` 재패키징 2) 외부 웹 앱 URL은 `[URL 설치]` 탭 사용 3) 기존 모듈 안전 유지<br>• **`오류 복사`** 버튼 동작 | `bodock_thirdparty_error_card` 노출, 카탈로그 오류 다이얼로그 문구도 `[서드파티 설치] → [서드파티 모듈 설치] → [URL 설치]`로 일치 | `[ ] PASS`<br>`[ ] FAIL` |
+| **R39 신규: HTML 응답(헤더 없음 포함)·대용량 차단 및 탭 전환 진단 초기화** | 1. 로그인 HTML 페이지를 반환하는 URL 또는 HTML 파일(`.web.BDM`) 설치 시도<br>2. 오류 카드 노출 상태에서 **`URL 설치`** ↔ **`로컬 .web.BDM 파일`** 탭 전환 후 빈 입력으로 `설치` 클릭 | • `content-type` 없는 HTTP 200 HTML·로컬 HTML 파일도 **네트워크/HTTP(HTML) 오류**로 정확히 진단<br>• 64MB 초과 파일은 읽기 전 사전 차단<br>• 탭 전환 시 이전 오류 카드가 즉시 초기화되어 새 입력 검증 안내가 가려지지 않음 | 진단 카드가 `네트워크 연결 오류 또는 서버 응답(HTTP/HTML)`으로 표시, 탭 전환 직후 이전 카드 미노출 | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
-## 3. 시간표 (TimetableDock) 검증
+## 3. 클라우드 메모 (CloudNotesPanel · `cloud_notes` RTDB) 검증 — R38/R39 보강
+
+| 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
+| --- | --- | --- | --- | --- |
+| **R39 신규: 연속 저장 후 즉시 화면 이탈(unmount) 데이터 무손실** | 교사 클라우드 메모에서 메모 2건을 빠르게 연속 저장한 직후 다른 탭/화면으로 즉시 이동했다가 다시 복귀 | 첫 저장 진행 중 대기열에 쌓인 두 번째 메모까지 로컬(`SharedPreferences`)과 RTDB(`cloud_notes/$room_key`)에 유실 없이 반영 | 복귀 시 2건 모두 목록에 유지 | `[ ] PASS`<br>`[ ] FAIL` |
+| **R39 신규: 로드 실패 후 재시도 버튼 반복 동작** | 오프라인/네트워크 차단 상태에서 클라우드 메모 진입 → 오류 배너 **`다시 시도`** 클릭(연속 2회) → 네트워크 복구 후 **`다시 시도`** 클릭 | 첫 로드 재시도가 다시 실패해도 `다시 시도` 버튼이 영구 비활성화되지 않고 계속 클릭 가능하며, 네트워크 복구 시 정상 동기화 | `cloud_notes_retry_button` 비활성 고착 0건 | `[ ] PASS`<br>`[ ] FAIL` |
+| **R39 신규: 제목(200자)·본문(8000자) 한도 및 웹 BDM 호환** | 200자 초과 제목/8000자 초과 본문 입력 시도, 및 `hosting/bdm` 웹 모듈에서 클라우드 메모 저장 확인 | 입력 한도 자동 제한으로 RTDB `.validate` 403 오탐 방지, `hosting/bdm`도 `{ items, tombstones?, updatedAt }` 표준 스키마로 저장 | 403 로그인 오탐 배너 0건 | `[ ] PASS`<br>`[ ] FAIL` |
+
+---
+
+## 4. 시간표 (TimetableDock) 검증
 
 | 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
 | --- | --- | --- | --- | --- |
@@ -53,7 +64,7 @@
 
 ---
 
-## 4. Bento 15×9 홈 그리드 레이아웃 검증
+## 5. Bento 15×9 홈 그리드 레이아웃 및 모듈 영속성 검증
 
 > 기본 15×9 그리드(총 135셀) 배치 기준:
 > - **Row 0~2**: `ClockDock` **6×3** `(0,0)` (18셀) · `TaskDock` **5×3** `(6,0)` (15셀) · `CloudDock` **4×3** `(11,0)` (12셀)
@@ -63,12 +74,13 @@
 | 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
 | --- | --- | --- | --- | --- |
 | **클린 설치 Bento 15×9** | 초기화 상태에서 OOBE 완료 후 홈 화면 진입 | 위 5개 위젯이 정확한 좌표·크기로 135/135셀 빈틈·겹침 없이 배치 (`TimetableDock` 누락 없음) | 5개 위젯 모두 렌더링, 우측/하단 여백 깨짐 없음 | `[ ] PASS`<br>`[ ] FAIL` |
-| **업그레이드 Bento 15×9** | 기존 R35/R36 데이터 유지 상태에서 R37/R38 앱 실행 | 기존 사용자 데이터 보존 + `timetable` 시스템 서비스 자동 등록으로 `TimetableDock` 정상 표시 | 업그레이드 직후 홈 화면에 시간표 위젯 정상 로드 | `[ ] PASS`<br>`[ ] FAIL` |
+| **업그레이드 Bento 15×9** | 기존 R35/R36 데이터 유지 상태에서 **R38(`main@442b3d71`)/R39** 앱 실행 | 기존 사용자 데이터 보존 + `timetable` 시스템 서비스 자동 등록으로 `TimetableDock` 정상 표시 | 업그레이드 직후 홈 화면에 시간표 위젯 정상 로드 | `[ ] PASS`<br>`[ ] FAIL` |
 | **텍스트 잘림 없음 (200% DPI / 1080p)** | Windows 200% 배율(`1368×912`) 및 `1920×1080`에서 5개 위젯 모두 육안 확인 | 시계·할 일·클라우드·시간표(최대 10교시)·급식 텍스트 잘림·겹침 없음 | 폰트 스케일링 정상, Overflow 경고 0건 | `[ ] PASS`<br>`[ ] FAIL` |
+| **R39 신규: 서브윈도우 읽기 전용 불변식 & SemVer 프리릴리스 비교** | 메인 창에서 시간표·모듈 유지 상태에서 독립 서브윈도우 실행 후 재시작 | 서브윈도우 로더가 전역 `SharedPreferences` 키(시간표 캐시·설치 목록 등)를 전혀 변경/삭제하지 않음 | 메인 창 복귀 시 캐시·설치 목록 100% 보존 | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
-## 5. TBP 핫스팟 및 서브모달 입력 잠금 검증
+## 6. TBP 핫스팟 및 서브모달 입력 잠금 검증
 
 | 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
 | --- | --- | --- | --- | --- |
@@ -77,23 +89,23 @@
 
 ---
 
-## 6. 랜딩 페이지 (`#downloads` · `#sdk-guide`) 및 `Bodock` 브랜딩 통일
+## 7. 랜딩 페이지 (`#downloads` · `#sdk-guide`) 및 `Bodock` 브랜딩 통일
 
 | 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
 | --- | --- | --- | --- | --- |
 | **랜딩 `#downloads` 섹션** | 랜딩 페이지(`hosting/bodock/index.html`)에서 `#downloads` 섹션 스크롤 | Windows(`BoDock-Install.exe`), Android(`bodock-launcher-android.apk`), Web(`fast.bodock.753210.xyz` / `bodock-standalone-web.zip`), macOS(`bodock-launcher-macos.zip`, ad-hoc 안내) 4종 카드 정상 표시 | 깨진 링크·누락 플랫폼 없음, 삭제된 `교사 웹 콘솔` 링크 미노출 | `[ ] PASS`<br>`[ ] FAIL` |
-| **랜딩 `#sdk-guide` 섹션** | `#sdk-guide` 섹션에서 `+ 확장(SDK) 추가` 안내 확인 → **`SDK URL 복사`** 버튼(`#copySdkUrlBtn`) 클릭 | `https://github.com/hiJiwho/bodock-sdk` 클립보드 복사 + `복사됨 ✓` 상태 표시(`#copySdkUrlStatus`) | 붙여넣기 시 정확한 URL 출력 *(단, 원격 저장소 404 여부는 아래 아침 확인 표 참조)* | `[ ] PASS`<br>`[ ] FAIL` |
-| **브랜딩 `Bodock` 통일** | 앱 타이틀바·스토어 헤더(`Bodock 스토어`)·OOBE·호스팅 페이지(`bodock`, `bodock-login`, `clouddock`, `install`, `codock`, `bdo`) 육안 확인 | 사용자 눈에 보이는 모든 제목·본문·라벨이 **`Bodock`**으로 통일 (`Bo-dock` 잔여 0건)<br>*(내부 exe/설치 폴더 `Bo-dock.exe`, `%APPDATA%\com.launcher3\Bo-dock` 등은 호환성 유지)* | 화면 표기 `Bodock` 일관성 확인 | `[ ] PASS`<br>`[ ] FAIL` |
+| **랜딩 `#sdk-guide` 섹션** | `#sdk-guide` 섹션에서 `+ 확장(SDK) 추가` 안내 확인 → **`SDK URL 복사`** 버튼(`#copySdkUrlBtn`) 클릭 | `https://github.com/hiJiwho/bodock-sdk` 클립보드 복사 + `복사됨 ✓` 상태 표시(`#copySdkUrlStatus`) | 붙여넣기 시 정확한 URL 출력 *(단, 원격 저장소 404 상태는 아래 아침 확인 표 참조)* | `[ ] PASS`<br>`[ ] FAIL` |
+| **R38/R39 브랜딩 `Bodock` 통일** | 앱 타이틀바·스토어 헤더(`Bodock 스토어`)·OOBE·호스팅 페이지·데스크톱 인스톨러(`BoDock-Install.exe`, macOS 인스톨러) 창 제목 및 안내 문구 육안 확인 | 사용자 눈에 보이는 모든 UI 제목·본문·라벨·인스톨러 창 제목·GitHub 릴리스 제목이 **`Bodock`**으로 통일 (`Bo-dock` UI 노출 0건)<br>*(기능 식별자 `Bo-dock.exe`, `InstallDir='Bo-dock'`, `%LOCALAPPDATA%\Bo-dock-Installer`, `Bo-dock.app`, `%APPDATA%\com.launcher3\Bo-dock`, `URL:Bo-dock Protocol` 등은 하위 호환 보존)* | 화면 표기 `Bodock` 일관성 확인 | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
-## 7. 아침 확인 필요 항목 (PASS 전제조건 · 차단 사유)
+## 8. 아침 확인 필요 항목 (PASS 전제조건 · 차단 사유)
 
-아래 4개 항목은 **저장소 외부 설정(시크릿·원격 저장소) 또는 금지 파일(`.github/workflows/deploy-web.yml`)**과 연관되어 있어 R38 코드 변경만으로 자동 해소되지 않습니다. 오전 리뷰 전/중 승인 및 조치가 필요합니다.
+아래 4개 항목은 **저장소 외부 설정(시크릿·원격 저장소) 또는 금지 파일(`.github/workflows/deploy-web.yml`, `firebase.json`, `.firebaserc`)**과 연관되어 있어 R38(`main@442b3d71`)·R39 코드 변경만으로 자동 해소되지 않습니다. 오전 리뷰 전/중 승인 및 조치가 필요합니다.
 
-| 항목 | 현재 상태 / 차단 사유 | 리뷰 영향 (PASS 전제조건) | 권장 조치 (아침 승인 후) |
+| 항목 | 현재 상태 / 차단 사유 (2026-12-26 08:55 KST 확인) | 리뷰 영향 (PASS 전제조건) | 권장 조치 (아침 승인 후) |
 | --- | --- | --- | --- |
-| **1. `.github/workflows/deploy-web.yml`** | R35에서 삭제된 `apps/bodock_teacher_web` 및 `hosting/boteach` 타깃 참조가 남아 있어 **`Build & Deploy Web Sites` 워크플로우가 실패**함 *(R38 금지 파일 목록 포함으로 미수정)* | 웹 호스팅 자동 배포 파이프라인 차단 | 아침 승인 후 별도 PR에서 `deploy-web.yml` 내 `bodock_teacher_web` / `boteach` 빌드·업로드·배포 타깃 제거 |
-| **2. `hiJiwho/bodock-sdk` 원격 저장소** | 랜딩 `#sdk-guide`가 `https://github.com/hiJiwho/bodock-sdk`를 안내하나, 해당 GitHub 저장소가 미생성/비공개 상태이면 클릭 시 **404** 발생 *(로컬 소스는 `sdk/bodock-sdk/` 및 `hosting/bodock/sdk/`에 존재)* | `#sdk-guide` 외부 링크 접근 시 404 | `hiJiwho/bodock-sdk` 공개 저장소 생성 및 `sdk/bodock-sdk/` 미러 푸시(또는 랜딩 URL을 모노레포 경로로 조정) |
-| **3. `hiJiwho/Bodock-store` 원격 레지스트리** | 원격 `https://hijiwho.github.io/Bodock-store/registry.json`은 **37개** 구버전 카탈로그(2026-12-20 기준)인 반면, 앱/호스팅 번들 카탈로그(`hosting/bodock/store/registry.json`)는 R36/R38 반영 **32개**로 불일치 | 원격 폴백 시 구버전 `Bo-dock` 표기·세컨드파티 미분리 카탈로그가 노출될 수 있음 | `hiJiwho/Bodock-store`의 `registry.json`을 최신 `hosting/bodock/store/registry.json`(32개, `Bodock` 통일)으로 동기화 |
-| **4. `jiwhosboardest` Firebase 배포 시크릿** | GitHub Secrets에 `FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST` 미설정 → `jiwhosboardest` 대상 호스팅(`bodock`, `bodock-login`, `clouddock`, `bdo`, `bdm`, `bodock-admin`) 라이브 미배포로 **`bodock-login` 구버전이 서빙**될 수 있음 | 라이브 URL로 8단계 E2E 테스트 시 팝업 전용 OAuth·`Bodock` 브랜딩이 구버전으로 보일 수 있음 | GitHub 저장소 Secrets에 `FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST` 등록 후 `deploy-web.yml` 수정 PR 머지 및 라이브 배포 실행 |
+| **1. `.github/workflows/deploy-web.yml`** | R35에서 삭제된 `apps/bodock_teacher_web` 및 `hosting/boteach` 참조가 남아 있어 **R35~R38 4회 연속 실패** (R38 run `51865810044`, 실패 스텝: `Build Bo-dock Teacher Web (teach.753210.xyz)`). `firebase.json:476-477` 및 `.firebaserc:35-36`에도 `boteach` 잔존 *(금지 파일 목록 포함으로 미수정)* | 웹 호스팅 자동 배포 파이프라인 차단 | 아침 승인 후 별도 PR에서 `deploy-web.yml`·`firebase.json`·`.firebaserc` 내 `bodock_teacher_web` / `boteach` 타깃 제거 |
+| **2. `hiJiwho/bodock-sdk` 원격 저장소** | GitHub API 확인 결과 **`hiJiwho/bodock-sdk` 저장소 미존재(404)** *(로컬 소스는 `sdk/bodock-sdk/` 및 `hosting/bodock/sdk/`에 미러 동기화 상태로 존재)* | `#sdk-guide` 외부 링크 클릭 시 404 | `hiJiwho/bodock-sdk` 공개 저장소 생성 및 `sdk/bodock-sdk/` 미러 푸시(또는 랜딩 URL을 모노레포 경로로 조정) |
+| **3. `hiJiwho/Bodock-store` 원격 레지스트리** | 원격 `https://hijiwho.github.io/Bodock-store/registry.json`은 **37개** 구버전 카탈로그(`pushedAt: 2026-12-20T11:51:58Z`)인 반면, 앱/호스팅 번들 카탈로그(`hosting/bodock/store/registry.json` · `hosting/bodock/registry.json`)는 R36/R38 반영 **32개**로 불일치 | 원격 폴백 시 구버전 `Bo-dock` 표기·세컨드파티 미분리 카탈로그가 노출될 수 있음 | `hiJiwho/Bodock-store`의 `registry.json`을 최신 `hosting/bodock/store/registry.json`(32개, `Bodock` 통일)으로 동기화 |
+| **4. `jiwhosboardest` Firebase 배포 시크릿** | `gh secret list` 확인 결과 저장소 Secrets에 `BODOCK_FIREBASE_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_BODOCK`, `RELEASE_REPO_TOKEN`만 등록되어 있고 **`FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST` 미설정** | `jiwhosboardest` 대상 호스팅(`bodock`, `bodock-login`, `clouddock`, `bdo`, `bdm`, `bodock-admin`) 라이브 미배포로 구버전 서빙 가능 | GitHub Secrets에 `FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST` 등록 후 `deploy-web.yml` 수정 PR 머지 및 라이브 배포 실행 |

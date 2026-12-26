@@ -12,7 +12,7 @@ internal static class AppCatalog
     {
         ["bodock"] = new AppDescriptor(
             Id: "bodock",
-            DisplayName: "Bo-dock",
+            DisplayName: "Bodock",
             InstallSubDir: "Bo-dock",
             ExeCandidates: ["launcher3_app.exe", "Bo-dock.exe", "bodock.exe"]),
         ["codock"] = new AppDescriptor(

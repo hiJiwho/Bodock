@@ -81,7 +81,7 @@ function cmdInit(id, flags) {
       name: id,
       version: '1.0.0',
       layer: 'sysmod',
-      description: `Bo-dock Layer 1A system service module (${id})`,
+      description: `Bodock Layer 1A system service module (${id})`,
       entry: 'service.js',
       permissions: ['sys.net', 'sys.fs', 'sys.ipc'],
       provides: [id],
@@ -103,7 +103,7 @@ function cmdInit(id, flags) {
       version: '1.0.0',
       layer: 'firstmod',
       category: 'tools',
-      description: `Bo-dock Layer 1B first-party module (${id})`,
+      description: `Bodock Layer 1B first-party module (${id})`,
       entry: 'logic.js',
       ui: {
         widget: 'widget.rfwtxt',
@@ -145,7 +145,7 @@ function cmdInit(id, flags) {
       path.join(targetDir, 'logic.js'),
       `// Bo-dock Layer 1B First-Party Module: ${id}\n` +
         `export function getInitialState() {\n` +
-        `  return { title: '${id}', subtitle: 'Ready on Bo-dock' };\n` +
+        `  return { title: '${id}', subtitle: 'Ready on Bodock' };\n` +
         `}\n` +
         `export function onEvent(name, args, state, sys) {\n` +
         `  return state;\n` +
@@ -158,7 +158,7 @@ function cmdInit(id, flags) {
       version: '1.0.0',
       layer: 'secondmod',
       category: 'web',
-      description: `Bo-dock Layer 2 web module (${id})`,
+      description: `Bodock Layer 2 web module (${id})`,
       entry: 'index.html',
       icon: 'public',
       accentColor: '#10B981',
@@ -169,7 +169,7 @@ function cmdInit(id, flags) {
       path.join(targetDir, 'index.html'),
       `<!doctype html>\n<html lang="ko">\n<head><meta charset="utf-8"><title>${id}</title></head>\n` +
         `<body style="font-family:sans-serif;padding:24px;background:#0f172a;color:#f8fafc;">\n` +
-        `  <h1>${id}</h1><p>Running inside Bo-dock second-layer sandbox.</p>\n` +
+        `  <h1>${id}</h1><p>Running inside Bodock second-layer sandbox.</p>\n` +
         `</body>\n</html>\n`
     );
   }
@@ -270,13 +270,13 @@ function cmdRegistry(distDirs, flags) {
 
   const registry = {
     schemaVersion: 1,
-    platform: 'Bo-dock',
+    platform: 'Bodock',
     generatedAt: new Date().toISOString(),
     portalUrl: 'https://bodock.web.app',
     cdnBaseUrl: baseUrl,
     presets: {
       class: {
-        name: 'Bo-dock Class (교실 전자칠판)',
+        name: 'Bodock Class (교실 전자칠판)',
         modules: [
           'sys-store',
           'sys-auth',
@@ -293,7 +293,7 @@ function cmdRegistry(distDirs, flags) {
         ],
       },
       teacher: {
-        name: 'Bo-dock · 교사용',
+        name: 'Bodock · 교사용',
         modules: [
           'sys-store',
           'sys-auth',
@@ -309,7 +309,7 @@ function cmdRegistry(distDirs, flags) {
         ],
       },
       student: {
-        name: 'Bo-dock · 학생용',
+        name: 'Bodock · 학생용',
         modules: [
           'sys-store',
           'sys-rtdb',
@@ -409,7 +409,7 @@ function cmdDev(moduleDir, flags) {
     stream.pipe(res);
   });
   server.listen(port, '127.0.0.1', () => {
-    console.log(`Bo-dock dev server running at http://127.0.0.1:${port} (${absDir})`);
+    console.log(`Bodock dev server running at http://127.0.0.1:${port} (${absDir})`);
   });
 }
 
@@ -429,7 +429,7 @@ try {
     cmdDev(args[1], flags);
   } else {
     console.log(
-      'Bo-dock CLI v1.0.0\n' +
+      'Bodock CLI v1.0.0\n' +
         'Usage:\n' +
         '  bodock init <id> [--type=sysmod|firstmod|secondmod]\n' +
         '  bodock pack <moduleDir> [--out=dist]\n' +

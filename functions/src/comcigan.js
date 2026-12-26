@@ -1131,7 +1131,7 @@ export default {
       if (path === '/') {
         return jsonResp({
           ok: true,
-          service: 'Bo-dock REAL Comcigan v2 API',
+          service: 'Bodock REAL Comcigan v2 API',
           domain: 'comcigan.753210.xyz',
           endpoints: [
             '/api/comcigan/search?school=양동중학교',
