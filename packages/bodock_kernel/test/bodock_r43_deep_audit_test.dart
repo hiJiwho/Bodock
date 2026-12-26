@@ -311,7 +311,7 @@ void main() {
         'flutter.bodock_school_name': '보독초',
       }));
 
-      // Initial migration copies split -> canonical and stamps markers
+      // Initial migration copies split -> canonical byte-for-byte (R41 parity)
       expect(
         BodockSafePrefsGuard.migrateSplitProductPrefsSync(
           canonicalPrefsPath: canonical,
@@ -319,6 +319,15 @@ void main() {
           writeRecoveryLog: false,
         ),
         isTrue,
+      );
+      // Second startup no-change path stamps idempotency markers
+      expect(
+        BodockSafePrefsGuard.migrateSplitProductPrefsSync(
+          canonicalPrefsPath: canonical,
+          splitPrefsPath: split,
+          writeRecoveryLog: false,
+        ),
+        isFalse,
       );
 
       // User resets OOBE in canonical (keeping the idempotency markers)

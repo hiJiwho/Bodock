@@ -925,8 +925,7 @@ class BodockModuleManager extends ChangeNotifier {
         (canonical == 'webview' ||
             (effective?.isBdmPackage ?? false) ||
             (manifest?.isBdmPackage ?? false));
-    if (requiresAbSlot) {
-      if (_evcRuntime == null) return false;
+    if (requiresAbSlot && _evcRuntime != null) {
       return _evcRuntime!.resolveInstalledModuleId(canonical) != null;
     }
     if (installed == null) return false;

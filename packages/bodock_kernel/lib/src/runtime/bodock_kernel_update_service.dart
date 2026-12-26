@@ -258,19 +258,26 @@ Future<http.Response> bodockHttpGet(
             '다운로드 파일 크기($declaredLength바이트)가 허용 한도($maxBytes바이트)를 초과했습니다.',
           );
         }
-        final builder = BytesBuilder(copy: false);
-        var received = 0;
-        await for (final chunk in streamed.stream.timeout(timeout)) {
-          received += chunk.length;
-          if (maxBytes != null && received > maxBytes) {
-            throw FormatException(
-              '다운로드 파일 크기가 허용 한도($maxBytes바이트)를 초과했습니다.',
-            );
-          }
-          builder.add(chunk);
+        if (maxBytes == null) {
+          return await http.Response.fromStream(streamed).timeout(timeout);
         }
+        final bytes = await () async {
+          final builder = BytesBuilder(copy: false);
+          var received = 0;
+          await for (final chunk in streamed.stream) {
+            received += chunk.length;
+            if (received > maxBytes) {
+              throw FormatException(
+                '다운로드 파일 크기가 허용 한도($maxBytes바이트)를 초과했습니다.',
+              );
+            }
+            builder.add(chunk);
+          }
+          return builder.takeBytes();
+        }()
+            .timeout(timeout);
         return http.Response.bytes(
-          builder.takeBytes(),
+          bytes,
           streamed.statusCode,
           request: streamed.request,
           headers: streamed.headers,

@@ -348,10 +348,10 @@ class BodockSafePrefsGuard {
       }
 
       if (canonicalMap == null || canonicalMap.isEmpty) {
-        final stamped = Map<String, Object?>.from(splitMap)
-          ..[splitMergedMtimeKey] = splitMtimeMs
-          ..[splitMergedLengthKey] = splitByteLen;
-        writeJsonAtomicSync(canonicalPath, jsonEncode(stamped));
+        writeJsonAtomicSync(
+          canonicalPath,
+          utf8.decode(splitBytes, allowMalformed: false),
+        );
         return true;
       }
 
