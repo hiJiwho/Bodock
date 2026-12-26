@@ -30,7 +30,7 @@ void main() {
       final item = LauncherItem(
         id: 1,
         title: 'Test',
-        itemType: LauncherItem.itemTypeApplication,
+        itemType: AospFavorites.itemTypeApplication,
         cellX: 0,
         cellY: 0,
         colorValue: 0xFF2196F3,
