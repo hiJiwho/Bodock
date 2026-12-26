@@ -820,6 +820,66 @@ class BodockModuleManager extends ChangeNotifier {
   bool _attemptedAutoInstallRequiredSysMods = false;
   Future<void>? _autoInstallRequiredSysModsInFlight;
 
+  /// Single source of truth for whether a system module is truly runnable.
+  /// On non-Web platforms, the `webview` (`second-layer`) host requires an
+  /// enabled record in the EVC A/B slot store (`abStore`), not merely a legacy
+  /// `_installed` metadata entry from `SharedPreferences`.
+  bool isSystemModuleRunnable(
+    String moduleId, {
+    BodockModuleManifest? manifest,
+  }) {
+    final canonical = BodockModuleIds.canonicalize(moduleId);
+    final requiresAbSlot =
+        !kIsWeb && (canonical == 'webview' || (manifest?.isBdmPackage ?? false));
+    if (requiresAbSlot) {
+      return _evcRuntime?.resolveInstalledModuleId(canonical) != null;
+    }
+    return _installed.values.any(
+      (m) => BodockModuleIds.canonicalize(m.id) == canonical,
+    );
+  }
+
+  /// Ensures `.sys.BDM` system modules (starting with `webview.sys.BDM`) from
+  /// the store registry are installed into EVC `abStore` on non-Web hosts when
+  /// the legacy `sysmod/registry.json` only ships `.bodock` ZIP bundles.
+  Future<void> _ensureWebViewBdmFromStoreRegistry() async {
+    if (kIsWeb || _evcRuntime == null) return;
+    try {
+      final storeReg = await fetchRegistry();
+      final missingSysBdms = <BodockModuleManifest>[];
+      for (final m in storeReg.modules) {
+        if (!m.isService || !m.isBdmPackage || m.shouldSkipBootstrapDownload) {
+          continue;
+        }
+        final canonical = BodockModuleIds.canonicalize(m.id);
+        if (_evcRuntime!.resolveInstalledModuleId(canonical) == null) {
+          missingSysBdms.add(m);
+        }
+      }
+      if (missingSysBdms.isEmpty) return;
+      // Install `webview` first so .tbp / WebDock delegation recovers immediately.
+      missingSysBdms.sort((a, b) {
+        final aWv = BodockModuleIds.canonicalize(a.id) == 'webview' ? 0 : 1;
+        final bWv = BodockModuleIds.canonicalize(b.id) == 'webview' ? 0 : 1;
+        return aWv.compareTo(bWv);
+      });
+      for (final sysBdm in missingSysBdms) {
+        try {
+          await installModule(sysBdm);
+          _availableUpdates.remove(sysBdm.id);
+        } catch (e) {
+          debugPrint(
+            '[BodockModuleManager] sys.BDM bootstrap failed for ${sysBdm.id}: $e',
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint(
+        '[BodockModuleManager] _ensureWebViewBdmFromStoreRegistry skipped: $e',
+      );
+    }
+  }
+
   /// Non-Web helper: attempts [installRequiredSystemModules] at most once per
   /// manager instance when the `webview` (`second-layer`) host sysmod is missing.
   /// Errors are caught so callers can fall back safely to [BodockNativeWebView].
@@ -842,6 +902,7 @@ class BodockModuleManager extends ChangeNotifier {
     final future = () async {
       try {
         await installRequiredSystemModules();
+        await _ensureWebViewBdmFromStoreRegistry();
       } catch (e) {
         debugPrint(
           '[BodockModuleManager] Auto installRequiredSystemModules failed: $e',
@@ -2037,10 +2098,13 @@ class BodockModuleManager extends ChangeNotifier {
               );
               status = resp['status'] as int? ?? 500;
             } else {
-              // Abort flush loop early rather than hammering auth for N items.
-              _sysRtdbAuthBlocked = true;
-              _classroomAuthNeedsRelogin = true;
-              _safeNotifyListeners();
+              // Transient NETWORK_ERROR must not lock authBlocked/needsRelogin.
+              if (_classroomAuthErrorCode != null &&
+                  _classroomAuthErrorCode != 'NETWORK_ERROR') {
+                _sysRtdbAuthBlocked = true;
+                _classroomAuthNeedsRelogin = true;
+                _safeNotifyListeners();
+              }
               break;
             }
           }
@@ -2050,8 +2114,11 @@ class BodockModuleManager extends ChangeNotifier {
             }
             connectivity.reportSuccess(source: 'rtdb');
             flushed++;
-          } else if (status == 400 || status == 404 || status == 422) {
-            // Non-retryable client schema error: drop to avoid infinite retries.
+          } else if (status == 400 ||
+              status == 403 ||
+              status == 404 ||
+              status == 422) {
+            // Non-retryable permission/schema error: drop to avoid infinite retries.
             if (identical(_pendingRtdbWrites[path], op)) {
               _pendingRtdbWrites.remove(path);
             }
@@ -2243,11 +2310,18 @@ class BodockModuleManager extends ChangeNotifier {
       return;
     }
     _lastRecoveryRefreshAt = now;
+    if (_evcRuntime?.resolveInstalledModuleId('webview') == null) {
+      _attemptedAutoInstallRequiredSysMods = false;
+    }
     if (_pendingRtdbWrites.isNotEmpty) {
       unawaited(flushPendingRtdbWrites());
     }
     if (_installedPersistDirty) {
-      unawaited(flushPendingInstalledPersist());
+      unawaited(
+        flushPendingInstalledPersist().catchError((Object e) {
+          debugPrint('[BodockModuleManager] deferred persist flush failed: $e');
+        }),
+      );
     }
     if (_userRole == 'class' && _schoolId.trim().isNotEmpty) {
       if (_classroomAlertTimer != null) {
@@ -2319,6 +2393,29 @@ class BodockModuleManager extends ChangeNotifier {
   /// Returns `true` when [cached] carries explicit week bounds (`weekFromYmd`/
   /// `weekToYmd` or legacy `weekFromMd`/`weekToMd`) that do NOT match the
   /// Mon–Fri school week of [now].
+  static DateTime _normalizeToKst(DateTime dt) =>
+      dt.isUtc ? dt.add(const Duration(hours: 9)) : dt;
+
+  static DateTime? _parseUpdatedAtToKst(dynamic updatedVal) {
+    if (updatedVal == null) return null;
+    if (updatedVal is num && updatedVal > 0) {
+      return DateTime.fromMillisecondsSinceEpoch(
+        updatedVal.toInt(),
+        isUtc: true,
+      ).add(const Duration(hours: 9));
+    }
+    final raw = updatedVal.toString().trim();
+    if (raw.isEmpty) return null;
+    final asInt = int.tryParse(raw);
+    if (asInt != null && asInt > 0 && RegExp(r'^\d{10,}$').hasMatch(raw)) {
+      return DateTime.fromMillisecondsSinceEpoch(asInt, isUtc: true)
+          .add(const Duration(hours: 9));
+    }
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return null;
+    return _normalizeToKst(parsed);
+  }
+
   static bool isTimetableCacheWeekStale(
     Map<String, dynamic>? cached,
     DateTime now,
@@ -2326,7 +2423,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (cached == null || cached.isEmpty) return true;
     // Normalize UTC timestamps to KST (UTC+9) so overseas/UTC hosts roll over
     // on Korean midnight/Monday boundaries while preserving local DateTime inputs.
-    final kstNow = now.isUtc ? now.add(const Duration(hours: 9)) : now;
+    final kstNow = _normalizeToKst(now);
     final base = DateTime(kstNow.year, kstNow.month, kstNow.day);
     final monday = base.subtract(Duration(days: base.weekday - 1));
     final friday = monday.add(const Duration(days: 4));
@@ -2339,16 +2436,11 @@ class BodockModuleManager extends ChangeNotifier {
     final toRaw =
         (cached['weekToYmd'] ?? cached['weekToMd'])?.toString().trim() ?? '';
     if (fromRaw.isEmpty && toRaw.isEmpty) {
-      final updatedRaw = cached['updatedAt']?.toString().trim();
-      if (updatedRaw != null && updatedRaw.isNotEmpty) {
-        final parsed = DateTime.tryParse(updatedRaw);
-        if (parsed != null) {
-          final updatedKst =
-              parsed.isUtc ? parsed.add(const Duration(hours: 9)) : parsed;
-          final updatedDay =
-              DateTime(updatedKst.year, updatedKst.month, updatedKst.day);
-          if (updatedDay.isBefore(monday)) return true;
-        }
+      final updatedKst = _parseUpdatedAtToKst(cached['updatedAt']);
+      if (updatedKst != null) {
+        final updatedDay =
+            DateTime(updatedKst.year, updatedKst.month, updatedKst.day);
+        if (updatedDay.isBefore(monday)) return true;
       }
       return false;
     }
@@ -2369,9 +2461,10 @@ class BodockModuleManager extends ChangeNotifier {
     if (cached == null || cached.isEmpty) return null;
     if (isTimetableCacheWeekStale(cached, now)) return null;
 
+    final kstNow = _normalizeToKst(now);
     final isWeekend =
-        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
-    final expectedWeekday = isWeekend ? 1 : now.weekday.clamp(1, 5);
+        kstNow.weekday == DateTime.saturday || kstNow.weekday == DateTime.sunday;
+    final expectedWeekday = isWeekend ? 1 : kstNow.weekday.clamp(1, 5);
     final cachedWeekday = (cached['weekday'] as num?)?.toInt();
     final cachedIsWeekend = cached['isWeekend'] is bool
         ? cached['isWeekend'] as bool
@@ -4347,10 +4440,15 @@ class BodockModuleManager extends ChangeNotifier {
           _cloudConnected = false;
           _cloudUsingLiveDrive = false;
           _cloudDriveFiles.clear();
+          _classroomAuthGeneration++;
+          _classroomAuthInFlight = null;
           _classroomAuthIdToken = null;
           _classroomAuthSession = null;
           _classroomAuthIdentityKey = null;
+          _classroomAuthErrorCode = null;
+          _classroomAuthNeedsRelogin = false;
           _sysRtdbAuthBlocked = false;
+          _rtdbAuthErrorLogged = false;
           _rtdbUnauthorizedPaths.clear();
           _pendingRtdbWrites.clear();
           await _removeAuthSessionKv();
@@ -4530,7 +4628,8 @@ class BodockModuleManager extends ChangeNotifier {
               return {'ok': true, 'status': status};
             }
             if (status == 401 || status == 403 || status == 429 || status >= 500) {
-              if (status != 403) {
+              final shouldQueue = status != 403;
+              if (shouldQueue) {
                 _enqueuePendingRtdbWrite(path, 'PUT', value);
               }
               if (status == 401) {
@@ -4549,7 +4648,7 @@ class BodockModuleManager extends ChangeNotifier {
               return {
                 'ok': false,
                 'status': status,
-                'queued': true,
+                'queued': shouldQueue,
                 if (status == 401 || status == 403) 'authBlocked': true,
               };
             }
@@ -4592,7 +4691,10 @@ class BodockModuleManager extends ChangeNotifier {
               return {'ok': true, 'status': status};
             }
             if (status == 401 || status == 403 || status == 429 || status >= 500) {
-              _enqueuePendingRtdbWrite(path, 'PATCH', value);
+              final shouldQueue = status != 403;
+              if (shouldQueue) {
+                _enqueuePendingRtdbWrite(path, 'PATCH', value);
+              }
               final isEatCallPath =
                   path.startsWith('eat_calls/') || path.startsWith('meal_calls/');
               if (status == 401 || status == 403) {
@@ -4607,7 +4709,7 @@ class BodockModuleManager extends ChangeNotifier {
               return {
                 'ok': false,
                 'status': status,
-                'queued': true,
+                'queued': shouldQueue,
                 if (status == 401 || status == 403) 'authBlocked': true,
               };
             }
@@ -4640,7 +4742,10 @@ class BodockModuleManager extends ChangeNotifier {
               return {'ok': true, 'status': status};
             }
             if (status == 401 || status == 403 || status == 429 || status >= 500) {
-              _enqueuePendingRtdbWrite(path, 'DELETE', null);
+              final shouldQueue = status != 403;
+              if (shouldQueue) {
+                _enqueuePendingRtdbWrite(path, 'DELETE', null);
+              }
               if (status == 401 || status == 403) {
                 _sysRtdbAuthBlocked = true;
                 _classroomAuthNeedsRelogin = true;
@@ -4651,7 +4756,7 @@ class BodockModuleManager extends ChangeNotifier {
               return {
                 'ok': false,
                 'status': status,
-                'queued': true,
+                'queued': shouldQueue,
                 if (status == 401 || status == 403) 'authBlocked': true,
               };
             }
@@ -7231,7 +7336,7 @@ class BodockModuleManager extends ChangeNotifier {
           final resolvedCode = _parseIntValue(
             proxyRes?['comciganCode'] ?? proxyRes?['code'],
           );
-          if (resolvedCode > 0 && _comciganCode == 0) {
+          if (resolvedCode > 0 && _comciganCode != resolvedCode) {
             _comciganCode = resolvedCode;
             unawaited(_persistProfile());
           }
@@ -7298,9 +7403,12 @@ class BodockModuleManager extends ChangeNotifier {
     try {
       final cached = await syscalls.kvGet('sys-neis', cacheKey);
       if (cached is Map<String, dynamic>) {
-        final reconciled = isOwnCurrentTimetable
-            ? _reconcileTimetableCacheForDate(cached, now)
-            : cached;
+        final isWeekValid = !isTimetableCacheWeekStale(cached, targetWeekMonday);
+        final reconciled = !isWeekValid
+            ? null
+            : (isOwnCurrentTimetable
+                ? _reconcileTimetableCacheForDate(cached, now)
+                : cached);
         if (reconciled != null) {
           final fallbackCached = buildComciganFallbackPayload(
             warning: 'Comcigan/NEIS unavailable; using cached timetable.',
@@ -7947,6 +8055,10 @@ class BodockModuleManager extends ChangeNotifier {
               // [group?] * 1_000_000 + subjectIdx * 1000 + teacherIdx
               subjectIdx = (code ~/ divisor) % divisor;
               teacherIdx = code % divisor;
+            } else if (code >= 10000) {
+              // Matches functions/src/comcigan.js decodeCellIndices for sep=100, n>=10000
+              subjectIdx = code ~/ 1000;
+              teacherIdx = code % 100;
             } else {
               teacherIdx = code ~/ divisor;
               subjectIdx = code % divisor;
@@ -8106,6 +8218,7 @@ class BodockModuleManager extends ChangeNotifier {
       timeout: registryFetchTimeout,
       retries: 1,
       retryDelay: registryRetryDelay,
+      client: _moduleHttpClientOverride,
     );
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw HttpException(
@@ -8368,7 +8481,12 @@ class BodockModuleManager extends ChangeNotifier {
           }
         }
       }
-      if (current == null) {
+      final isWebViewSysMod = canonicalRemoteId == 'webview';
+      final webViewBdmMissing = isWebViewSysMod &&
+          !kIsWeb &&
+          _evcRuntime != null &&
+          _evcRuntime!.resolveInstalledModuleId('webview') == null;
+      if (current == null || webViewBdmMissing) {
         toInstall.add(remote);
       } else if (isNewerVersion(remote.version, current.version)) {
         _availableUpdates[remote.id] = remote;
@@ -8377,6 +8495,7 @@ class BodockModuleManager extends ChangeNotifier {
 
     final total = toInstall.length;
     if (total == 0) {
+      await _ensureWebViewBdmFromStoreRegistry();
       final seeded = _ensureCoreSystemServicesRegistered();
       if (seeded) {
         await _persistInstalled();
@@ -8409,6 +8528,7 @@ class BodockModuleManager extends ChangeNotifier {
       _availableUpdates.remove(mod.id);
     }
 
+    await _ensureWebViewBdmFromStoreRegistry();
     if (_ensureCoreSystemServicesRegistered()) {
       await _persistInstalled();
     }
@@ -8699,6 +8819,7 @@ class BodockModuleManager extends ChangeNotifier {
           parsedUri,
           timeout: const Duration(seconds: 20),
           client: _moduleHttpClientOverride,
+          maxBytes: maxThirdPartyArchiveBytes,
         );
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
           throw HttpException(
@@ -8785,15 +8906,18 @@ class BodockModuleManager extends ChangeNotifier {
             extractedHtml: extractedHtml,
           );
           final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
-          await rt.abStore.silentAbUpdate(
+          final swapped = await rt.abStore.silentAbUpdate(
             moduleId: manifest.id,
             tier: BodockModKind.web.tier,
             version: manifest.version,
             encryptedBytes: payloadBytes,
             expectedSha256: payloadSha,
             masterKey: rt.masterKey,
-            skipIfInUse: false,
+            skipIfInUse: skipIfInUse,
           );
+          if (!swapped) {
+            return _installed[manifest.id] ?? _withBodockBrandName(manifest);
+          }
         } else {
           final swapped = await rt.abStore.silentAbUpdate(
             moduleId: manifest.id,
@@ -8845,18 +8969,32 @@ class BodockModuleManager extends ChangeNotifier {
       return branded;
     }
 
+    final parsedDownloadUri = Uri.parse(downloadUrl);
+    if (parsedDownloadUri.scheme != 'http' &&
+        parsedDownloadUri.scheme != 'https') {
+      throw FormatException(
+        '허용되지 않은 다운로드 URL 스킴입니다: ${parsedDownloadUri.scheme}',
+      );
+    }
     final resp = await bodockHttpGet(
-      Uri.parse(downloadUrl),
+      parsedDownloadUri,
       timeout: const Duration(seconds: 20),
+      client: _moduleHttpClientOverride,
+      maxBytes: maxThirdPartyArchiveBytes,
     );
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw HttpException(
         'Failed to download ${manifest.id} (${resp.statusCode})',
-        uri: Uri.parse(downloadUrl),
+        uri: parsedDownloadUri,
       );
     }
-
+    final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
     final bytes = resp.bodyBytes;
+    if (contentType.contains('text/html') || _looksLikeHtmlBytes(bytes)) {
+      throw FormatException(
+        '모듈(${manifest.id}) 다운로드 응답이 HTML 페이지입니다 (${contentType.isEmpty ? 'content-type 없음' : contentType}).',
+      );
+    }
     if (manifest.sha256 != null && manifest.sha256!.isNotEmpty) {
       final digest = sha256.convert(bytes).toString();
       if (digest.toLowerCase() != manifest.sha256!.trim().toLowerCase()) {
@@ -8892,8 +9030,7 @@ class BodockModuleManager extends ChangeNotifier {
         }),
       );
       final branded = _withBodockBrandName(manifest);
-      _installed[branded.id] = branded;
-      _availableUpdates.remove(branded.id);
+      _commitInstalledModule(branded);
       await _persistInstalled();
       notifyListeners();
       return branded;
@@ -8919,7 +9056,13 @@ class BodockModuleManager extends ChangeNotifier {
     await stagingDir.create(recursive: true);
 
     try {
+      var actualUncompressedBytes = 0;
       for (final file in archive) {
+        if (file.isSymbolicLink) {
+          throw StateError(
+            'Symbolic link entry rejected in ${manifest.id}: ${file.name}',
+          );
+        }
         final rawEntryName = file.name.replaceAll('\\', '/');
         if (rawEntryName.isEmpty ||
             rawEntryName.startsWith('/') ||
@@ -8936,9 +9079,16 @@ class BodockModuleManager extends ChangeNotifier {
           );
         }
         if (file.isFile) {
+          final contentBytes = file.content as List<int>;
+          actualUncompressedBytes += contentBytes.length;
+          if (actualUncompressedBytes > maxThirdPartyUncompressedBytes) {
+            throw const FormatException(
+              'ZIP uncompressed size limit exceeded (128MB 상한 초과)',
+            );
+          }
           final outFile = File(outPath);
           await outFile.parent.create(recursive: true);
-          await outFile.writeAsBytes(file.content as List<int>);
+          await outFile.writeAsBytes(contentBytes);
         } else {
           await Directory(outPath).create(recursive: true);
         }
@@ -9061,12 +9211,24 @@ class BodockModuleManager extends ChangeNotifier {
       normalized['layer'] = safeLayer.name;
       normalized.remove('tier');
       final rawUrl = normalized['url']?.toString().trim();
-      if (rawUrl != null && rawUrl.isNotEmpty && !rawUrl.contains('://')) {
-        normalized['url'] = uri.resolve(rawUrl).toString();
+      if (rawUrl != null && rawUrl.isNotEmpty) {
+        final resolvedUrl =
+            rawUrl.contains('://') ? Uri.tryParse(rawUrl) : uri.resolve(rawUrl);
+        if (resolvedUrl == null ||
+            (resolvedUrl.scheme != 'http' && resolvedUrl.scheme != 'https')) {
+          throw FormatException('허용되지 않은 manifest.url 스킴입니다: $rawUrl');
+        }
+        normalized['url'] = resolvedUrl.toString();
       }
       final rawDl = normalized['downloadUrl']?.toString().trim();
-      if (rawDl != null && rawDl.isNotEmpty && !rawDl.contains('://')) {
-        normalized['downloadUrl'] = uri.resolve(rawDl).toString();
+      if (rawDl != null && rawDl.isNotEmpty) {
+        final resolvedDl =
+            rawDl.contains('://') ? Uri.tryParse(rawDl) : uri.resolve(rawDl);
+        if (resolvedDl == null ||
+            (resolvedDl.scheme != 'http' && resolvedDl.scheme != 'https')) {
+          throw FormatException('허용되지 않은 manifest.downloadUrl 스킴입니다: $rawDl');
+        }
+        normalized['downloadUrl'] = resolvedDl.toString();
       }
       var manifest = BodockModuleManifest.fromJson(normalized);
       if (!manifest.isThirdParty && normalized['layer'] == 'secondmod') {
@@ -13632,7 +13794,7 @@ class _DirectComciganClient {
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         await init(force: attempt > 0);
-        final rWeek = weekOffset + 1;
+        final rWeek = weekOffset < 0 ? 1 : weekOffset + 1;
         final payloads = [
           '$_scPrefix${schoolCode}_0_${rWeek}_enc5',
           '$_scPrefix${schoolCode}_0_$rWeek',

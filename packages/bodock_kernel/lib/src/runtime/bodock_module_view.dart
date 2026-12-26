@@ -145,7 +145,6 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     widget.manager.ensureCoreSystemServicesRegistered();
     String? webviewSysId = rt?.resolveInstalledModuleId('webview');
     if (!kIsWeb &&
-        allowNativeWebViewFallback &&
         rt != null &&
         webviewSysId == null) {
       await widget.manager.ensureWebViewHostSystemModuleOnce();
@@ -219,6 +218,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         spanX: effectiveSpanX,
         spanY: effectiveSpanY,
         widgetEntry: widget.module.widget?.entry ?? '',
+        allowNativeWebViewFallback: rt != null,
       );
       if (!mounted) return;
       setState(() {

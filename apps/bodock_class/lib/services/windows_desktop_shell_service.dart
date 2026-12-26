@@ -312,7 +312,14 @@ class WindowsDesktopShellService {
               .trim()
               .toLowerCase()
               .replaceAll(RegExp(r'[\s_-]+'), '');
-          if (compact == 'bodock') continue;
+          final normPath = entity.path.trim().toLowerCase().replaceAll('/', '\\');
+          if (compact == 'bodock' ||
+              normPath.endsWith('\\bo-dock.lnk') ||
+              normPath.endsWith('\\bodock.lnk') ||
+              normPath.endsWith('\\bo-dock.exe') ||
+              normPath.endsWith('\\bodock.exe')) {
+            continue;
+          }
           if (seen.add(name.toLowerCase())) {
             apps.add(WindowsSystemAppEntry(name: name, launchPath: entity.path));
           }

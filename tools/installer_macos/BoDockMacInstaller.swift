@@ -541,7 +541,11 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func findAppBundle(in root: URL) -> URL? {
         let fm = FileManager.default
-        if let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
+        if let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) {
             for case let itemURL as URL in enumerator {
                 if itemURL.pathExtension.lowercased() == "app" {
                     return itemURL
@@ -553,16 +557,27 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func installBundle(from source: URL, to destination: URL) -> Bool {
         let fm = FileManager.default
+        let backup = destination.appendingPathExtension("bak-\(ProcessInfo.processInfo.processIdentifier)")
+        let hadExisting = fm.fileExists(atPath: destination.path)
         do {
-            if fm.fileExists(atPath: destination.path) {
-                try fm.removeItem(at: destination)
+            if hadExisting {
+                try fm.moveItem(at: destination, to: backup)
             }
-            try fm.copyItem(at: source, to: destination)
+            do {
+                try fm.copyItem(at: source, to: destination)
+            } catch {
+                let res = runProcess("/usr/bin/ditto", [source.path, destination.path])
+                if res.exitCode != 0 { throw error }
+            }
+            if hadExisting {
+                try? fm.removeItem(at: backup)
+            }
             return true
         } catch {
-            // Fallback using /usr/bin/ditto
-            let res = runProcess("/usr/bin/ditto", [source.path, destination.path])
-            return res.exitCode == 0
+            if hadExisting, !fm.fileExists(atPath: destination.path), fm.fileExists(atPath: backup.path) {
+                try? fm.moveItem(at: backup, to: destination)
+            }
+            return false
         }
     }
 

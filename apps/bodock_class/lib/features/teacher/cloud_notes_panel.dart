@@ -321,7 +321,6 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     var nextTombstones = localTombstones;
     var nextSyncStatus = _CloudNotesSyncStatus.synced;
     String? nextSyncMessage;
-    var loadFailed = false;
 
     // R35/R36/R37: Sync teacher <-> classroom notes from RTDB `cloud_notes/{roomKey}`
     if (roomKey.isNotEmpty && widget.manager.syscalls.hasService('sys-rtdb')) {
@@ -341,7 +340,6 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
           nextSyncMessage = authBlocked
               ? '교사 로그인 후 클라우드 메모를 불러올 수 있습니다. (로컬 메모 표시 중)'
               : '클라우드 메모를 불러오지 못했습니다. (HTTP ${remote['status'] ?? 'error'})';
-          loadFailed = true;
         } else {
           final remoteItems = remote is Map ? remote['items'] : remote;
           final remoteTombRaw = remote is Map ? remote['tombstones'] : null;
@@ -384,13 +382,26 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
             );
             nextNotes = merged.notes;
             nextTombstones = merged.tombstones;
+            if (prefs != null &&
+                gen == _loadGeneration &&
+                roomKey == _activeRoomKey) {
+              try {
+                await prefs.setString(
+                  _scopedPrefKey(roomKey),
+                  jsonEncode(nextNotes),
+                );
+                await prefs.setString(
+                  _scopedTombstoneKey(roomKey),
+                  jsonEncode(nextTombstones),
+                );
+              } catch (_) {}
+            }
           }
         }
       } catch (_) {
         nextNotes = localNotes;
         nextSyncStatus = _CloudNotesSyncStatus.error;
         nextSyncMessage = '클라우드 메모를 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.';
-        loadFailed = true;
       }
     }
 
@@ -401,7 +412,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
       _loading = false;
       _syncStatus = nextSyncStatus;
       _syncMessage = nextSyncMessage;
-      _lastFailureWasSave = loadFailed ? false : _lastFailureWasSave;
+      _lastFailureWasSave = false;
     });
   }
 
@@ -491,11 +502,13 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
           );
           return;
         }
-        setState(() {
-          _syncStatus = _CloudNotesSyncStatus.synced;
-          _syncMessage = null;
-          _lastFailureWasSave = false;
-        });
+        if (!_pendingRoomSnapshots.containsKey(roomKey)) {
+          setState(() {
+            _syncStatus = _CloudNotesSyncStatus.synced;
+            _syncMessage = null;
+            _lastFailureWasSave = false;
+          });
+        }
       }
     } catch (_) {
       if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
