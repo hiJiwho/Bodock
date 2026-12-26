@@ -484,19 +484,23 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     }
   }
 
+  int _androidLoadGen = 0;
+
   Future<void> _loadAndroidWidgetsIfAvailable() async {
     final loader = widget.onLoadAndroidWidgets;
     if (loader == null) return;
+    final gen = ++_androidLoadGen;
     setState(() => _loadingAndroidWidgets = true);
     try {
       final list = await loader();
-      if (!mounted) return;
+      if (!mounted || gen != _androidLoadGen) return;
       setState(() {
         _androidWidgets = list;
         _loadingAndroidWidgets = false;
       });
-    } catch (_) {
-      if (!mounted) return;
+    } catch (e) {
+      debugPrint('[WidgetsPickerSheet] Android widget load failed: ${BodockErrorSanitizer.sanitize(e)}');
+      if (!mounted || gen != _androidLoadGen) return;
       setState(() {
         _androidWidgets = const [];
         _loadingAndroidWidgets = false;
@@ -537,6 +541,8 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     try {
       await picker(info);
       if (mounted) _dismissSheet();
+    } catch (e) {
+      debugPrint('[WidgetsPickerSheet] Android widget pick failed: ${BodockErrorSanitizer.sanitize(e)}');
     } finally {
       if (mounted) {
         setState(() => _pickingAndroidWidget = false);
@@ -546,10 +552,10 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
 
   static int _parseAccentColor(String? hex, {int fallback = 0xFF00B894}) {
     final raw = (hex ?? '').trim().replaceFirst('#', '');
-    if (raw.length == 6) {
+    if (RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(raw)) {
       return int.tryParse('FF$raw', radix: 16) ?? fallback;
     }
-    if (raw.length == 8) {
+    if (RegExp(r'^[0-9a-fA-F]{8}$').hasMatch(raw)) {
       return int.tryParse(raw, radix: 16) ?? fallback;
     }
     return fallback;
@@ -675,14 +681,20 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     return pkg;
   }
 
+  static int? _safeFinitePositiveInt(dynamic raw) {
+    if (raw is! num || !raw.isFinite) return null;
+    final v = raw.toInt();
+    return v > 0 ? v : null;
+  }
+
   String _androidWidgetSpanBadge(Map<String, dynamic> info) {
-    final sx = (info['spanX'] as num?)?.toInt();
-    final sy = (info['spanY'] as num?)?.toInt();
-    if (sx != null && sy != null && sx > 0 && sy > 0) {
+    final sx = _safeFinitePositiveInt(info['spanX']);
+    final sy = _safeFinitePositiveInt(info['spanY']);
+    if (sx != null && sy != null) {
       return '$sx × $sy';
     }
-    final minW = (info['minWidth'] as num?)?.toInt();
-    final minH = (info['minHeight'] as num?)?.toInt();
+    final minW = _safeFinitePositiveInt(info['minWidth']);
+    final minH = _safeFinitePositiveInt(info['minHeight']);
     if (minW != null && minH != null && minW > 0 && minH > 0) {
       final cols = ((minW + 30) / 70).ceil().clamp(1, 4);
       final rows = ((minH + 30) / 70).ceil().clamp(1, 4);
@@ -1894,6 +1906,7 @@ class _DraggableWidgetCellState extends State<_DraggableWidgetCell> {
         distance >= _dragThreshold &&
         widget.onDragThresholdReached != null) {
       _handedOff = true;
+      _suppressNextTap = false;
       _holdTimer?.cancel();
       _holdTimer = null;
       _activePointer = null;

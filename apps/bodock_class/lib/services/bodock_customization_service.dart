@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -77,11 +78,15 @@ class BodockCustomizationService extends ChangeNotifier {
                   loadedItems[k.toString()] = BodockItemCustomization.fromJson(
                     Map<String, dynamic>.from(v),
                   );
-                } catch (_) {}
+                } catch (e) {
+                  debugPrint('[Class] skip corrupt customization item: ${BodockErrorSanitizer.sanitize(e)}');
+                }
               }
             });
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[Class] decode customization payload failed: ${BodockErrorSanitizer.sanitize(e)}');
+        }
       }
 
       _items
@@ -99,7 +104,9 @@ class BodockCustomizationService extends ChangeNotifier {
           (savedWallpaper != null && savedWallpaper.trim().isNotEmpty)
               ? savedWallpaper.trim()
               : null;
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Class] load customization preferences failed: ${BodockErrorSanitizer.sanitize(e)}');
+    }
     if (_disposed || loadGen != _mutationGen) return;
     _safeNotify();
   }

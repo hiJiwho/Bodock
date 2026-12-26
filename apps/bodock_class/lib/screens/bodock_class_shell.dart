@@ -136,7 +136,9 @@ class BodockClassShell extends StatefulWidget {
     } on TimeoutException {
       try {
         proc.kill(ProcessSignal.sigkill);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[Class] native image picker sigkill failed: ${BodockErrorSanitizer.sanitize(e)}');
+      }
       unawaited(stdoutFuture.catchError((_) => ''));
       unawaited(stderrFuture.catchError((_) => ''));
       return null;
@@ -205,7 +207,9 @@ class _BodockClassShellState extends State<BodockClassShell>
     }
     _manager.syscalls.onOpenDeepLink = _relayDeepLink;
     unawaited(_loadSpecialRoomSettings());
-    unawaited(_sleepScheduler.loadPreferences().then((_) => _sleepScheduler.start()));
+    unawaited(_sleepScheduler.loadPreferences().then((_) {
+      if (mounted) _sleepScheduler.start();
+    }));
     // Do not show stale v1.0.0 kernel update banner on startup; users can check manually in Settings.
   }
 
@@ -217,6 +221,7 @@ class _BodockClassShellState extends State<BodockClassShell>
     _manager.removeListener(_onManagerChanged);
     _manager.stopClassroomAlertPolling();
     _manager.stopClassTasksSync();
+    _manager.dispose();
     _floatingController.dispose();
     _shellFocusNode.dispose();
     _sleepScheduler.dispose();
@@ -1406,6 +1411,7 @@ class _BodockClassShellState extends State<BodockClassShell>
               OutlinedButton.icon(
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: activeContent));
+                  if (!dialogCtx.mounted) return;
                   setModalState(() {
                     feedback = '${format.toUpperCase()} 백업을 클립보드에 복사했습니다.';
                   });
@@ -1424,6 +1430,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                       filename: filename,
                       content: activeContent,
                     );
+                    if (!dialogCtx.mounted) return;
                     setModalState(() {
                       feedback = saved != null
                           ? '파일로 저장되었습니다: $saved'
@@ -3850,8 +3857,8 @@ class _SchoolProfileSettingsDialogState
           onPressed: () => Navigator.pop(context, (
             schoolName: _schoolCtrl.text.trim(),
             schoolCode: _codeCtrl.text.trim(),
-            grade: int.tryParse(_gradeCtrl.text.trim()) ?? 1,
-            classNo: int.tryParse(_classCtrl.text.trim()) ?? 1,
+            grade: (int.tryParse(_gradeCtrl.text.trim()) ?? 1).clamp(1, 99),
+            classNo: (int.tryParse(_classCtrl.text.trim()) ?? 1).clamp(1, 99),
           )),
           child: const Text('저장'),
         ),

@@ -3,7 +3,8 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io' show Directory, File, Platform, Process, ProcessResult;
 
-import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, visibleForTesting;
 
 import 'platform_io_types.dart';
 
@@ -87,7 +88,9 @@ class _IoJvmEngineProcess implements JvmEngineProcess {
     _failPendingReplies(StateError('JVM engine disposed'));
     try {
       await _process.stdin.close();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Class] JVM stdin close failed during dispose: ${BodockErrorSanitizer.sanitize(e)}');
+    }
     _process.kill();
   }
 }

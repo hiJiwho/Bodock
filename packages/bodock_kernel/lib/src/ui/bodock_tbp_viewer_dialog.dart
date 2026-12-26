@@ -1349,8 +1349,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _isSwitchingPage = true;
     try {
       final memKey = _currentClassCacheKey;
-      final memStrokes = _pageStrokesMemory[memKey];
+      final memStrokes = _pageStrokesMemory.remove(memKey);
       if (memStrokes != null) {
+        // Refresh LRU recency on hit so recently viewed pages stay cached.
+        _pageStrokesMemory[memKey] = memStrokes;
         final encoded = jsonEncode(
           memStrokes.map((s) => s.toJson()).toList(growable: false),
         );
@@ -1526,6 +1528,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   /// Guarantees `_subModalOpenCount` never leaks on exceptions, cancel, barrier
   /// dismiss, nested/concurrent modals, or external unmount/dispose.
   Future<T?> _withSubModal<T>(Future<T?> Function() open) async {
+    if (!mounted) return null;
     FocusManager.instance.primaryFocus?.unfocus();
     var acquired = false;
     if (mounted) {
@@ -2542,18 +2545,24 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
     final safeRx = resolvedRx;
     final safeRy = resolvedRy;
-    final overlay =
-        Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    final rawOverlay = Overlay.maybeOf(context)?.context.findRenderObject();
+    final overlay = (rawOverlay is RenderBox && rawOverlay.hasSize && rawOverlay.attached)
+        ? rawOverlay
+        : null;
     if (overlay == null) {
       await _showAddHotspotPinModal(rx: safeRx, ry: safeRy, existing: existing);
       return;
     }
-    final surfBox =
-        _surfaceKey.currentContext?.findRenderObject() as RenderBox?;
-    final local = (surfBox != null && surfBox.hasSize)
+    final rawSurf = _surfaceKey.currentContext?.findRenderObject();
+    final surfBox = (rawSurf is RenderBox && rawSurf.hasSize && rawSurf.attached)
+        ? rawSurf
+        : null;
+    final local = surfBox != null
         ? Offset(safeRx * surfBox.size.width, safeRy * surfBox.size.height)
         : Offset(safeRx * overlay.size.width, safeRy * overlay.size.height);
-    final gpos = surfBox != null ? surfBox.localToGlobal(local) : local;
+    final gpos = surfBox != null
+        ? surfBox.localToGlobal(local, ancestor: overlay)
+        : local;
 
     BodockModalOverlayRegistry.instance
         .blackoutEscape(duration: const Duration(milliseconds: 400));

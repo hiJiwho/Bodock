@@ -758,17 +758,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // Sheet open / close controls (AOSP All Apps & WidgetsFullSheet)
   // ---------------------------------------------------------------------------
 
+  Future<void> _applyInstalledAppsList(List<LauncherItem> apps) async {
+    if (!mounted || apps.isEmpty) return;
+    final sortedApps = await _sortAppsWithAospComparator(apps);
+    if (!mounted || sortedApps.isEmpty) return;
+    setState(() => _installedApps = sortedApps);
+  }
+
   Future<void> _rescanInstalledAppsIfEmpty() async {
     if (_installedApps.isNotEmpty || _rescanningInstalledApps || !mounted) {
       return;
     }
     _rescanningInstalledApps = true;
     try {
+      _service.onDesktopAppsRefreshed = (refreshed) {
+        unawaited(_applyInstalledAppsList(refreshed));
+      };
       final apps = await _service.getInstalledApps();
-      if (!mounted || apps.isEmpty) return;
-      final sortedApps = await _sortAppsWithAospComparator(apps);
-      if (!mounted || sortedApps.isEmpty) return;
-      setState(() => _installedApps = sortedApps);
+      await _applyInstalledAppsList(apps);
     } catch (e) {
       debugPrint('[HomeScreen] Lazy installed-apps rescan failed: ${BodockErrorSanitizer.sanitize(e)}');
     } finally {
@@ -1901,10 +1908,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> _handleItemContextMenu(
     LauncherItem item,
-    Offset globalPos,
-  ) async {
-    final action =
-        await showItemContextPopup(context, globalPos, item, _settings);
+    Offset globalPos, {
+    BuildContext? anchorContext,
+  }) async {
+    final action = await showItemContextPopup(
+      context,
+      globalPos,
+      item,
+      _settings,
+      anchorContext: anchorContext,
+    );
     if (!mounted || action == null) return;
     switch (action) {
       case ItemOptionAction.pinToDock:
@@ -2947,8 +2960,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     showNotificationDots: _preferences.notificationDots,
                     isDarkSurface: settings.isDarkSurface,
                     onTap: () => _handleTapItem(item),
-                    onSecondaryTap: (details) =>
-                        _handleItemContextMenu(item, details.globalPosition),
+                    onSecondaryTap: (details) => _handleItemContextMenu(
+                      item,
+                      details.globalPosition,
+                    ),
                   ),
                 ),
               ),

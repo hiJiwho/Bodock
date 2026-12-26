@@ -82,7 +82,7 @@ class WorkspaceGrid extends StatefulWidget {
   final ValueChanged<LauncherItem> onTapItem;
   final void Function(LauncherItem folder, Rect originRect)?
       onTapFolderWithRect;
-  final void Function(LauncherItem item, Offset globalPos) onItemSecondaryTap;
+  final void Function(LauncherItem item, Offset globalPos, {BuildContext? anchorContext}) onItemSecondaryTap;
   final void Function(LauncherItem item, int deltaX, int deltaY) onResizeDelta;
   final void Function(
     LauncherItem item,
@@ -717,22 +717,27 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     required bool isFolderDropTarget,
   }) {
     if (item.isWidget) {
-      final card = WebWidgetCard(
-        item: item,
-        settings: widget.settings,
-        // WorkspaceGrid renders the dedicated glowing #00F5D4 resize overlay.
-        isResizing: false,
-        onOpen: () => widget.onTapItem(item),
-        onSecondaryTap: (details) =>
-            widget.onItemSecondaryTap(item, details.globalPosition),
+      final card = Builder(
+        builder: (cardContext) => WebWidgetCard(
+          item: item,
+          settings: widget.settings,
+          // WorkspaceGrid renders the dedicated glowing #00F5D4 resize overlay.
+          isResizing: false,
+          onOpen: () => widget.onTapItem(item),
+          onSecondaryTap: (details) => widget.onItemSecondaryTap(
+            item,
+            details.globalPosition,
+            anchorContext: cardContext,
+          ),
         onResizeDelta: (dx, dy) => widget.onResizeDelta(item, dx, dy),
         onExitResize: widget.onExitResize,
         now: widget.now,
         cellWidth: cellW,
         cellHeight: cellH,
         manager: widget.manager,
-        wallpaperStyle: widget.wallpaperStyle,
-        onOpenModule: widget.onOpenBodockModule,
+          wallpaperStyle: widget.wallpaperStyle,
+          onOpenModule: widget.onOpenBodockModule,
+        ),
       );
       if (item.isPinnedSmartspace &&
           widget.isVerticalBarLayout &&
@@ -800,8 +805,11 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
               }
               widget.onTapItem(item);
             },
-            onSecondaryTap: (details) =>
-                widget.onItemSecondaryTap(item, details.globalPosition),
+            onSecondaryTap: (details) => widget.onItemSecondaryTap(
+              item,
+              details.globalPosition,
+              anchorContext: iconContext,
+            ),
           );
         },
       ),

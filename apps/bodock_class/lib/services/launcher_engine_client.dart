@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -163,7 +164,9 @@ class LauncherEngineClient {
         final raw = await _customTransport(encoded).timeout(_rpcTimeout);
         final parsed = _decodeJsonObject(raw);
         if (parsed != null) return parsed;
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[Class] customTransport RPC failed, using fallback: ${BodockErrorSanitizer.sanitize(e)}');
+      }
       return _fallback.handle(request, _backend);
     }
 
@@ -175,7 +178,9 @@ class LauncherEngineClient {
         ).timeout(_rpcTimeout);
         final parsed = _decodeJsonObject(raw);
         if (parsed != null) return parsed;
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[Class] androidJava RPC failed, using fallback: ${BodockErrorSanitizer.sanitize(e)}');
+      }
       return _fallback.handle(request, _backend);
     }
 
@@ -188,7 +193,9 @@ class LauncherEngineClient {
         final raw = await process.sendLine(encoded).timeout(_rpcTimeout);
         final parsed = _decodeJsonObject(raw);
         if (parsed != null) return parsed;
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[Class] jvmStdio RPC failed, using fallback: ${BodockErrorSanitizer.sanitize(e)}');
+      }
       return _fallback.handle(request, _backend);
     }
 

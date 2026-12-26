@@ -1,7 +1,8 @@
 import '../services/bodock_error_sanitizer.dart';
 import 'dart:async';
-import 'dart:convert' show jsonEncode;
+import 'dart:convert' show jsonDecode, jsonEncode, utf8;
 import 'dart:io' show Platform;
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -15,6 +16,206 @@ import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_windows/webview_windows.dart' as ww;
 
 export 'bodock_local_html_host.dart';
+
+/// Envelope key carrying the per-session JS bridge nonce.
+const String kBodockJsBridgeNonceKey = '__bodockNonce';
+
+/// Envelope key carrying the original JS -> Dart payload string.
+const String kBodockJsBridgePayloadKey = '__bodockPayload';
+
+/// Extracts canonical origin (`scheme://host[:port]`) for `http`/`https` URIs.
+/// Returns `null` for invalid URIs, non-HTTP(S) schemes, or URIs with userInfo.
+String? canonicalizeNavigationOrigin(String rawUrl) {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null ||
+      !uri.hasScheme ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return null;
+  final host = uri.host.toLowerCase();
+  final formattedHost = host.contains(':') ? '[$host]' : host;
+  final isDefaultPort = !uri.hasPort ||
+      (scheme == 'http' && uri.port == 80) ||
+      (scheme == 'https' && uri.port == 443);
+  return isDefaultPort
+      ? '$scheme://$formattedHost'
+      : '$scheme://$formattedHost:${uri.port}';
+}
+
+/// Pure-Dart WebView navigation allowlist check (BDK-R45-02).
+///
+/// Permits `about:blank`, `data:`, exact `http://127.0.0.1:<port>` matching
+/// [loopbackOrigin], and exact canonical origins listed in [allowedOrigins].
+/// Denies `javascript:`, `file:`, `vbscript:`, `blob:`, userInfo URLs,
+/// `localhost` vs `127.0.0.1` mismatches, port/scheme mismatches, and
+/// look-alike hosts (`evil.127.0.0.1`, `127.0.0.1.evil.com`).
+bool isAllowedNavigationUrl(
+  String url, {
+  Set<String> allowedOrigins = const <String>{},
+  Uri? loopbackOrigin,
+}) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return false;
+  final lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') ||
+      lower.startsWith('file:') ||
+      lower.startsWith('vbscript:') ||
+      lower.startsWith('blob:')) {
+    return false;
+  }
+  if (lower == 'about:blank' || lower.startsWith('data:')) {
+    return true;
+  }
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null ||
+      !uri.hasScheme ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return false;
+  }
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return false;
+
+  if (loopbackOrigin != null) {
+    final lScheme = loopbackOrigin.scheme.toLowerCase();
+    final lHost = loopbackOrigin.host.toLowerCase();
+    final lPort = loopbackOrigin.hasPort
+        ? loopbackOrigin.port
+        : (lScheme == 'https' ? 443 : 80);
+    final uPort = uri.hasPort ? uri.port : (scheme == 'https' ? 443 : 80);
+    if (scheme == lScheme &&
+        uri.host.toLowerCase() == lHost &&
+        uPort == lPort) {
+      return true;
+    }
+  }
+
+  final candidateOrigin = canonicalizeNavigationOrigin(trimmed);
+  if (candidateOrigin == null) return false;
+  for (final allowed in allowedOrigins) {
+    final normalizedAllowed = canonicalizeNavigationOrigin(allowed);
+    if (normalizedAllowed != null && normalizedAllowed == candidateOrigin) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Result of verifying a nonce-bound JS -> Dart bridge message.
+class VerifiedJsBridgeMessage {
+  const VerifiedJsBridgeMessage({
+    required this.isValid,
+    this.payload,
+    this.reason,
+  });
+
+  final bool isValid;
+  final String? payload;
+  final String? reason;
+}
+
+/// Verifies that [rawMessage] carries a valid [expectedNonce] envelope and
+/// returns the unwrapped payload string. Uses constant-time byte comparison.
+VerifiedJsBridgeMessage verifyJsMessageNonce(
+  String rawMessage,
+  String expectedNonce,
+) {
+  if (expectedNonce.isEmpty) {
+    return const VerifiedJsBridgeMessage(
+      isValid: false,
+      reason: 'empty_expected_nonce',
+    );
+  }
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(rawMessage);
+  } catch (e) {
+    debugPrint(
+      '[BodockNativeWebView] JS bridge JSON decode failed: ${BodockErrorSanitizer.sanitize(e)}',
+    );
+    return const VerifiedJsBridgeMessage(
+      isValid: false,
+      reason: 'invalid_json',
+    );
+  }
+  if (decoded is! Map<String, dynamic>) {
+    return const VerifiedJsBridgeMessage(
+      isValid: false,
+      reason: 'not_an_envelope',
+    );
+  }
+  final nonce = decoded[kBodockJsBridgeNonceKey];
+  final payload = decoded[kBodockJsBridgePayloadKey];
+  if (nonce is! String || payload is! String) {
+    return const VerifiedJsBridgeMessage(
+      isValid: false,
+      reason: 'missing_envelope_fields',
+    );
+  }
+  if (!_constantTimeEquals(nonce, expectedNonce)) {
+    return const VerifiedJsBridgeMessage(
+      isValid: false,
+      reason: 'nonce_mismatch',
+    );
+  }
+  return VerifiedJsBridgeMessage(isValid: true, payload: payload);
+}
+
+bool _constantTimeEquals(String a, String b) {
+  final ab = utf8.encode(a);
+  final bb = utf8.encode(b);
+  if (ab.length != bb.length) return false;
+  var diff = 0;
+  for (var i = 0; i < ab.length; i++) {
+    diff |= ab[i] ^ bb[i];
+  }
+  return diff == 0;
+}
+
+/// Builds a transparent init-script that wraps `window.<channelName>.postMessage`
+/// and `window.chrome.webview.postMessage` so existing modules keep sending
+/// raw payloads while every message is automatically bound to the session nonce.
+String buildBodockJsBridgeNonceBootstrapScript({
+  String channelName = 'BodockNativeChannel',
+}) {
+  final safeChannel = channelName.replaceAll(RegExp(r'[^a-zA-Z0-9_$]'), '');
+  final ch = safeChannel.isEmpty ? 'BodockNativeChannel' : safeChannel;
+  return '''
+(function() {
+  var _activeNonce = null;
+  function wrapTarget(obj) {
+    if (!obj || typeof obj.postMessage !== 'function') return;
+    if (obj.postMessage.__bodockWrapped) return;
+    var orig = obj.postMessage.bind(obj);
+    var wrapped = function(msg) {
+      if (!_activeNonce) return;
+      var raw = (typeof msg === 'string') ? msg : JSON.stringify(msg);
+      return orig(JSON.stringify({
+        $kBodockJsBridgeNonceKey: _activeNonce,
+        $kBodockJsBridgePayloadKey: raw
+      }));
+    };
+    wrapped.__bodockWrapped = true;
+    try { obj.postMessage = wrapped; } catch (e) { void e; }
+  }
+  if (!window.__bodockSetBridgeNonce) {
+    Object.defineProperty(window, '__bodockSetBridgeNonce', {
+      value: function(n) { _activeNonce = (typeof n === 'string' && n.length > 0) ? n : null; },
+      configurable: false,
+      writable: false,
+      enumerable: false
+    });
+  }
+  try { wrapTarget(window.$ch); } catch (e) { void e; }
+  try { if (window.chrome && window.chrome.webview) wrapTarget(window.chrome.webview); } catch (e) { void e; }
+})();
+''';
+}
 
 /// Low-level transport abstraction used by [BodockNativeWebViewController]
 /// so large-HTML routing and fallback order can be unit-tested without a
@@ -44,6 +245,8 @@ class _WindowsWebViewSlot {
   final ww.WebviewController controller;
   final String scriptSignature;
   final Set<String> registeredScripts = <String>{};
+  String? activeNonce;
+  String? activeOrigin;
   void Function(dynamic msg)? onWebMessage;
   bool _subDisposed = false;
   // Kept alive for the lifetime of the pooled controller because
@@ -193,8 +396,49 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
+  String? _jsBridgeNonce;
+  bool enforceJsBridgeNonce = false;
+
+  /// Current per-session JS bridge nonce, if generated.
+  String? get jsBridgeNonce => _jsBridgeNonce;
+
+  /// Active loopback HTTP origin (`http://127.0.0.1:<port>`) when large HTML
+  /// is currently hosted via [BodockLocalHtmlHost.hostViaLoopbackHttp].
+  Uri? get activeLoopbackOrigin {
+    final handle = _hostedHtmlHandle;
+    if (handle == null || !handle.isLoopbackHttp) return null;
+    return Uri.tryParse(handle.url);
+  }
+
+  /// Generates a fresh 128-bit CSPRNG hex nonce for the current WebView session.
+  String rotateJsBridgeNonce({bool? enforce}) {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+    final nonce = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    _jsBridgeNonce = nonce;
+    if (enforce != null) {
+      enforceJsBridgeNonce = enforce;
+    }
+    return nonce;
+  }
+
   /// Dispatches a raw JS -> Dart message into [onJsMessage].
+  /// When [enforceJsBridgeNonce] is enabled, validates and unwraps the nonce
+  /// envelope before invoking [onJsMessage]; mismatched/missing messages are
+  /// dropped with a sanitized debug log.
   void dispatchJsMessage(String rawMessage) {
+    if (enforceJsBridgeNonce) {
+      final expected = _jsBridgeNonce ?? '';
+      final verified = verifyJsMessageNonce(rawMessage, expected);
+      if (!verified.isValid) {
+        debugPrint(
+          '[BodockNativeWebView] Dropped unverified JS bridge message (${verified.reason})',
+        );
+        return;
+      }
+      onJsMessage?.call(verified.payload!);
+      return;
+    }
     onJsMessage?.call(rawMessage);
   }
 
@@ -518,6 +762,10 @@ class BodockNativeWebViewController extends ChangeNotifier {
       _windowsSlotsByController.length;
 
   @visibleForTesting
+  static String? windowsSlotNonceForTest(ww.WebviewController wc) =>
+      _windowsSlotsByController[wc]?.activeNonce;
+
+  @visibleForTesting
   static int parkedWindowsCountForScriptsForTest(List<String> scripts) {
     final sig = windowsPoolSignatureForScripts(scripts);
     return _parkedWindowsSlotsBySignature[sig]?.length ?? 0;
@@ -597,6 +845,8 @@ class BodockNativeWebViewController extends ChangeNotifier {
     final slot = _windowsSlotsByController[wc];
     if (slot != null) {
       slot.onWebMessage = null;
+      slot.activeNonce = null;
+      slot.activeOrigin = null;
     }
     final next = _pendingWindowsDispose.then((_) async {
       BodockTbpCloseDiag.log(
@@ -667,10 +917,14 @@ class BodockNativeWebViewController extends ChangeNotifier {
     List<String> initialDocumentScripts = const <String>[],
   }) {
     final sig = windowsPoolSignatureForScripts(initialDocumentScripts);
-    BodockNativeWebViewController._slotForWindowsController(
+    final slot = BodockNativeWebViewController._slotForWindowsController(
       controller,
       scriptSignature: sig,
     );
+    if (enforceJsBridgeNonce) {
+      final nonce = _jsBridgeNonce ?? rotateJsBridgeNonce();
+      slot.activeNonce = nonce;
+    }
     _attachWindows(controller);
   }
 
@@ -693,6 +947,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
   Future<void> detachWindowsForBackgroundDispose() async {
     _disposeGeneration++;
     _loadGeneration++;
+    _jsBridgeNonce = null;
     _windowsReady = false;
     _isReady = false;
     final cancelSubs = _onCancelWindowsSubs;
@@ -718,6 +973,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
   Future<void> disposePlatformWebView() async {
     _disposeGeneration++;
     _loadGeneration++;
+    _jsBridgeNonce = null;
     _windowsReady = false;
     _isReady = false;
     final cancelSubs = _onCancelWindowsSubs;
@@ -834,6 +1090,8 @@ class BodockNativeWebView extends StatefulWidget {
     this.controller,
     this.jsChannelName = 'BodockNativeChannel',
     this.initialDocumentScripts = const <String>[],
+    this.allowedOrigins = const <String>{},
+    this.enforceJsBridgeNonce = false,
     this.onJsMessage,
     this.onPageStarted,
     this.onPageFinished,
@@ -851,6 +1109,12 @@ class BodockNativeWebView extends StatefulWidget {
   /// Scripts registered to run on every document (and child iframe) creation
   /// before page scripts execute and before [onPageFinished] fires.
   final List<String> initialDocumentScripts;
+  /// Explicit navigation origin allowlist (`scheme://host[:port]`). When empty,
+  /// origins derived from [initialUrl], [baseUrl], and loopback HTTP hosting
+  /// are permitted automatically while external navigations are blocked.
+  final Set<String> allowedOrigins;
+  /// When true, enforces per-session nonce verification in [dispatchJsMessage].
+  final bool enforceJsBridgeNonce;
   final void Function(String rawMessage)? onJsMessage;
   final void Function(String url)? onPageStarted;
   final void Function(String url)? onPageFinished;
@@ -882,6 +1146,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     if (widget.onError != null) {
       _controller.onError = widget.onError;
     }
+    if (widget.enforceJsBridgeNonce) {
+      _controller.rotateJsBridgeNonce(enforce: true);
+    }
     _startLoadTimeout();
     unawaited(_initPlatformWebView());
   }
@@ -897,10 +1164,48 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     });
   }
 
+  Set<String> _effectiveAllowedOrigins() {
+    final origins = <String>{...widget.allowedOrigins};
+    for (final candidate in <String?>[
+      widget.initialUrl,
+      widget.baseUrl,
+      _controller.currentUrl,
+    ]) {
+      if (candidate == null || candidate.trim().isEmpty) continue;
+      final canonical = canonicalizeNavigationOrigin(candidate);
+      if (canonical != null) {
+        origins.add(canonical);
+      }
+    }
+    return origins;
+  }
+
+  void _syncBridgeNonceToPage() {
+    if (!_controller.enforceJsBridgeNonce) return;
+    final nonce = _controller.jsBridgeNonce;
+    if (nonce == null || nonce.isEmpty) return;
+    final bootstrap = buildBodockJsBridgeNonceBootstrapScript(
+      channelName: widget.jsChannelName,
+    );
+    unawaited(
+      _controller
+          .evaluateJavascript(
+            '$bootstrap\nwindow.__bodockSetBridgeNonce?.(${jsonEncode(nonce)});',
+          )
+          .catchError((Object e) {
+            debugPrint(
+              '[BodockNativeWebView] nonce sync failed: ${BodockErrorSanitizer.sanitize(e)}',
+            );
+            return '';
+          }),
+    );
+  }
+
   void _markPageFinished(String url) {
     _pageFinished = true;
     _loadTimeoutTimer?.cancel();
     _loadTimeoutTimer = null;
+    _syncBridgeNonceToPage();
     widget.onPageFinished?.call(url);
   }
 
@@ -982,7 +1287,24 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           )
           ..setNavigationDelegate(
             wf.NavigationDelegate(
-              onPageStarted: (url) => widget.onPageStarted?.call(url),
+              onNavigationRequest: (req) {
+                final allowed = isAllowedNavigationUrl(
+                  req.url,
+                  allowedOrigins: _effectiveAllowedOrigins(),
+                  loopbackOrigin: _controller.activeLoopbackOrigin,
+                );
+                if (!allowed) {
+                  debugPrint(
+                    '[BodockNativeWebView] Blocked navigation: ${BodockErrorSanitizer.sanitize(req.url)}',
+                  );
+                  return wf.NavigationDecision.prevent;
+                }
+                return wf.NavigationDecision.navigate;
+              },
+              onPageStarted: (url) {
+                _syncBridgeNonceToPage();
+                widget.onPageStarted?.call(url);
+              },
               onPageFinished: (url) => _markPageFinished(url),
               onWebResourceError: (err) {
                 _loadTimeoutTimer?.cancel();
@@ -1131,6 +1453,31 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           } catch (e) {
             debugPrint('[BodockNativeWebView] script register error: $e');
           }
+        }
+        if (_controller.enforceJsBridgeNonce) {
+          final bootstrap = buildBodockJsBridgeNonceBootstrapScript(
+            channelName: widget.jsChannelName,
+          );
+          if (!activeSlot.registeredScripts.contains(bootstrap)) {
+            try {
+              await wc
+                  .addScriptToExecuteOnDocumentCreated(bootstrap)
+                  .timeout(const Duration(seconds: 2));
+              activeSlot.registeredScripts.add(bootstrap);
+            } catch (e) {
+              debugPrint(
+                '[BodockNativeWebView] nonce bootstrap register error: ${BodockErrorSanitizer.sanitize(e)}',
+              );
+            }
+          }
+          final sessionNonce = _controller.rotateJsBridgeNonce(enforce: true);
+          activeSlot.activeNonce = sessionNonce;
+          activeSlot.activeOrigin = canonicalizeNavigationOrigin(
+            widget.initialUrl ?? widget.baseUrl ?? '',
+          );
+        } else {
+          activeSlot.activeNonce = null;
+          activeSlot.activeOrigin = null;
         }
         _controller._attachWindows(wc);
         // Bind webMessage only right before issuing the new navigation so any

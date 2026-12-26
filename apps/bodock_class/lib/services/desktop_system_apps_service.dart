@@ -2,6 +2,7 @@ import 'package:bodock_kernel/bodock_kernel.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
@@ -9,10 +10,37 @@ import '../models/launcher_item.dart';
 
 /// Scans real installed OS applications AND extracts their real icons as Base64 PNG
 /// on Windows (Start Menu .lnk + System.Drawing.Icon) and macOS (/Applications .app + sips).
+List<Map<String, dynamic>> _parseWindowsAppsJsonInIsolate(String raw) {
+  final decoded = jsonDecode(raw);
+  final list = decoded is List ? decoded : [decoded];
+  final out = <Map<String, dynamic>>[];
+  for (final m in list.whereType<Map>()) {
+    out.add(<String, dynamic>{
+      'name': (m['name'] ?? '').toString(),
+      'path': (m['path'] ?? '').toString(),
+      'iconBase64': m['iconBase64'] is String ? m['iconBase64'] as String : null,
+    });
+  }
+  return out;
+}
+
 class DesktopSystemAppsService {
+  static const int cacheSchemaVersion = 1;
   static Future<List<LauncherItem>>? _inFlightWindowsScan;
   static Future<List<LauncherItem>>? _inFlightMacOsScan;
   static int _macOsTempFileCounter = 0;
+  static List<LauncherItem>? _memoryCache;
+  static String? _memoryCachePlatform;
+  static int? _memoryCacheScannedAtMs;
+
+  @visibleForTesting
+  static Duration cacheTtl = const Duration(hours: 6);
+
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  @visibleForTesting
+  static File? cacheFileOverride;
 
   @visibleForTesting
   static Duration windowsScanTimeout = const Duration(seconds: 40);
@@ -90,6 +118,12 @@ $out | Sort-Object name | ConvertTo-Json -Compress
     _inFlightWindowsScan = null;
     _inFlightMacOsScan = null;
     _macOsTempFileCounter = 0;
+    _memoryCache = null;
+    _memoryCachePlatform = null;
+    _memoryCacheScannedAtMs = null;
+    cacheTtl = const Duration(hours: 6);
+    clock = DateTime.now;
+    cacheFileOverride = null;
     windowsScanTimeout = const Duration(seconds: 40);
     macOsSipsTimeout = const Duration(seconds: 10);
     isWindowsOverride = null;
@@ -131,17 +165,195 @@ $out | Sort-Object name | ConvertTo-Json -Compress
     }
   }
 
-  static Future<List<LauncherItem>> scanDesktopApps() async {
-    if (kIsWeb) return const [];
-    if (isWindowsOverride ?? Platform.isWindows) {
-      return _inFlightWindowsScan ??= _scanWindowsApps()
-          .whenComplete(() => _inFlightWindowsScan = null);
+  static String? _activePlatformKey() {
+    if (kIsWeb) return null;
+    if (isWindowsOverride ?? Platform.isWindows) return 'windows';
+    if (isMacOsOverride ?? Platform.isMacOS) return 'macos';
+    return null;
+  }
+
+  static bool _shouldUseDiskCache() {
+    if (cacheFileOverride != null) return true;
+    // Isolate unit tests that inject mock process runners without a cache file
+    // from reading/writing host-machine cache files.
+    final hasMockRunner = windowsProcessRunnerOverride != null ||
+        windowsProcessStarterOverride != null ||
+        macOsProcessStarterOverride != null ||
+        macOsAppsDirsOverride != null;
+    return !hasMockRunner;
+  }
+
+  static File _resolveCacheFile() {
+    if (cacheFileOverride != null) return cacheFileOverride!;
+    if (Platform.isWindows) {
+      final base = Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
+      return File('$base\\Bodock\\desktop_apps_cache_v$cacheSchemaVersion.json');
     }
-    if (isMacOsOverride ?? Platform.isMacOS) {
-      return _inFlightMacOsScan ??= _scanMacOsApps()
-          .whenComplete(() => _inFlightMacOsScan = null);
+    if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
+      return File('$home/Library/Caches/Bodock/desktop_apps_cache_v$cacheSchemaVersion.json');
     }
-    return const [];
+    return File('${Directory.systemTemp.path}/bodock_desktop_apps_cache_v$cacheSchemaVersion.json');
+  }
+
+  static Future<({List<LauncherItem> items, int scannedAtMs})?> _readDiskCache(
+    String platformKey,
+  ) async {
+    if (!_shouldUseDiskCache()) return null;
+    try {
+      final file = _resolveCacheFile();
+      if (!await file.exists()) return null;
+      if (BodockSafePrefsGuard.hasSymlinkInHierarchySync(file.path)) return null;
+      final raw = await file.readAsString();
+      if (raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded['schemaVersion'] != cacheSchemaVersion) return null;
+      if (decoded['platform'] != platformKey) return null;
+      final scannedAtMs = decoded['scannedAtEpochMs'];
+      if (scannedAtMs is! int || scannedAtMs <= 0) return null;
+      final rawItems = decoded['items'];
+      if (rawItems is! List) return null;
+      var id = platformKey == 'windows' ? -5000 : -6000;
+      final prefix = platformKey == 'windows' ? 'win:' : 'mac:';
+      final items = <LauncherItem>[];
+      for (final entry in rawItems.whereType<Map>()) {
+        final name = (entry['name'] ?? '').toString();
+        final path = (entry['path'] ?? '').toString();
+        if (name.isEmpty || path.isEmpty) continue;
+        if (isSelfBodockDesktopApp(name, launchPath: path)) continue;
+        final iconB64 = entry['iconBase64'] is String
+            ? entry['iconBase64'] as String
+            : null;
+        items.add(
+          LauncherItem(
+            id: id--,
+            title: name,
+            itemType: AospFavorites.itemTypeApplication,
+            packageName: '$prefix$path',
+            iconBase64: iconB64,
+            colorValue: 0xFF334155,
+          ),
+        );
+      }
+      if (items.isEmpty) return null;
+      return (items: items, scannedAtMs: scannedAtMs);
+    } catch (e) {
+      debugPrint(
+        '[DesktopSystemApps] disk cache read failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
+      return null;
+    }
+  }
+
+  static Future<void> _writeDiskCache(
+    String platformKey,
+    List<LauncherItem> items,
+    int scannedAtMs,
+  ) async {
+    if (items.isEmpty || !_shouldUseDiskCache()) return;
+    try {
+      final file = _resolveCacheFile();
+      if (!await file.parent.exists()) {
+        await file.parent.create(recursive: true);
+      }
+      final prefix = platformKey == 'windows' ? 'win:' : 'mac:';
+      final payload = <String, dynamic>{
+        'schemaVersion': cacheSchemaVersion,
+        'platform': platformKey,
+        'scannedAtEpochMs': scannedAtMs,
+        'items': items.map((item) {
+          final pkg = item.packageName ?? '';
+          final rawPath = pkg.startsWith(prefix) ? pkg.substring(prefix.length) : pkg;
+          return <String, dynamic>{
+            'name': item.title,
+            'path': rawPath,
+            if (item.iconBase64 != null) 'iconBase64': item.iconBase64,
+          };
+        }).toList(growable: false),
+      };
+      await BodockSafePrefsGuard.writeJsonAtomic(file.path, jsonEncode(payload));
+    } catch (e) {
+      debugPrint(
+        '[DesktopSystemApps] disk cache write failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
+    }
+  }
+
+  static Future<List<LauncherItem>> _runPlatformScanAndCache(
+    String platformKey, {
+    ValueChanged<List<LauncherItem>>? onRefreshed,
+  }) async {
+    final future = platformKey == 'windows'
+        ? (_inFlightWindowsScan ??= _scanWindowsApps()
+            .whenComplete(() => _inFlightWindowsScan = null))
+        : (_inFlightMacOsScan ??= _scanMacOsApps()
+            .whenComplete(() => _inFlightMacOsScan = null));
+    final scanned = await future;
+    if (scanned.isNotEmpty) {
+      final nowMs = clock().millisecondsSinceEpoch;
+      _memoryCache = List<LauncherItem>.unmodifiable(scanned);
+      _memoryCachePlatform = platformKey;
+      _memoryCacheScannedAtMs = nowMs;
+      await _writeDiskCache(platformKey, scanned, nowMs);
+      onRefreshed?.call(scanned);
+    }
+    return scanned;
+  }
+
+  /// Scans installed desktop apps using a TTL disk/memory cache with
+  /// stale-while-revalidate refresh so opening the All Apps drawer never
+  /// blocks for 20-30 seconds on cold PowerShell COM scans (BDK-R45-03).
+  static Future<List<LauncherItem>> scanDesktopApps({
+    bool forceRefresh = false,
+    ValueChanged<List<LauncherItem>>? onRefreshed,
+  }) async {
+    final platformKey = _activePlatformKey();
+    if (platformKey == null) return const [];
+
+    if (!forceRefresh && _shouldUseDiskCache()) {
+      final nowMs = clock().millisecondsSinceEpoch;
+      List<LauncherItem>? cachedItems;
+      int? cachedAtMs;
+
+      if (_memoryCache != null &&
+          _memoryCachePlatform == platformKey &&
+          _memoryCacheScannedAtMs != null &&
+          _memoryCache!.isNotEmpty) {
+        cachedItems = _memoryCache;
+        cachedAtMs = _memoryCacheScannedAtMs;
+      } else {
+        final disk = await _readDiskCache(platformKey);
+        if (disk != null) {
+          cachedItems = List<LauncherItem>.unmodifiable(disk.items);
+          cachedAtMs = disk.scannedAtMs;
+          _memoryCache = cachedItems;
+          _memoryCachePlatform = platformKey;
+          _memoryCacheScannedAtMs = cachedAtMs;
+        }
+      }
+
+      if (cachedItems != null && cachedAtMs != null && cachedItems.isNotEmpty) {
+        final ageMs = nowMs - cachedAtMs;
+        final isFresh = ageMs >= 0 && ageMs < cacheTtl.inMilliseconds;
+        if (isFresh) {
+          return cachedItems;
+        }
+        // Stale-while-revalidate: return cached apps immediately and refresh in background.
+        unawaited(
+          _runPlatformScanAndCache(platformKey, onRefreshed: onRefreshed)
+              .catchError((Object e) {
+            debugPrint(
+              '[DesktopSystemApps] background cache refresh failed: ${BodockErrorSanitizer.sanitize(e)}',
+            );
+            return const <LauncherItem>[];
+          }),
+        );
+        return cachedItems;
+      }
+    }
+
+    return _runPlatformScanAndCache(platformKey, onRefreshed: onRefreshed);
   }
 
   /// S3-04: Returns true when a scanned OS shortcut/bundle represents Bodock
@@ -220,7 +432,9 @@ $out | Sort-Object name | ConvertTo-Json -Compress
         await Process.start('open', ['-a', trimmed], runInShell: false, mode: ProcessStartMode.detached);
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Class] launchDesktopApp failed: ${BodockErrorSanitizer.sanitize(e)}');
+    }
     return false;
   }
 
@@ -255,11 +469,12 @@ $out | Sort-Object name | ConvertTo-Json -Compress
           );
           continue;
         }
-        final decoded = jsonDecode(raw);
-        final list = decoded is List ? decoded : [decoded];
+        final parsedEntries = raw.length > 4096
+            ? await Isolate.run(() => _parseWindowsAppsJsonInIsolate(raw))
+            : _parseWindowsAppsJsonInIsolate(raw);
         var id = -5000;
         final items = <LauncherItem>[];
-        for (final m in list.whereType<Map>()) {
+        for (final m in parsedEntries) {
           final name = (m['name'] ?? '').toString();
           final path = (m['path'] ?? '').toString();
           if (isSelfBodockDesktopApp(name, launchPath: path)) continue;
@@ -332,7 +547,9 @@ $out | Sort-Object name | ConvertTo-Json -Compress
         if (await tmpFile.exists()) {
           await tmpFile.delete();
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[Class] temp icon file delete failed: ${BodockErrorSanitizer.sanitize(e)}');
+      }
     }
   }
 
@@ -370,7 +587,9 @@ $out | Sort-Object name | ConvertTo-Json -Compress
               iconB64 = await extractMacOsIconBase64(icns.path);
             }
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[Class] macOS app icon extraction failed: ${BodockErrorSanitizer.sanitize(e)}');
+        }
 
         items.add(
           LauncherItem(

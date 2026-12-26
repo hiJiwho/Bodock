@@ -128,8 +128,11 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
   BuildContext? anchorContext,
   Rect? anchorGlobalRect,
 }) {
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlay.size.width - 32.0));
+  final rawOverlay = Overlay.maybeOf(context)?.context.findRenderObject();
+  final overlaySize = (rawOverlay is RenderBox && rawOverlay.hasSize && rawOverlay.attached)
+      ? rawOverlay.size
+      : MediaQuery.sizeOf(context);
+  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlaySize.width - 32.0));
   final popupMinWidth = math.min(AospThemeTokens.popupWidth, popupMaxWidth);
   final estimatedSize = Size(popupMinWidth, AospThemeTokens.popupRowHeight * 6 + 16.0);
   return showMenu<HomeOptionAction>(
@@ -207,7 +210,10 @@ Future<ItemOptionAction?> showItemContextPopup(
   BuildContext? anchorContext,
   Rect? anchorGlobalRect,
 }) {
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+  final rawOverlay = Overlay.maybeOf(context)?.context.findRenderObject();
+  final overlaySize = (rawOverlay is RenderBox && rawOverlay.hasSize && rawOverlay.attached)
+      ? rawOverlay.size
+      : MediaQuery.sizeOf(context);
   final items = <PopupMenuEntry<ItemOptionAction>>[
     if ((item.type == LauncherItemType.app ||
             item.type == LauncherItemType.webShortcut) &&
@@ -253,7 +259,7 @@ Future<ItemOptionAction?> showItemContextPopup(
     ),
   ];
 
-  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlay.size.width - 32.0));
+  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlaySize.width - 32.0));
   final popupMinWidth = math.min(AospThemeTokens.popupWidth, popupMaxWidth);
   return showMenu<ItemOptionAction>(
     context: context,
@@ -289,8 +295,11 @@ Future<AllAppsItemAction?> showAllAppsItemPopup(
   BuildContext? anchorContext,
   Rect? anchorGlobalRect,
 }) {
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlay.size.width - 32.0));
+  final rawOverlay = Overlay.maybeOf(context)?.context.findRenderObject();
+  final overlaySize = (rawOverlay is RenderBox && rawOverlay.hasSize && rawOverlay.attached)
+      ? rawOverlay.size
+      : MediaQuery.sizeOf(context);
+  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlaySize.width - 32.0));
   final popupMinWidth = math.min(AospThemeTokens.popupWidth, popupMaxWidth);
   final itemCount = (item != null && _isUninstallableSystemApp(item)) ? 4 : 3;
   final estimatedSize = Size(

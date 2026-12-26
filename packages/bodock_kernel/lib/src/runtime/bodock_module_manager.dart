@@ -959,7 +959,26 @@ class BodockModuleManager extends ChangeNotifier {
   /// `localPath` directories on disk. Returns module IDs whose backing artifacts
   /// are missing. When [pruneMissing] is true, removes stale non-native entries
   /// from `_installed` and persists the reconciled state.
+  Future<List<String>>? _reconcileInFlight;
+
   Future<List<String>> reconcileInstalledStateWithDisk({
+    bool pruneMissing = false,
+  }) {
+    final active = _reconcileInFlight;
+    if (active != null && !pruneMissing) return active;
+    final future = _runReconcileInstalledStateWithDisk(
+      pruneMissing: pruneMissing,
+    );
+    _reconcileInFlight = future;
+    future.whenComplete(() {
+      if (identical(_reconcileInFlight, future)) {
+        _reconcileInFlight = null;
+      }
+    });
+    return future;
+  }
+
+  Future<List<String>> _runReconcileInstalledStateWithDisk({
     bool pruneMissing = false,
   }) async {
     if (kIsWeb) return const <String>[];
@@ -10192,7 +10211,15 @@ class BodockModuleManager extends ChangeNotifier {
   Future<void> uninstallModule(String id) {
     return _runSerializedModuleOp(id, () async {
       final canonical = BodockModuleIds.canonicalize(id);
-      final existing = _installed[id] ?? _installed[canonical];
+      BodockModuleManifest? existing = _installed[id] ?? _installed[canonical];
+      if (existing == null) {
+        for (final entry in _installed.entries) {
+          if (BodockModuleIds.canonicalize(entry.key) == canonical) {
+            existing = entry.value;
+            break;
+          }
+        }
+      }
       if ((existing?.isService ?? false) ||
           BodockModuleIds.isSystemModule(canonical)) {
         throw StateError('시스템 모듈($id)은 제거할 수 없습니다. 스토어에서 업데이트만 가능합니다.');
@@ -10266,7 +10293,7 @@ class BodockModuleManager extends ChangeNotifier {
         }
         final remote = reg.modules.where((m) => m.id == id).firstOrNull;
         if (remote == null) continue;
-        final current = _installed[id];
+        final current = _installed[id] ?? _installed[canonical];
         final needsInstall =
             current == null || isNewerVersion(remote.version, current.version);
         if (needsInstall) {
@@ -14008,8 +14035,10 @@ class _DirectComciganClient {
       for (final m in matches) {
         try {
           final arr = jsonDecode(m.group(1)!) as List<dynamic>;
-          final k = int.parse(m.group(2)!);
+          final k = int.tryParse(m.group(2)!);
+          if (k == null) continue;
           final sb = StringBuffer();
+          final hexChunkRe = RegExp(r'^[0-9a-fA-F]{4}$');
           for (var i = 0; i < arr.length; i++) {
             final item = arr[i] as List<dynamic>;
             final flag = (item[0] as num).toInt();
@@ -14017,8 +14046,11 @@ class _DirectComciganClient {
             if (flag != 0) {
               sb.write(s);
             } else {
-              for (var j = 0; j < s.length; j += 4) {
-                final hexVal = int.parse(s.substring(j, j + 4), radix: 16);
+              for (var j = 0; j + 4 <= s.length; j += 4) {
+                final chunk = s.substring(j, j + 4);
+                if (!hexChunkRe.hasMatch(chunk)) continue;
+                final hexVal = int.tryParse(chunk, radix: 16);
+                if (hexVal == null) continue;
                 final code = hexVal ^ ((k + (j ~/ 4) * 13) & 255);
                 sb.writeCharCode(code);
               }
@@ -14149,11 +14181,22 @@ class _DirectComciganClient {
           permKeyMatch.group(7)!,
           permKeyMatch.group(8)!,
         ];
-        final idx0 = int.parse(permKeyMatch.group(1)!);
-        final idx1 = int.parse(permKeyMatch.group(2)!);
-        final idx2 = int.parse(permKeyMatch.group(3)!);
-        final idx3 = int.parse(permKeyMatch.group(4)!);
-        if (idx0 < 4 && idx1 < 4 && idx2 < 4 && idx3 < 4) {
+        final idx0 = int.tryParse(permKeyMatch.group(1)!);
+        final idx1 = int.tryParse(permKeyMatch.group(2)!);
+        final idx2 = int.tryParse(permKeyMatch.group(3)!);
+        final idx3 = int.tryParse(permKeyMatch.group(4)!);
+        if (idx0 != null &&
+            idx1 != null &&
+            idx2 != null &&
+            idx3 != null &&
+            idx0 >= 0 &&
+            idx0 < 4 &&
+            idx1 >= 0 &&
+            idx1 < 4 &&
+            idx2 >= 0 &&
+            idx2 < 4 &&
+            idx3 >= 0 &&
+            idx3 < 4) {
           _aesKeyHex = '${parts[idx0]}${parts[idx1]}${parts[idx2]}${parts[idx3]}';
         }
       } else {
@@ -14190,6 +14233,9 @@ class _DirectComciganClient {
           final ivBytes = base64.decode(parts[1]);
           final cipherBytes = base64.decode(parts[2]);
           final keyBytes = _ComciganAes256.hexToBytes(_aesKeyHex);
+          if (keyBytes.length != 32) {
+            return rawBody;
+          }
           final decryptedBytes =
               _ComciganAes256.decryptCbc(cipherBytes, keyBytes, ivBytes);
           return utf8
@@ -14701,11 +14747,30 @@ class _ComciganAes256 {
     0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36,
   ];
 
-  static Uint8List hexToBytes(String hex) {
+  static final RegExp _strictHexRe = RegExp(r'^[0-9a-fA-F]+$');
+  static const int _maxHexLength = 1024;
+
+  static Uint8List hexToBytes(String hex, {int maxLength = _maxHexLength}) {
     final clean = hex.trim();
+    if (clean.isEmpty) {
+      throw const FormatException('Hex string must not be empty');
+    }
+    if (clean.length > maxLength) {
+      throw FormatException('Hex string exceeds max length ($maxLength)');
+    }
+    if (clean.length.isOdd) {
+      throw const FormatException('Hex string must have even length');
+    }
+    if (!_strictHexRe.hasMatch(clean)) {
+      throw const FormatException('Hex string contains non-hex characters');
+    }
     final out = Uint8List(clean.length ~/ 2);
     for (var i = 0; i < out.length; i++) {
-      out[i] = int.parse(clean.substring(i * 2, i * 2 + 2), radix: 16);
+      final byte = int.tryParse(clean.substring(i * 2, i * 2 + 2), radix: 16);
+      if (byte == null) {
+        throw FormatException('Invalid hex byte at offset ${i * 2}');
+      }
+      out[i] = byte;
     }
     return out;
   }
@@ -14883,6 +14948,11 @@ Future<http.Response> runWithEphemeralHttpClientForTest(
 ) =>
     _runWithEphemeralHttpClient(injected, timeout, request);
 
+/// Exposes [_ComciganAes256.hexToBytes] for unit testing (BDK-R45-05).
+@visibleForTesting
+Uint8List bodockComciganHexToBytesForTest(String hex) =>
+    _ComciganAes256.hexToBytes(hex);
+
 class _BoundedGzipByteSink implements Sink<List<int>> {
   _BoundedGzipByteSink({
     required this.maxBytes,
@@ -14891,9 +14961,16 @@ class _BoundedGzipByteSink implements Sink<List<int>> {
 
   final int maxBytes;
   final void Function(List<int> chunk) onChunk;
+  int _written = 0;
 
   @override
-  void add(List<int> data) => onChunk(data);
+  void add(List<int> data) {
+    _written += data.length;
+    if (_written > maxBytes) {
+      throw FormatException('Decompressed payload exceeds $maxBytes bytes');
+    }
+    onChunk(data);
+  }
 
   @override
   void close() {}

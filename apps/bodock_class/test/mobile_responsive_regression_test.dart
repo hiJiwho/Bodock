@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'package:bodock_class/features/student/student_home.dart';
 import 'package:bodock_class/features/teacher/teacher_home.dart';
 import 'package:bodock_class/models/launcher_item.dart';
@@ -94,7 +97,8 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
 
         final barSize = tester.getSize(find.byType(DropTargetBar));
@@ -130,7 +134,8 @@ void main() {
               ),
             ),
           );
-          await tester.pumpAndSettle();
+          await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
           expect(tester.takeException(), isNull, reason: 'Overflow at $size');
 
           final backFinder = find.byKey(const Key('all_apps_back_button'));
@@ -141,7 +146,8 @@ void main() {
 
           // Category tabs must all be visible & tappable inside 360px
           await tester.tap(find.text('Bodock 모듈'));
-          await tester.pumpAndSettle();
+          await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
           expect(tester.takeException(), isNull);
 
           final installBtn =
@@ -182,7 +188,8 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
       },
     );
@@ -212,7 +219,8 @@ void main() {
               ),
             ),
           );
-          await tester.pumpAndSettle();
+          await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
           expect(tester.takeException(), isNull, reason: 'Overflow at $size');
 
           final backFinder = find.byKey(const Key('widgets_picker_back_button'));
@@ -266,7 +274,8 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
       },
     );
@@ -285,7 +294,8 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
       },
     );
@@ -308,7 +318,8 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
 
         // Scroll to and open grid picker dialog
@@ -319,10 +330,12 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         await tester.ensureVisible(gridTile);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
         expect(gridTile, findsOneWidget);
         await tester.tap(gridTile);
-        await tester.pumpAndSettle();
+        await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
       },
     );

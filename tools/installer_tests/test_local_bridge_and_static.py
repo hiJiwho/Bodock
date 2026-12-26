@@ -673,5 +673,38 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn('"Bo-dock.exe"', cs_text)
 
 
+    def test_r45_installer_and_runner_rc_identifiers_and_r44_guards(self):
+        """R45 static guard: preserve functional identifiers and R44 installer checks."""
+        ps1 = (REPO_ROOT / "hosting" / "install" / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("InstallDir  = 'Bo-dock'", ps1)
+        self.assertIn("'Bo-dock.exe'", ps1)
+        self.assertIn("'bodock_class.exe'", ps1)
+        self.assertLess(
+            ps1.index("Find-AppExecutable -InstallDir $stageDir"),
+            ps1.index("Move-Item -LiteralPath $installDir -Destination $backupDir"),
+        )
+
+        cs = (REPO_ROOT / "tools" / "installer" / "BoDockInstaller.cs").read_text(encoding="utf-8")
+        self.assertIn('"Bo-dock.exe"', cs)
+        self.assertIn("CloseMainWindow()", cs)
+        self.assertLess(
+            cs.index("ResolveMainExecutable(swapStageDir, variant)"),
+            cs.index("Directory.Move(_installDir, swapBackupDir)"),
+        )
+
+        swift = (
+            REPO_ROOT / "tools" / "installer_macos" / "BoDockMacInstaller.swift"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"/Applications/Bo-dock.app"', swift)
+        self.assertIn(".resolvingSymlinksInPath()", swift)
+
+        rc = (
+            REPO_ROOT / "apps" / "bodock_class" / "windows" / "runner" / "Runner.rc"
+        ).read_text(encoding="utf-8")
+        self.assertIn('VALUE "ProductName", "Bo-dock"', rc)
+        self.assertIn('VALUE "OriginalFilename", "Bo-dock.exe"', rc)
+        self.assertIn('VALUE "FileDescription", "Bodock"', rc)
+
+
 if __name__ == "__main__":
     unittest.main()

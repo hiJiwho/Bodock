@@ -341,6 +341,14 @@ Future<http.Response> bodockHttpGet(
           );
         }
         final bodyRemaining = deadline.difference(DateTime.now());
+        if (bodyRemaining <= Duration.zero) {
+          unawaited(
+            streamed.stream.listen((_) {}).cancel().catchError((Object e) {
+              debugPrint('[BodockHttp] expired body stream cancel error: $e');
+            }),
+          );
+          throw TimeoutException('HTTP 요청 시간 초과', timeout);
+        }
         final bytes = await _readHttpStreamWithTimeout(
           streamed.stream,
           timeout: bodyRemaining,
@@ -952,13 +960,26 @@ class BodockKernelUpdateService {
               .catchError((Object drainErr) {
             debugPrint('[BodockKernelUpdateService] redirect drain error: $drainErr');
           });
-          if (location == null || location.trim().isEmpty || hop == 5) {
+          if (location == null ||
+              location.trim().isEmpty ||
+              hop == 5 ||
+              RegExp(r'[\x00-\x1F\x7F]').hasMatch(location)) {
             throw HttpException(
               'Invalid or excessive redirect during update download',
               uri: currentUri,
             );
           }
           final nextUri = currentUri.resolve(location.trim());
+          final nextScheme = nextUri.scheme.toLowerCase();
+          if ((nextScheme != 'https' && nextScheme != 'http') ||
+              nextUri.host.isEmpty ||
+              nextUri.userInfo.isNotEmpty ||
+              (currentUri.scheme.toLowerCase() == 'https' && nextScheme != 'https')) {
+            throw HttpException(
+              'Blocked unsafe redirect target during update download',
+              uri: nextUri,
+            );
+          }
           if (!seenUris.add(nextUri.toString())) {
             throw HttpException(
               'Redirect loop detected during update download: $nextUri',
@@ -990,7 +1011,10 @@ class BodockKernelUpdateService {
 
       final totalBytes = streamed.contentLength ?? 0;
       if (totalBytes > maxUpdateBytes) {
-        await streamed.stream.drain<void>().catchError((Object e) {
+        await streamed.stream
+            .drain<void>()
+            .timeout(const Duration(seconds: 2))
+            .catchError((Object e) {
           debugPrint('[BodockKernelUpdateService] oversize drain error: $e');
         });
         throw HttpException(
