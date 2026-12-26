@@ -3744,6 +3744,16 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
   bool _isDiceMode = false;
   bool _isSpinning = false;
   String? _statusHint;
+  // BDK-R50-03: once the user draws/rolls/resets, a late SharedPreferences
+  // load must never overwrite the newer in-memory result.
+  bool _stateMutated = false;
+
+  static int? _asIntValue(Object? raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
 
   @override
   void initState() {
@@ -3764,8 +3774,8 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
       final sharedRaw = prefs.getString(kBodockRandomDockStateKey);
       if (sharedRaw != null && sharedRaw.trim().isNotEmpty) {
         final decoded = jsonDecode(sharedRaw);
-        if (mounted && decoded is Map) {
-          final savedMax = (decoded['maxNumber'] as num?)?.toInt();
+        if (mounted && !_stateMutated && decoded is Map) {
+          final savedMax = _asIntValue(decoded['maxNumber']);
           final rawPickHistory = decoded['pickHistory'];
           final parsedHistory = <int>[];
           if (rawPickHistory is List) {
@@ -3781,7 +3791,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
           final rawDice = decoded['diceValues'];
           int? restoredDice;
           if (rawDice is List && rawDice.isNotEmpty) {
-            restoredDice = (rawDice.first as num?)?.toInt().clamp(1, 6);
+            restoredDice = _asIntValue(rawDice.first)?.clamp(1, 6);
           }
           setState(() {
             if (savedMax != null) {
@@ -3805,17 +3815,23 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
       final m = widget.manager;
       if (m == null) return;
       final raw = await m.syscalls.kvGet(_kvNamespace, _kvKey);
-      if (!mounted || raw is! Map) return;
-      final savedMax = (raw['maxStudent'] ?? raw['maxNumber']) as num?;
-      final savedHistory = (raw['drawHistory'] ?? raw['history']) as List?;
+      if (!mounted || _stateMutated || raw is! Map) return;
+      final savedMax = _asIntValue(raw['maxStudent'] ?? raw['maxNumber']);
+      final savedHistoryRaw = raw['drawHistory'] ?? raw['history'];
+      final savedHistory = savedHistoryRaw is List ? savedHistoryRaw : null;
       setState(() {
         if (savedMax != null) {
-          _maxStudent = savedMax.toInt().clamp(1, 50);
+          _maxStudent = savedMax.clamp(1, 50);
         }
         if (savedHistory != null) {
           _history
             ..clear()
-            ..addAll(savedHistory.whereType<num>().map((e) => e.toInt()));
+            ..addAll(
+              savedHistory
+                  .map(_asIntValue)
+                  .whereType<int>()
+                  .where((n) => n >= 1 && n <= 50),
+            );
           if (_history.isNotEmpty && !_isDiceMode) {
             _currentResult = _history.first;
           }
@@ -3827,6 +3843,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
   }
 
   Future<void> _persistState() async {
+    _stateMutated = true;
     try {
       // Merge into shared kBodockRandomDockStateKey without clobbering roster/groups.
       final prefs = await SharedPreferences.getInstance();
@@ -3835,7 +3852,10 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
       if (existingRaw != null && existingRaw.trim().isNotEmpty) {
         final decoded = jsonDecode(existingRaw);
         if (decoded is Map) {
-          payload.addAll(Map<String, dynamic>.from(decoded));
+          for (final entry in decoded.entries) {
+            final key = entry.key;
+            if (key is String) payload[key] = entry.value;
+          }
         }
       }
       final historyStrings = _history.map((n) => '$n번').toList(growable: false);
@@ -3873,6 +3893,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
     if (widget.isResizing || _isSpinning) return;
     final next = (_maxStudent + delta).clamp(1, 50);
     if (next == _maxStudent) return;
+    _stateMutated = true;
     setState(() {
       _maxStudent = next;
       _history.removeWhere((n) => n > _maxStudent);
@@ -3909,6 +3930,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
 
   void _resetHistory() {
     if (widget.isResizing) return;
+    _stateMutated = true;
     _spinTimer?.cancel();
     setState(() {
       _isSpinning = false;
@@ -3922,6 +3944,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
 
   void _drawStudent() {
     if (widget.isResizing || _isSpinning) return;
+    _stateMutated = true;
     final pool = <int>[];
     for (var i = 1; i <= _maxStudent; i++) {
       if (!_history.contains(i)) pool.add(i);
@@ -3978,6 +4001,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
 
   void _rollDice() {
     if (widget.isResizing || _isSpinning) return;
+    _stateMutated = true;
     final finalRoll = _secureRandom.nextInt(6) + 1;
     if (bodockDisableAnimationsOf(context)) {
       setState(() {
@@ -5417,7 +5441,10 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
         _loading = false;
         _loadError = null;
       });
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[Class] load classroom tasks failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) {
         setState(() {
           _loading = false;
@@ -5960,6 +5987,16 @@ class _BodockTeacherOtpBodyState extends State<_BodockTeacherOtpBody> {
     _kickstartOtpIfNeeded();
   }
 
+  @override
+  void didUpdateWidget(covariant _BodockTeacherOtpBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      // BDK-R50-03: a new manager must be allowed to kickstart the OTP session.
+      _kickstarted = false;
+      _kickstartOtpIfNeeded();
+    }
+  }
+
   void _kickstartOtpIfNeeded() {
     final m = widget.manager;
     if (m == null || _kickstarted || m.cloudOtp != null || m.cloudCreatingQr) {
@@ -5983,7 +6020,20 @@ class _BodockTeacherOtpBodyState extends State<_BodockTeacherOtpBody> {
 
   void _copyOtp(String otp) {
     if (widget.isResizing || otp.contains('-')) return;
-    unawaited(Clipboard.setData(ClipboardData(text: otp)));
+    unawaited(_copyOtpToClipboard(otp));
+  }
+
+  Future<void> _copyOtpToClipboard(String otp) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: otp));
+    } catch (e) {
+      // BDK-R50-03: never claim "복사됨" when the clipboard write failed.
+      debugPrint(
+        '[Class] copy OTP to clipboard failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
+      return;
+    }
+    if (!mounted) return;
     setState(() => _copied = true);
     _copyFeedbackTimer?.cancel();
     _copyFeedbackTimer = Timer(const Duration(milliseconds: 1800), () {
@@ -6284,8 +6334,11 @@ class _BodockTeacherMealCallBodyState
           'sender': sender,
         });
         ok = res is Map && res['ok'] == true;
-      } catch (_) {
+      } catch (e) {
         ok = false;
+        debugPrint(
+          '[Class] dispatch meal call failed: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
     }
 
@@ -6345,8 +6398,11 @@ class _BodockTeacherMealCallBodyState
           'sender': sender,
         });
         ok = res is Map && res['ok'] == true;
-      } catch (_) {
+      } catch (e) {
         ok = false;
+        debugPrint(
+          '[Class] cancel meal call failed: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
     }
 
@@ -6659,8 +6715,11 @@ class _BodockTeacherMsgBodyState extends State<_BodockTeacherMsgBody> {
           'priority': 'normal',
         });
         ok = res is Map && res['ok'] == true;
-      } catch (_) {
+      } catch (e) {
         ok = false;
+        debugPrint(
+          '[Class] send quick phrase failed: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
     }
 
@@ -6809,9 +6868,15 @@ class _SpecialRoomModePillState extends State<_SpecialRoomModePill> {
   }
 
   Future<void> _load() async {
-    final loaded = await BodockSpecialRoomService.loadSettings();
-    if (!mounted) return;
-    setState(() => _settings = loaded);
+    try {
+      final loaded = await BodockSpecialRoomService.loadSettings();
+      if (!mounted) return;
+      setState(() => _settings = loaded);
+    } catch (e) {
+      debugPrint(
+        '[Class] special room pill settings load failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
+    }
   }
 
   @override

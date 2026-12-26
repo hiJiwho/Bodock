@@ -10,6 +10,7 @@ import '../evc/bodock_bdm_spec.dart' show BodockModKind;
 import '../models/bodock_module.dart';
 import '../models/bodock_store_curation.dart';
 import '../services/bodock_connectivity_service.dart';
+import '../services/bodock_error_sanitizer.dart';
 import '../evc/bodock_bdm_spec.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_web_platform_stub.dart'
@@ -572,8 +573,13 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           .checkAllUpdates()
           .timeout(const Duration(seconds: 12));
     } catch (e) {
+      // BDK-R50-06: log the real cause and keep tokens/emails out of the UI.
+      debugPrint(
+        '[BodockStoreView] registry refresh failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted && seq == _refreshSeq) {
-        _error = '레지스트리를 불러오지 못했습니다: $e';
+        _error =
+            '레지스트리를 불러오지 못했습니다: ${BodockErrorSanitizer.sanitize(e)}';
       }
     } finally {
       if (mounted && seq == _refreshSeq) {
@@ -630,13 +636,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         );
       }
     } catch (e, st) {
+      final safeError = BodockErrorSanitizer.sanitize(e);
       debugPrint(
-        '[BodockStoreView] Failed to open module "$normalizedId": $e\n$st',
+        '[BodockStoreView] Failed to open module "$normalizedId": $safeError\n${BodockErrorSanitizer.sanitize(st)}',
       );
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
-            content: Text('모듈($normalizedId)을 열지 못했습니다: $e'),
+            content: Text('모듈($normalizedId)을 열지 못했습니다: $safeError'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -706,7 +713,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           try {
             await widget.onModuleInstalled!(updated);
           } catch (cbErr) {
-            debugPrint('[BodockStoreView] onModuleInstalled(${module.id}) error: $cbErr');
+            debugPrint(
+              '[BodockStoreView] onModuleInstalled(${module.id}) error: ${BodockErrorSanitizer.sanitize(cbErr)}',
+            );
           }
         }
         if (mounted) {
@@ -722,7 +731,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           try {
             await widget.onModuleInstalled!(installed);
           } catch (cbErr) {
-            debugPrint('[BodockStoreView] onModuleInstalled(${module.id}) error: $cbErr');
+            debugPrint(
+              '[BodockStoreView] onModuleInstalled(${module.id}) error: ${BodockErrorSanitizer.sanitize(cbErr)}',
+            );
           }
         }
         if (mounted) {
@@ -734,6 +745,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         }
       }
     } catch (e) {
+      // BDK-R50-06: record every install/update failure even if the view closed.
+      debugPrint(
+        '[BodockStoreView] ${isUpdate ? 'update' : 'install'}(${module.id}) failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       var shouldRetry = false;
       if (mounted) {
         await _showBdmInstallErrorDialog(
@@ -915,7 +930,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             }
           }
         } catch (err) {
-          debugPrint('[BodockStoreView] updateModule(${mod.id}) failed: $err');
+          debugPrint(
+            '[BodockStoreView] updateModule(${mod.id}) failed: ${BodockErrorSanitizer.sanitize(err)}',
+          );
           failedMods.add(mod);
           failedLabels.add(
             '${bodockDisplayName(mod.id, fallback: mod.name)} (${err.runtimeType})',
@@ -959,11 +976,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         ),
       );
     } catch (e) {
+      debugPrint(
+        '[BodockStoreView] updateAll failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             content: Text(
-              '일괄 업데이트 중 오류: $e',
+              '일괄 업데이트 중 오류: ${BodockErrorSanitizer.sanitize(e)}',
               style: const TextStyle(color: Color(0xFF111827)),
             ),
             backgroundColor: BodockSurfaceTokens.danger,
@@ -1036,7 +1056,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         try {
           await widget.onModuleInstalled!(mod);
         } catch (cbErr) {
-          debugPrint('[BodockStoreView] onModuleInstalled(${mod.id}) after uninstall error: $cbErr');
+          debugPrint(
+            '[BodockStoreView] onModuleInstalled(${mod.id}) after uninstall error: ${BodockErrorSanitizer.sanitize(cbErr)}',
+          );
         }
       }
       if (mounted) {
@@ -1048,10 +1070,15 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         );
       }
     } catch (e) {
+      debugPrint(
+        '[BodockStoreView] uninstall(${mod.id}) failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
-            content: Text('$displayName 제거 실패: $e'),
+            content: Text(
+              '$displayName 제거 실패: ${BodockErrorSanitizer.sanitize(e)}',
+            ),
             backgroundColor: BodockSurfaceTokens.danger,
             behavior: SnackBarBehavior.floating,
           ),
@@ -2890,9 +2917,12 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
         _dialogDiagnostic = null;
       });
     } catch (e) {
+      debugPrint(
+        '[BodockStoreView] local BDM file pick failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) {
         setState(() {
-          _dialogError = '파일 선택 실패: $e';
+          _dialogError = '파일 선택 실패: ${BodockErrorSanitizer.sanitize(e)}';
           _dialogDiagnostic = null;
         });
       }
@@ -2944,13 +2974,18 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
         try {
           await onInstalled(mod);
         } catch (cbErr) {
-          debugPrint('[BodockStoreView] thirdParty onModuleInstalled(${mod.id}) error: $cbErr');
+          debugPrint(
+            '[BodockStoreView] thirdParty onModuleInstalled(${mod.id}) error: ${BodockErrorSanitizer.sanitize(cbErr)}',
+          );
         }
       }
       if (mounted) {
         Navigator.maybeOf(context)?.pop(mod);
       }
     } catch (e) {
+      debugPrint(
+        '[BodockStoreView] third-party BDM install failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted) {
         setState(() {
           _submitting = false;

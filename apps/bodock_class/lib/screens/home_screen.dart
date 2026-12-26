@@ -726,7 +726,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         result.addAll(leftover);
       }
       return result;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[HomeScreen] AOSP label sort failed, keeping original order: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return apps;
     }
   }
@@ -1010,21 +1013,36 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (modId != null && modId.isNotEmpty && widget.bodockManager != null) {
       final manifest = widget.bodockManager!.findModuleById(modId);
       if (manifest != null && manifest.isThirdParty) {
-        await widget.bodockManager!.uninstallModule(modId);
-        final currentState = _workspaceState;
-        if (currentState != null) {
-          var nextState = currentState;
-          for (final wItem in currentState.items) {
-            final wUrl = wItem.url?.trim() ?? '';
-            final wPkg = wItem.packageName?.trim() ?? '';
-            if (wUrl == 'bodock://$modId' || wUrl == 'widget://bodock_mod/$modId' || wPkg == 'bodock.module.$modId') {
-              nextState = await _engine.removeItem(wItem.id);
+        try {
+          await widget.bodockManager!.uninstallModule(modId);
+          final currentState = _workspaceState;
+          if (currentState != null) {
+            var nextState = currentState;
+            for (final wItem in currentState.items) {
+              final wUrl = wItem.url?.trim() ?? '';
+              final wPkg = wItem.packageName?.trim() ?? '';
+              if (wUrl == 'bodock://$modId' || wUrl == 'widget://bodock_mod/$modId' || wPkg == 'bodock.module.$modId') {
+                nextState = await _engine.removeItem(wItem.id);
+              }
+            }
+            if (mounted) {
+              setState(() => _workspaceState = nextState);
+              unawaited(_saveWorkspaceState(nextState));
             }
           }
-          if (mounted) {
-            setState(() => _workspaceState = nextState);
-            unawaited(_saveWorkspaceState(nextState));
-          }
+        } catch (e) {
+          debugPrint(
+            '[HomeScreen] third-party module uninstall failed ($modId): ${BodockErrorSanitizer.sanitize(e)}',
+          );
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('${item.title} 모듈을 삭제하지 못했습니다.'),
+              duration: const Duration(milliseconds: 2400),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
         }
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1068,6 +1086,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     LauncherItem folder, {
     Rect? originRect,
   }) async {
+    // BDK-R50-07: a double tap must not stack two folder dialogs.
+    if (_isFolderOpen) return;
     final effectiveSettings = _effectiveSettingsFor(
       MediaQuery.sizeOf(context),
       MediaQuery.devicePixelRatioOf(context),
@@ -1091,18 +1111,30 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         showNotificationDots: _preferences.notificationDots,
         onLaunchItem: _handleTapItem,
         onRemoveChild: (child) async {
-          final next = await _engine.removeItem(child.id);
-          if (mounted) {
-            setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
+          try {
+            final next = await _engine.removeItem(child.id);
+            if (mounted) {
+              setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
+            }
+          } catch (e) {
+            debugPrint(
+              '[HomeScreen] folder child remove failed (${child.id}): ${BodockErrorSanitizer.sanitize(e)}',
+            );
           }
         },
         onRenameFolder: (newTitle) async {
-          final next = await _engine.renameFolder(
-            folderId: folder.id,
-            title: newTitle,
-          );
-          if (mounted) {
-            setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
+          try {
+            final next = await _engine.renameFolder(
+              folderId: folder.id,
+              title: newTitle,
+            );
+            if (mounted) {
+              setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
+            }
+          } catch (e) {
+            debugPrint(
+              '[HomeScreen] folder rename failed (${folder.id}): ${BodockErrorSanitizer.sanitize(e)}',
+            );
           }
         },
       ),
@@ -1695,7 +1727,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ),
         ),
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[HomeScreen] routine preset sheet failed to open: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       _showRoutineFeedback('수업 루틴 프리셋을 열지 못했습니다. 다시 시도해 주세요.');
     } finally {
       _isRoutinePresetSheetOpen = false;
@@ -2053,45 +2088,67 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  static int? _asIntInfo(Object? raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
+
   Future<void> _handlePickAndroidWidget(Map<String, dynamic> info) async {
     final provider = (info['provider'] ?? '').toString().trim();
     if (provider.isEmpty) return;
     final label = (info['label'] ?? 'Android 위젯').toString().trim();
     final packageName = info['packageName']?.toString();
-    final minWidth = (info['minWidth'] as num?)?.toInt() ?? 180;
-    final minHeight = (info['minHeight'] as num?)?.toInt() ?? 110;
+    // BDK-R50-07: widget picker extras arrive as dynamic maps — never cast.
+    final minWidth = _asIntInfo(info['minWidth']) ?? 180;
+    final minHeight = _asIntInfo(info['minHeight']) ?? 110;
 
-    final appWidgetId = await _service.allocateAndBindAppWidget(provider);
-    if (!mounted) return;
-    if (appWidgetId == null || appWidgetId <= 0) {
+    try {
+      final appWidgetId = await _service.allocateAndBindAppWidget(provider);
+      if (!mounted) return;
+      if (appWidgetId == null || appWidgetId <= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Android 시스템 위젯 권한이 거부되었거나 바인딩에 실패했습니다.'),
+            duration: Duration(milliseconds: 2200),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      final countX = _workspaceState?.countX ?? _settings.gridColumns;
+      final countY = _workspaceState?.countY ?? _settings.gridRows;
+      final spanX = ((minWidth + 30) / 70).ceil().clamp(1, countX);
+      final spanY = ((minHeight + 30) / 70).ceil().clamp(1, countY);
+
+      final next = await _engine.addItem(
+        title: label.isEmpty ? 'Widget' : label,
+        itemType: AospFavorites.itemTypeAppWidget,
+        screenId: _activeScreenId,
+        spanX: spanX,
+        spanY: spanY,
+        packageName: packageName,
+        url: 'android-widget://$appWidgetId',
+        colorValue: 0xFF34D399,
+      );
+      if (!mounted) return;
+      setState(() => _workspaceState = next);
+      unawaited(_saveWorkspaceState(next));
+    } catch (e) {
+      debugPrint(
+        '[HomeScreen] Android widget add failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Android 시스템 위젯 권한이 거부되었거나 바인딩에 실패했습니다.'),
+          content: Text('Android 위젯을 홈 화면에 추가하지 못했습니다.'),
           duration: Duration(milliseconds: 2200),
           behavior: SnackBarBehavior.floating,
         ),
       );
-      return;
     }
-
-    final countX = _workspaceState?.countX ?? _settings.gridColumns;
-    final countY = _workspaceState?.countY ?? _settings.gridRows;
-    final spanX = ((minWidth + 30) / 70).ceil().clamp(1, countX);
-    final spanY = ((minHeight + 30) / 70).ceil().clamp(1, countY);
-
-    final next = await _engine.addItem(
-      title: label.isEmpty ? 'Widget' : label,
-      itemType: AospFavorites.itemTypeAppWidget,
-      screenId: _activeScreenId,
-      spanX: spanX,
-      spanY: spanY,
-      packageName: packageName,
-      url: 'android-widget://$appWidgetId',
-      colorValue: 0xFF34D399,
-    );
-    if (!mounted) return;
-    setState(() => _workspaceState = next);
-    unawaited(_saveWorkspaceState(next));
   }
 
   /// Unified launcher Back handler for Android system Back (`PopScope`) and

@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../evc/bodock_native_pen_engine.dart';
 import '../evc/bodock_native_webview.dart';
+import '../services/bodock_error_sanitizer.dart';
 import '../services/bodock_tbp_link_service.dart';
 import '../services/bodock_tbp_storage_service.dart';
 import 'bodock_tbp_capture_stub.dart'
@@ -1983,13 +1984,35 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
   }
 
+  static const int _maxEscBridgeDiagLogs = 8;
+  int _escBridgeDiagLogs = 0;
+  final Set<String> _escBridgeDiagSeen = <String>{};
+
   void _onWebViewJsMessage(String raw) {
+    // BDK-R50-04: bridge diagnostics share the `bodock_tbp_escape` prefix, so
+    // they must be recognised first and logged without closing the viewer.
+    if (raw.contains('bodock_tbp_escape_diag')) {
+      _logEscBridgeDiagnostic(raw);
+      return;
+    }
     if (raw.contains('bodock_tbp_escape')) {
-      if (_isClosing || _subModalOpenCount > 0) return;
+      if (_isClosing) return;
+      if (_subModalOpenCount > 0) {
+        BodockModalOverlayRegistry.instance.noteBlockedEscape();
+        return;
+      }
       unawaited(_handleClosePressed(source: 'webview_js_escape'));
       return;
     }
     _dhashEngine.onDhashMessage(raw);
+  }
+
+  void _logEscBridgeDiagnostic(String raw) {
+    if (_escBridgeDiagLogs >= _maxEscBridgeDiagLogs) return;
+    final key = BodockErrorSanitizer.sanitize(raw);
+    if (!_escBridgeDiagSeen.add(key)) return;
+    _escBridgeDiagLogs++;
+    debugPrint('[BodockTbpViewer] esc bridge skipped: $key');
   }
 
   /// Canonical JS Escape bridge injected at WebView2 document creation
@@ -1997,34 +2020,58 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   /// before `onPageFinished`) and re-ensured idempotently on page start/finish.
   static const String webViewEscapeBridgeScript = '''
 (function() {
-  function postEsc() {
-    var payload = JSON.stringify({ type: 'bodock_tbp_escape' });
+  function postRaw(payload) {
     try {
       if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
         window.chrome.webview.postMessage(payload);
-        return;
+        return true;
       }
-    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+    } catch (err) { /* try next bridge */ }
     try {
       if (window.BodockNativeChannel && window.BodockNativeChannel.postMessage) {
         window.BodockNativeChannel.postMessage(payload);
-        return;
+        return true;
       }
-    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+    } catch (err) { /* try next bridge */ }
     try {
       if (window.BodockBridge && window.BodockBridge.postMessage) {
         window.BodockBridge.postMessage(payload);
+        return true;
       }
-    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+    } catch (err) { /* no host bridge available */ }
+    return false;
+  }
+  function escDiag(where, err) {
+    try {
+      window.__bodockTbpEscFailures = (window.__bodockTbpEscFailures || 0) + 1;
+      if (!window.__bodockTbpEscDiagSent) window.__bodockTbpEscDiagSent = {};
+      if (window.__bodockTbpEscDiagSent[where]) return;
+      window.__bodockTbpEscDiagSent[where] = true;
+      console.debug('[tbp-esc] skipped:', err);
+      var detail = (err && err.message) ? String(err.message) : String(err || '');
+      postRaw(JSON.stringify({
+        type: 'bodock_tbp_escape_diag',
+        where: String(where),
+        message: detail.slice(0, 120)
+      }));
+    } catch (inner) { /* diagnostics must never break Esc handling */ }
+  }
+  function postEsc() {
+    var payload = JSON.stringify({ type: 'bodock_tbp_escape' });
+    return postRaw(payload);
   }
   function onEscKey(e) {
-    if (e && (e.key === 'Escape' || e.keyCode === 27)) {
+    if (!e) return;
+    // BDK-R50-04: while an IME (Korean composition) is active Esc cancels the
+    // composition; consuming it here would close the whole viewer instead.
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape' || e.keyCode === 27) {
       try {
         e.preventDefault(); e.stopPropagation();
         if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-      } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+      } catch (err) { escDiag('consume', err); }
       if (e.type === 'keydown' && !e.repeat) {
-        postEsc();
+        if (!postEsc()) escDiag('post', 'no-host-bridge');
       }
     }
   }
@@ -2034,26 +2081,26 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       if (f.contentWindow || f.contentDocument) {
         bindTarget(f.contentWindow, f.contentDocument);
       }
-    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+    } catch (err) { escDiag('frame-target', err); }
     if (!f.__bodockTbpEscLoadBound) {
       f.__bodockTbpEscLoadBound = true;
       try {
         f.addEventListener('load', function() {
-          try { bindTarget(f.contentWindow, f.contentDocument); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+          try { bindTarget(f.contentWindow, f.contentDocument); } catch (err) { escDiag('frame-rebind', err); }
         });
-      } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+      } catch (err) { escDiag('frame-load-listener', err); }
     }
   }
   function bindTarget(win, doc) {
     if (win && !win.__bodockTbpEscBound) {
       win.__bodockTbpEscBound = true;
-      try { win.addEventListener('keydown', onEscKey, true); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
-      try { win.addEventListener('keyup', onEscKey, true); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+      try { win.addEventListener('keydown', onEscKey, true); } catch (err) { escDiag('window-keydown', err); }
+      try { win.addEventListener('keyup', onEscKey, true); } catch (err) { escDiag('window-keyup', err); }
     }
     if (doc && !doc.__bodockTbpEscBound) {
       doc.__bodockTbpEscBound = true;
-      try { doc.addEventListener('keydown', onEscKey, true); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
-      try { doc.addEventListener('keyup', onEscKey, true); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+      try { doc.addEventListener('keydown', onEscKey, true); } catch (err) { escDiag('document-keydown', err); }
+      try { doc.addEventListener('keyup', onEscKey, true); } catch (err) { escDiag('document-keyup', err); }
     }
     if (!doc || !doc.querySelectorAll) return;
     try {
@@ -2061,7 +2108,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       for (var i = 0; i < frames.length; i++) {
         bindFrame(frames[i]);
       }
-    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+    } catch (err) { escDiag('query-frames', err); }
     try {
       if (!doc.__bodockTbpEscObs && typeof MutationObserver !== 'undefined') {
         doc.__bodockTbpEscObs = true;
@@ -2088,7 +2135,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           obs.observe(root, { childList: true, subtree: true });
         }
       }
-    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+    } catch (err) { escDiag('observe-frames', err); }
   }
   window.__bodockTbpEscInstalled = true;
   bindTarget(window, document);
@@ -2254,8 +2301,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
     try {
       await _saveCurrentState().timeout(const Duration(milliseconds: 250));
-    } catch (_) {
+    } catch (err) {
       // Never block closing the viewer if persistence I/O stalls or throws.
+      debugPrint(
+        '[BodockTbpViewer] suppressed error: close-time save skipped: ${BodockErrorSanitizer.sanitize(err)}',
+      );
     }
 
     // (3) Pop immediately after texture unmount + save so the UI never freezes
@@ -2271,7 +2321,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           try {
             routeNav.removeRoute(dialogRoute);
             popped = true;
-          } catch (_) {
+          } catch (err) {
+            debugPrint(
+              '[BodockTbpViewer] suppressed error: removeRoute fallback: ${BodockErrorSanitizer.sanitize(err)}',
+            );
             if (routeNav.canPop()) {
               routeNav.pop();
               popped = true;
@@ -2314,8 +2367,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       await _webViewController
           .disposePlatformWebView()
           .timeout(const Duration(milliseconds: 2600));
-    } catch (_) {
+    } catch (err) {
       // Never block closing the viewer if WebView2 teardown stalls.
+      debugPrint(
+        '[BodockTbpViewer] suppressed error: platform teardown skipped: ${BodockErrorSanitizer.sanitize(err)}',
+      );
     }
     try {
       await _webViewController
