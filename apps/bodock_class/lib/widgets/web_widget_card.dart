@@ -674,14 +674,36 @@ class WebWidgetCard extends StatelessWidget {
     );
   }
 
+  /// Formats a KST calendar date as `yyyyMMdd` for meal cache freshness checks.
+  static String _ymdOf(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}'
+      '${date.month.toString().padLeft(2, '0')}'
+      '${date.day.toString().padLeft(2, '0')}';
+
+  /// BDK-R48-S1: returns true when a cached meal payload cannot be shown as the
+  /// target day's meal because it belongs to a different (older) request day.
+  static bool _isStaleMealPayload(
+    Map<String, dynamic> raw, {
+    required String targetYmd,
+  }) {
+    final requestedYmd = raw['requestedYmd']?.toString().trim() ?? '';
+    if (requestedYmd.length == 8 && requestedYmd != targetYmd) return true;
+    final rawYmd = raw['ymd']?.toString().trim() ?? '';
+    // Never render a previous school day's meal under today's widget.
+    if (rawYmd.length == 8 && rawYmd.compareTo(targetYmd) < 0) return true;
+    return false;
+  }
+
   _LiveMealSnapshot _resolveLiveMeal({required bool isTomorrow, required DateTime now}) {
     final raw = isTomorrow ? manager?.cachedTomorrowMeal : manager?.cachedTodayMeal;
-    final targetDate = isTomorrow ? now.add(const Duration(days: 1)) : now;
+    final targetDate =
+        isTomorrow ? now.add(const Duration(days: 1)) : DateTime(now.year, now.month, now.day);
+    final targetYmd = _ymdOf(targetDate);
     const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
     var dateBadge =
         '${targetDate.month}/${targetDate.day} (${weekdays[(targetDate.weekday - 1).clamp(0, 6)]})';
 
-    if (raw != null) {
+    if (raw != null && !_isStaleMealPayload(raw, targetYmd: targetYmd)) {
       final rawYmd = raw['ymd']?.toString().trim() ?? '';
       if (rawYmd.length == 8) {
         final y = int.tryParse(rawYmd.substring(0, 4));
@@ -730,11 +752,11 @@ class WebWidgetCard extends StatelessWidget {
       );
     }
 
+    // BDK-R48-S1: never invent a sample menu/calorie figure when NEIS has no
+    // row for the target day — show the empty state instead.
     return _LiveMealSnapshot(
-      dishes: isTomorrow
-          ? const ['잡곡밥', '된장찌개', '치즈돈까스', '그린샐러드', '배추김치']
-          : const ['현미밥', '쇠고기미역국', '돈육김치볶음', '계란말이', '배추김치'],
-      calories: isTomorrow ? '720 Kcal' : '785 Kcal',
+      dishes: const <String>[],
+      calories: '',
       dateBadge: dateBadge,
       isLive: false,
     );

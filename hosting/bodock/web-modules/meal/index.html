@@ -130,16 +130,24 @@
     <section class="card" id="schoolSection">
       <h2>1. 학교 · 학급 설정</h2>
       <div class="grid">
-        <div>
-          <label for="schoolId">학교 코드 (RTDB schoolCode)</label>
-          <input id="schoolId" placeholder="예: yangdong_ms" />
+        <div style="grid-column: 1 / -1;">
+          <label for="schoolQuery">학교 이름으로 찾기 (NEIS 학교 검색)</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input id="schoolQuery" style="flex:1; min-width:200px;" placeholder="예: 서울중학교" />
+            <button id="btnSearchSchool" class="btn" type="button">🔍 검색</button>
+          </div>
+          <div id="schoolResults" class="hint" style="display:grid; gap:6px; margin-top:8px;"></div>
         </div>
         <div>
-          <label for="atptCode">교육청 코드 (NEIS 선택)</label>
+          <label for="schoolId">학교 코드 (Bodock 앱과 동일한 값 · 학교 검색 시 자동)</label>
+          <input id="schoolId" placeholder="예: 7041143 (NEIS 표준학교코드)" />
+        </div>
+        <div>
+          <label for="atptCode">교육청 코드 (NEIS · 학교 검색 시 자동)</label>
           <input id="atptCode" placeholder="예: B10 (서울)" />
         </div>
         <div>
-          <label for="schulCode">표준학교코드 (NEIS 선택)</label>
+          <label for="schulCode">표준학교코드 (NEIS · 학교 검색 시 자동)</label>
           <input id="schulCode" placeholder="예: 7041143" />
         </div>
         <div>
@@ -147,7 +155,7 @@
           <input id="senderName" value="교사" />
         </div>
       </div>
-      <div class="hint" id="authHint">로그인하지 않아도 급식 식단 조회와 학급 호출 전송 테스트가 가능합니다.</div>
+      <div class="hint" id="authHint">로그인하지 않아도 급식 식단 조회와 학급 호출 전송 테스트가 가능합니다. 학교 코드를 모르면 위 [학교 이름으로 찾기]로 학교를 검색해 선택하세요.</div>
     </section>
 
     <section class="card" id="mealCallSection">
@@ -405,6 +413,58 @@
           $('mealMeta').textContent = 'NEIS 급식 조회에 실패했습니다: ' + err.message;
         }
       });
+
+      // NEIS school-name search: fills education office code, standard school code
+      // and the RTDB schoolCode (same NEIS SD_SCHUL_CODE used by the Bodock app).
+      async function searchSchool() {
+        const q = $('schoolQuery').value.trim();
+        const listEl = $('schoolResults');
+        if (q.length < 2) {
+          listEl.textContent = '학교 이름을 2글자 이상 입력해 주세요.';
+          return;
+        }
+        listEl.textContent = 'NEIS에서 학교를 검색하는 중...';
+        try {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+          let resp;
+          try {
+            resp = await fetch('https://open.neis.go.kr/hub/schoolInfo?Type=json&pIndex=1&pSize=20&SCHUL_NM=' + encodeURIComponent(q), ctrl ? { signal: ctrl.signal } : undefined);
+          } finally {
+            if (timer !== null) clearTimeout(timer);
+          }
+          if (!resp.ok) {
+            listEl.textContent = 'NEIS 학교 검색에 실패했습니다 (HTTP ' + resp.status + ').';
+            return;
+          }
+          const data = await resp.json();
+          const rows = (data && data.schoolInfo && data.schoolInfo[1] && data.schoolInfo[1].row) || [];
+          if (!Array.isArray(rows) || rows.length === 0) {
+            listEl.textContent = '검색된 학교가 없습니다. 학교 이름을 더 정확히 입력해 주세요.';
+            return;
+          }
+          listEl.textContent = rows.length + '개 학교가 검색되었습니다. 아래에서 선택하면 코드가 자동 입력됩니다.';
+          rows.slice(0, 12).forEach((r) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn';
+            btn.style.justifySelf = 'start';
+            btn.textContent = (r.SCHUL_NM || '') + ' (' + (r.ATPT_OFCDC_SC_NM || '') + ' · ' + (r.ATPT_OFCDC_SC_CODE || '') + '_' + (r.SD_SCHUL_CODE || '') + ')';
+            btn.onclick = () => {
+              $('atptCode').value = String(r.ATPT_OFCDC_SC_CODE || '').trim();
+              $('schulCode').value = String(r.SD_SCHUL_CODE || '').trim();
+              $('schoolId').value = String(r.SD_SCHUL_CODE || '').trim();
+              savePrefs();
+              listEl.textContent = '✓ ' + (r.SCHUL_NM || '') + ' 선택됨 — 교육청 코드 ' + $('atptCode').value + ', 표준학교코드 ' + $('schulCode').value + '. 이제 [오늘 급식 식단 조회]를 눌러 주세요.';
+            };
+            listEl.appendChild(btn);
+          });
+        } catch (err) {
+          listEl.textContent = 'NEIS 학교 검색 오류: ' + err.message;
+        }
+      }
+      $('btnSearchSchool').addEventListener('click', () => { void searchSchool(); });
+      $('schoolQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); void searchSchool(); } });
 
       loadPrefs();
     })();

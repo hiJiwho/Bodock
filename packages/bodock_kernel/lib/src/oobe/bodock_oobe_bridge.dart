@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../evc/bodock_bdm_spec.dart';
 import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
@@ -47,6 +49,12 @@ abstract interface class BodockOobeBridge {
 /// Default kernel implementation of [BodockOobeBridge].
 /// Strictly restricted to [BodockTier.system] callers.
 class BodockKernelOobeBridge implements BodockOobeBridge {
+  static int _asIntOr(dynamic value, int fallback) {
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim()) ?? fallback;
+    return fallback;
+  }
+
   BodockKernelOobeBridge({
     required this.manager,
     this.brandIdentity = BodockBrandIdentity.defaultIdentity,
@@ -155,7 +163,8 @@ class BodockKernelOobeBridge implements BodockOobeBridge {
     dynamic decoded;
     try {
       decoded = jsonDecode(json);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockOobeBridge] finalizeProfile invalid JSON: $e');
       return {'ok': false, 'error': 'Invalid profile JSON'};
     }
     if (decoded is! Map) {
@@ -166,11 +175,13 @@ class BodockKernelOobeBridge implements BodockOobeBridge {
         : 'class';
     final schoolId = decoded['schoolId']?.toString().trim() ?? '';
     final schoolName = decoded['schoolName']?.toString().trim() ?? '';
-    final grade = (decoded['grade'] as num?)?.toInt() ?? 1;
-    final classNo = (decoded['classNo'] as num?)?.toInt() ?? 1;
+    // BDK-R48-X10: OOBE profile JSON may come from an external file — parse
+    // numbers defensively instead of throwing TypeError on string values.
+    final grade = _asIntOr(decoded['grade'], 1);
+    final classNo = _asIntOr(decoded['classNo'], 1);
     final atptCode = decoded['atptCode']?.toString().trim() ?? '';
     final sdSchulCode = decoded['sdSchulCode']?.toString().trim() ?? '';
-    final comciganCode = (decoded['comciganCode'] as num?)?.toInt() ?? 0;
+    final comciganCode = _asIntOr(decoded['comciganCode'], 0);
     final dedicatedRoom = decoded['dedicatedRoom'] == true;
     final roomId = decoded['roomId']?.toString().trim() ?? '';
     final cafeteriaNum = decoded['cafeteriaNum']?.toString().trim() ?? '1';

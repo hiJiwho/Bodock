@@ -16,6 +16,8 @@ import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_local_bdm_sample_path_stub.dart'
+    if (dart.library.io) 'bodock_local_bdm_sample_path_io.dart';
 import 'bodock_modal_overlay_registry.dart';
 import 'bodock_module_launcher.dart';
 
@@ -1176,7 +1178,35 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       data: _buildStoreTheme(),
       child: child,
     );
-    return _ensureMaterialLocalizations(dialogCtx, themed);
+    final host = _ensureMaterialLocalizations(dialogCtx, themed);
+    // BDK-R48-S6: every store sub-dialog owns a focused Escape handler that
+    // consumes the key event and pops only this dialog route, so Escape works
+    // immediately after opening (no click needed) and never also closes the
+    // store dialog behind it.
+    void dismissDialog() {
+      if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;
+      final route = ModalRoute.of(dialogCtx);
+      if (route != null && !route.isCurrent) return;
+      Navigator.maybeOf(dialogCtx)?.pop();
+    }
+
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): dismissDialog,
+      },
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            dismissDialog();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: host,
+      ),
+    );
   }
 
   Widget _wrapMaterialHost(BuildContext context, Widget child) {
@@ -3290,7 +3320,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                             onPressed: _submitting
                                                 ? null
                                                 : () => _fillSample(
-                                                      './my-module.web.BDM',
+                                                      bodockSampleLocalBdmPath(),
                                                     ),
                                           ),
                                           ActionChip(
@@ -3306,7 +3336,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                               color: BodockSurfaceTokens.accent,
                                             ),
                                             label: const Text(
-                                              '다운로드 폴더 예시',
+                                              '임시 폴더 예시',
                                               style: TextStyle(
                                                 color: BodockSurfaceTokens
                                                     .textPrimary,
@@ -3318,7 +3348,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                             onPressed: _submitting
                                                 ? null
                                                 : () => _fillSample(
-                                                      '/tmp/my-module.web.BDM',
+                                                      bodockSampleLocalBdmTempPath(),
                                                     ),
                                           ),
                                         ]

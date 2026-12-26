@@ -113,14 +113,14 @@
       <div class="brand">Bo<span>dock</span></div>
       <div class="nav-links">
         <a class="btn btn-ghost" href="https://fast.bodock.753210.xyz/">웹 런처</a>
-        <a class="btn btn-ghost" href="https://bodock.753210.xyz/store/registry.json" target="_blank" rel="noopener noreferrer">모듈 스토어</a>
+        <a class="btn btn-ghost" href="https://hijiwho.github.io/Bodock-store/" target="_blank" rel="noopener noreferrer">모듈 스토어</a>
         <a class="btn btn-ghost" href="#downloads">다운로드</a>
         <a class="btn btn-ghost" href="https://github.com/hiJiwho/Codock" target="_blank" rel="noopener noreferrer">Codock SDK</a>
       </div>
     </nav>
 
     <section class="hero">
-      <div class="pill">Smart School Microkernel OS · Open Source</div>
+      <div class="pill">Smart School Microkernel OS · Open Source · <span id="bodockLatestVersion">v0.9.7</span></div>
       <h1>런처는 동결, 모든 기능은 <span>무음 핫스왑</span></h1>
       <p>
         전자칠판·교사·학생 통합 Flutter 앱(Bodock), 모듈별 웹 런처(fast.bodock.753210.xyz), 그리고 공식 통합 IDE(Codock Studio)까지 —
@@ -129,7 +129,7 @@
       <div class="actions">
         <a class="btn btn-teal" href="https://fast.bodock.753210.xyz/">🚀 웹 런처 바로 시작</a>
         <a class="btn btn-purple" href="https://login.bodock.753210.xyz">👩‍🏫 교사 로그인 · 회원가입</a>
-        <a class="btn btn-ghost" style="padding:14px 20px; font-size:15px;" href="#downloads">⬇️ Bodock 다운로드 (Windows/Android/macOS/웹)</a>
+        <a class="btn btn-ghost" style="padding:14px 20px; font-size:15px;" href="#downloads">⬇️ Bodock 다운로드 (Windows/Android/macOS/웹 · Linux 준비 중)</a>
       </div>
     </section>
 
@@ -196,6 +196,12 @@
           <div class="dl-note">※ 미서명(Ad-hoc) 빌드입니다. 첫 실행 시 우클릭 → 열기 또는 시스템 설정 &gt; 개인정보 보호 및 보안에서 허용해 주세요.</div>
           <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-macos.zip" target="_blank" rel="noopener noreferrer" aria-label="macOS용 Bodock ZIP 다운로드">macOS 빌드 받기</a>
         </article>
+        <article class="dl-card">
+          <h3>🐧 Linux (준비 중)</h3>
+          <p>Linux 데스크톱용 Bodock 런처 빌드를 준비하고 있습니다. 빌드 파이프라인이 반영되면 이 카드에서 바로 내려받을 수 있습니다.</p>
+          <div class="dl-note">※ 준비 중 — 그동안 Linux에서는 웹 런처(fast.bodock.753210.xyz)를 사용해 주세요.</div>
+          <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener noreferrer" aria-label="Linux용 Bodock 릴리스 준비 상태 보기">Linux 릴리스 준비 상태 보기</a>
+        </article>
       </div>
       <div class="dl-all">
         <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases에서 전체 버전 보기 →</a>
@@ -259,6 +265,19 @@
           setCopied(fallbackCopy(url));
         }
       });
+    })();
+  </script>
+  <script>
+    (function () {
+      var el = document.getElementById('bodockLatestVersion');
+      if (!el || typeof fetch !== 'function') return;
+      fetch('https://raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bdo/kernel/version.json', { cache: 'no-store' })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          var v = data && typeof data.latestVersion === 'string' ? data.latestVersion.trim() : '';
+          if (v) el.textContent = v.charAt(0) === 'v' ? v : 'v' + v;
+        })
+        .catch(function () {});
     })();
   </script>
 </body>

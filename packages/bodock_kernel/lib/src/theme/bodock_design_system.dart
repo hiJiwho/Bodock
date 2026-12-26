@@ -391,7 +391,9 @@ class BodockPluginBrand {
     ),
     'sys-rtdb': BodockPluginBrand(
       id: 'sys-rtdb',
-      displayName: '실시간 교실 동기화',
+      // BDK-R48-01 (slot3 14차): legacy sys-rtdb is canonicalized to cloud-core;
+      // show the unified cloud-core display name on every store/drawer card.
+      displayName: '클라우드 코어',
       tagline: '24h Zero-Waste 실시간 교실 동기화',
       gradientStart: Color(0xFF0EA5E9),
       gradientEnd: Color(0xFF2563EB),
@@ -400,7 +402,7 @@ class BodockPluginBrand {
     ),
     'sys-drive': BodockPluginBrand(
       id: 'sys-drive',
-      displayName: 'Google 드라이브 브리지',
+      displayName: '클라우드 코어',
       tagline: 'Google Drive v3 클라우드 브리지',
       gradientStart: Color(0xFF2563EB),
       gradientEnd: Color(0xFF06B6D4),

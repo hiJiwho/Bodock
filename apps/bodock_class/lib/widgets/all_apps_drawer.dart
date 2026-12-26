@@ -93,6 +93,8 @@ class AllAppsDrawer extends StatefulWidget {
 class _AllAppsDrawerState extends State<AllAppsDrawer> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
+  final FocusNode _drawerRootFocusNode =
+      FocusNode(debugLabel: 'all_apps_drawer_root');
   final ScrollController _scrollController = ScrollController();
 
   String _query = '';
@@ -108,6 +110,18 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScrollChanged);
+    // BDK-R48-S6: take keyboard focus into the drawer when it opens so the
+    // Escape shortcut works immediately (previously focus stayed on the shell
+    // focus node, an ancestor of the drawer, so Esc never reached this
+    // CallbackShortcuts until the user clicked inside the drawer).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.autoFocusSearch) {
+        _searchFocusNode.requestFocus();
+      } else {
+        _drawerRootFocusNode.requestFocus();
+      }
+    });
   }
 
   @override
@@ -125,6 +139,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     _scrollController.dispose();
     _scrollFractionNotifier.dispose();
     _searchFocusNode.dispose();
+    _drawerRootFocusNode.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -639,7 +654,9 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): _dismissDrawer,
         },
-        child: SizedBox.expand(
+        child: Focus(
+          focusNode: _drawerRootFocusNode,
+          child: SizedBox.expand(
         child: Material(
           key: isTablet
               ? const Key('all_apps_tablet_sheet')
@@ -1195,6 +1212,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
               ),
             ),
           ),
+      ),
       ),
       ),
     );
