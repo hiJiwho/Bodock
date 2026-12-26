@@ -732,16 +732,22 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         }
       }
     } catch (e) {
+      var shouldRetry = false;
       if (mounted) {
         await _showBdmInstallErrorDialog(
           moduleName: module.name,
           isUpdate: isUpdate,
           error: e,
           onRetry: () {
-            if (!mounted) return;
-            _installOrUpdate(module, isUpdate: isUpdate);
+            shouldRetry = true;
           },
         );
+      }
+      if (shouldRetry && mounted) {
+        _busyIds.remove(busyKey);
+        setState(() {});
+        await _installOrUpdate(module, isUpdate: isUpdate);
+        return;
       }
     } finally {
       _busyIds.remove(busyKey);
@@ -877,6 +883,20 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     try {
       for (final mod in pending) {
         try {
+          if (mod.isThirdParty) {
+            final existing = _findInstalledModule(mod);
+            final existingPerms =
+                existing?.permissions.toSet() ?? const <String>{};
+            final hasNewPermission =
+                mod.permissions.any((perm) => !existingPerms.contains(perm));
+            if (hasNewPermission) {
+              if (!mounted) break;
+              final approved = await _confirmThirdPartyPermissions(mod);
+              if (!approved || !mounted) {
+                continue;
+              }
+            }
+          }
           await widget.manager.updateModule(mod);
           final installed = _findInstalledModule(mod) ?? mod;
           updated.add(installed);
@@ -1927,14 +1947,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                 final mod = entry.modules[idx];
                 final displayName =
                     bodockDisplayName(mod.id, fallback: mod.name);
-                final isInstalled = _findInstalledModule(mod) != null;
+                final installedEntry = _findInstalledModule(mod);
+                final isInstalled = installedEntry != null &&
+                    widget.manager.isModuleRunnable(mod.id, manifest: mod);
                 return InkWell(
                   borderRadius: BorderRadius.circular(12),
                   onTap: () {
                     final installed = _findInstalledModule(mod);
-                    if (installed != null) {
+                    if (installed != null &&
+                        widget.manager.isModuleRunnable(mod.id, manifest: mod)) {
                       _openModule(installed);
-                    } else if (!isInstalled) {
+                    } else {
                       _installOrUpdate(mod, isUpdate: false);
                     }
                   },
@@ -2443,8 +2466,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     bool forceSystemStatus = false,
   }) {
     final installed = _findInstalledModule(mod);
-    final runtimeReady = !mod.isService ||
-        widget.manager.isSystemModuleRunnable(mod.id, manifest: mod);
+    final runtimeReady =
+        widget.manager.isModuleRunnable(mod.id, manifest: mod);
     final isInstalled = installed != null && runtimeReady;
     final pendingUpdate = _findPendingUpdate(mod);
     final targetRemote = pendingUpdate ?? mod;
@@ -3132,6 +3155,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                             )
                           else
                             TextField(
+                              key: ValueKey('bodock_thirdparty_input_$_mode'),
                               controller: _activeController,
                               enabled: !_submitting,
                               style: const TextStyle(

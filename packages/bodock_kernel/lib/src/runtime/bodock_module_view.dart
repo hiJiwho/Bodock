@@ -357,6 +357,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         spanX: effectiveSpanX,
         spanY: effectiveSpanY,
         widgetEntry: widget.module.widget?.entry ?? '',
+        allowNativeWebViewFallback: true,
       );
       if (!mounted) return;
       setState(() {
@@ -385,6 +386,20 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         debugPrint(
           '[BodockModuleView] .BDM staging failed for ${widget.module.id}: $e',
         );
+        if (bodockIsNativeIntegratedModule(widget.module.id)) {
+          if (mounted) {
+            setState(() {
+              _loadingBdm = false;
+              _error = null;
+              _bdmWidget = BodockIntegratedModuleView(
+                manager: widget.manager,
+                module: widget.module,
+                initialParams: widget.initialParams,
+              );
+            });
+          }
+          return;
+        }
         if (mounted) {
           setState(() {
             _loadingBdm = false;

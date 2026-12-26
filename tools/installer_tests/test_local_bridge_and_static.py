@@ -663,5 +663,15 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn("Downloaded archive is empty", sh_text)
         self.assertIn("(http.client.HTTPException, TimeoutError, OSError)", sh_text)
 
+    def test_r42_macos_and_windows_installer_guards(self):
+        swift_text = (REPO_ROOT / "tools" / "installer_macos" / "BoDockMacInstaller.swift").read_text(encoding="utf-8")
+        self.assertIn("__MACOSX", swift_text)
+        self.assertIn("UUID().uuidString", swift_text)
+        self.assertIn("bo-dock.app", swift_text)
+
+        cs_text = (REPO_ROOT / "tools" / "installer" / "BoDockInstaller.cs").read_text(encoding="utf-8")
+        self.assertIn('"Bo-dock.exe"', cs_text)
+
+
 if __name__ == "__main__":
     unittest.main()

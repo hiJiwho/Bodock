@@ -8,7 +8,7 @@
 
 | 항목 | 확인 기준 | 비고 |
 | --- | --- | --- |
-| **기준 커밋** | **R40 `main@b123de18`** (PR #343 머지 완료)<br>+ **R41 심층 교차 감사 및 실기 회귀 안정화 PR** (`fix/round41-deep-audit-stabilization`, 머지 승인 대기) | R38~R40 반영분 + R41 Sp10 실기 확정 버그(**R2-04** `webview.sys.BDM` 단일 진실 원천·**R2-06** 서드파티 입력 격리/검증 카드) 및 10축 교차 감사 보강 기준 |
+| **기준 커밋** | **R41 `main@395b8749`** (PR #344 머지 완료)<br>+ **R42 심층 교차 감사 및 실사용 안정화 PR** (`fix/round42-deep-audit-stabilization`, 머지 승인 대기) | R38~R41 반영분 + R42 긴급 **R4-01**(클린 OOBE `.bodock` ZIP 매직바이트 우선 HTML 가드 + `Accept-Encoding: identity`) 및 10축 교차 감사(일반화 SSoT·`Bo-dock`↔`Bodock` 양방향 세대 병합·ZIP/리다이렉트 보안·TBP/시간표/RTDB 세대 가드·인스톨러 롤백) 보강 기준 |
 | **실행 산출물** | GitHub Releases (`hiJiwho/Bodock` · `hiJiwho/Bodock-releases` `latest` 태그):<br>• Windows 온라인 인스톨러: `BoDock-Install.exe` / `BoDock-Online-Installer.exe`<br>• Windows 포터블: `bodock-launcher-windows.zip` (내부 `launcher3_app.exe`), `bodock-standalone-windows.zip`<br>• Android: `bodock-launcher-android.apk`<br>• Standalone Web: `https://fast.bodock.753210.xyz/` 또는 `bodock-standalone-web.zip`<br>• macOS: `bodock-launcher-macos.zip`, `BoDock-Online-Installer-macOS.zip` *(ad-hoc 서명 안내 확인; `release-manifest.json` 미포함 구빌드 `2026-12-25 19:05 UTC` 여부 확인)*<br>• 무결성 메타: `release-manifest.json`, `SHA256SUMS.txt` | `2026-12-26 08:55 KST` 기준 `release-manifest.json`은 R37(`8b310c82`, `08:06 KST`)이며 R38 `main` `build.yml` 실행(`51865810035`) 완료 후 최신화됨 |
 | **데이터 초기화 여부** | **시나리오 A (클린 설치)**: `%APPDATA%\com.launcher3\Bo-dock\`(Windows) 또는 앱 데이터 완전 초기화 후 OOBE부터 시작<br>**시나리오 B (업그레이드)**: 기존 설치 상태(R35/R36 prefs 유지)에서 새 바이너리 덮어쓰기 실행 | Bento 15×9 및 시스템 모듈 등록은 클린/업그레이드 모두 확인 |
 | **테스트 계정** | 교사용 일반 Google 계정 1개(비밀값 별도 보관) + 교실 기기용 OTP 연동 대기 화면 | `.bodock.local` 내부 계정은 교사 쓰기 권한 제외 대상 |
@@ -74,7 +74,7 @@
 | 점검 항목 | 실행 절차 | 기대 결과 | 확인할 화면 / 로그 | 판정 |
 | --- | --- | --- | --- | --- |
 | **클린 설치 Bento 15×9** | 초기화 상태에서 OOBE 완료 후 홈 화면 진입 | 위 5개 위젯이 정확한 좌표·크기로 135/135셀 빈틈·겹침 없이 배치 (`TimetableDock` 누락 없음) | 5개 위젯 모두 렌더링, 우측/하단 여백 깨짐 없음 | `[ ] PASS`<br>`[ ] FAIL` |
-| **업그레이드 Bento 15×9** | 기존 R35/R36 데이터 유지 상태에서 **R40(`main@b123de18`)/R41** 앱 실행 | 기존 사용자 데이터 보존(손상 파일 `.corrupt-*` 격리·심볼릭 링크 거부 포함) + `timetable` 시스템 서비스 자동 등록으로 `TimetableDock` 정상 표시 | 업그레이드 직후 홈 화면에 시간표 위젯 정상 로드 | `[ ] PASS`<br>`[ ] FAIL` |
+| **업그레이드 Bento 15×9** | 기존 R35/R36/R39 데이터 유지 상태에서 **R41(`main@395b8749`)/R42** 앱 실행 | 기존 사용자 데이터 보존(`Bo-dock`↔`Bodock` 비파괴 양방향 세대 병합·손상 파일 `.corrupt-*` 격리·상위 디렉터리 심볼릭 링크 거부·멱등성 마커 포함) + 전 시스템/비네이티브 모듈 SSoT 자동 정합으로 `TimetableDock` 정상 표시 | 업그레이드 직후 홈 화면에 시간표 위젯 및 R39 설정·메모 100% 보존 | `[ ] PASS`<br>`[ ] FAIL` |
 | **텍스트 잘림 없음 (200% DPI / 1080p)** | Windows 200% 배율(`1368×912`) 및 `1920×1080`에서 5개 위젯 모두 육안 확인 | 시계·할 일·클라우드·시간표(최대 10교시)·급식 텍스트 잘림·겹침 없음 | 폰트 스케일링 정상, Overflow 경고 0건 | `[ ] PASS`<br>`[ ] FAIL` |
 | **R39/R40 보강: 서브윈도우 읽기 전용 불변식(디스크 포함) & 영속성 자동 복구** | 메인 창에서 시간표·모듈 유지 상태에서 독립 서브윈도우 실행 후 재시작 | 서브윈도우 로더가 전역 `SharedPreferences` 키 및 `bodock_modules`/`ab_slots` 디렉터리 생성을 수행하지 않으며, 네트워크 복구 시 보류된 설치 영속성이 자동 flush됨 | 메인 창 복귀 시 캐시·설치 목록 100% 보존 | `[ ] PASS`<br>`[ ] FAIL` |
 

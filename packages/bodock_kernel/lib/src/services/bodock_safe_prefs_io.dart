@@ -92,15 +92,109 @@ class BodockSafePrefsGuard {
     return '$normalized$sep$defaultCompanyDir$sep$productDir$sep$defaultPrefsFileName';
   }
 
-  /// S3-03: Migrates a valid `shared_preferences.json` created under the
-  /// temporary R38/R39 `Bodock` product directory back into the canonical
-  /// `Bo-dock` directory when the canonical file is missing or lacks an OOBE
-  /// profile, without ever overwriting an existing valid canonical profile.
+  static const String splitMergedMtimeKey =
+      'flutter.bodock_split_prefs_merged_mtime_ms';
+  static const String splitMergedLengthKey =
+      'flutter.bodock_split_prefs_merged_len';
+
+  static Map<String, Object?>? _decodeOobeProfileMap(Map<String, Object?> prefs) {
+    final raw = prefs['flutter.bodock_oobe_profile_v1'];
+    if (raw is Map) {
+      return Map<String, Object?>.from(raw);
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          return Map<String, Object?>.from(decoded);
+        }
+      } catch (e) {
+        debugPrint('[BodockSafePrefs] OOBE profile decode skipped: $e');
+      }
+    }
+    return null;
+  }
+
+  static bool _isTruthyOobeFlag(Object? raw) {
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    if (raw is String) {
+      final lower = raw.trim().toLowerCase();
+      return lower == 'true' || lower == '1' || lower == 'yes';
+    }
+    return false;
+  }
+
+  static bool _isOobeCompletedPrefs(Map<String, Object?> prefs) {
+    final profile = _decodeOobeProfileMap(prefs);
+    if (profile != null && _isTruthyOobeFlag(profile['oobeCompleted'])) {
+      return true;
+    }
+    return _isTruthyOobeFlag(prefs['flutter.oobeCompleted']);
+  }
+
+  static int? _extractProfileUpdatedAtMs(Map<String, Object?> prefs) {
+    final profile = _decodeOobeProfileMap(prefs);
+    if (profile == null) return null;
+    final rawMs = profile['updatedAtMs'];
+    if (rawMs is int && rawMs > 0) return rawMs;
+    if (rawMs is num && rawMs > 0) return rawMs.toInt();
+    final rawIso = profile['updatedAt'];
+    if (rawIso is String && rawIso.trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(rawIso.trim());
+      if (parsed != null) return parsed.toUtc().millisecondsSinceEpoch;
+    }
+    return null;
+  }
+
+  static bool _isSplitGenerationNewer(
+    Map<String, Object?> canonicalMap,
+    Map<String, Object?> splitMap,
+    DateTime canonicalMtime,
+    DateTime splitMtime,
+  ) {
+    final canonicalCompleted = _isOobeCompletedPrefs(canonicalMap);
+    final splitCompleted = _isOobeCompletedPrefs(splitMap);
+    if (splitCompleted != canonicalCompleted) {
+      return splitCompleted;
+    }
+    final canonicalUpdatedAt = _extractProfileUpdatedAtMs(canonicalMap);
+    final splitUpdatedAt = _extractProfileUpdatedAtMs(splitMap);
+    if (canonicalUpdatedAt != null &&
+        splitUpdatedAt != null &&
+        canonicalUpdatedAt != splitUpdatedAt) {
+      return splitUpdatedAt > canonicalUpdatedAt;
+    }
+    return splitMtime.isAfter(canonicalMtime);
+  }
+
+  static bool _jsonValuesEqual(Object? a, Object? b) {
+    if (identical(a, b) || a == b) return true;
+    try {
+      return jsonEncode(a) == jsonEncode(b);
+    } catch (e) {
+      debugPrint('[BodockSafePrefs] json equality fallback: $e');
+      return false;
+    }
+  }
+
+  /// S3-03 / BDK-R42-02: Bidirectional, non-destructive generational merge
+  /// between the R38/R39 `Bodock` product directory and canonical `Bo-dock`.
+  ///
+  /// - Refuses symlinks on either prefs file or their parent directories.
+  /// - Quarantines corrupt files (`.corrupt-*`) while salvaging the healthy side.
+  /// - When both files are valid and non-empty, compares OOBE completion,
+  ///   profile timestamp, and file mtime so the newer generation wins conflicts
+  ///   while preserving unique keys from the older file, guarded by an
+  ///   idempotency marker (`splitMergedMtimeKey` / `splitMergedLengthKey`).
   static bool migrateSplitProductPrefsSync({
     String? canonicalPrefsPath,
     String? splitPrefsPath,
+    DateTime Function()? now,
+    bool writeRecoveryLog = true,
+    String? recoveryLogPath,
   }) {
-    File? tmpFile;
+    final clock = now ?? () => DateTime.now().toUtc();
     try {
       final canonicalPath =
           canonicalPrefsPath ?? resolveDefaultWindowsPrefsPath();
@@ -113,45 +207,114 @@ class BodockSafePrefsGuard {
           canonicalPath == splitPath) {
         return false;
       }
+      final canonicalFile = File(canonicalPath);
+      final splitFile = File(splitPath);
       if (FileSystemEntity.isLinkSync(canonicalPath) ||
-          FileSystemEntity.isLinkSync(splitPath)) {
+          FileSystemEntity.isLinkSync(splitPath) ||
+          FileSystemEntity.isLinkSync(canonicalFile.parent.path) ||
+          FileSystemEntity.isLinkSync(splitFile.parent.path)) {
         return false;
       }
-      final splitFile = File(splitPath);
       if (!splitFile.existsSync()) return false;
       final splitBytes = splitFile.readAsBytesSync();
-      if (inspectCorruptionReason(splitBytes) != null) return false;
+      final splitCorruption = inspectCorruptionReason(splitBytes);
+      if (splitCorruption != null) {
+        final ts = clock().toUtc();
+        final backup = _tryQuarantineRenameSync(splitFile, ts);
+        _recordEvent(
+          BodockPrefsRecoveryEvent(
+            timestamp: ts,
+            filePath: splitPath,
+            reason: 'split_$splitCorruption',
+            backupPath: backup,
+            byteLength: splitBytes.length,
+          ),
+          writeRecoveryLog: writeRecoveryLog,
+          recoveryLogPath: recoveryLogPath,
+        );
+        return false;
+      }
+      final splitDecoded = jsonDecode(utf8.decode(splitBytes));
+      if (splitDecoded is! Map) return false;
+      final splitMap = Map<String, Object?>.from(splitDecoded);
+      if (splitMap.isEmpty) return false;
 
-      final canonicalFile = File(canonicalPath);
+      final splitMtime = splitFile.lastModifiedSync().toUtc();
+      final splitMtimeMs = splitMtime.millisecondsSinceEpoch;
+      final splitByteLen = splitBytes.length;
+
+      Map<String, Object?>? canonicalMap;
+      DateTime? canonicalMtime;
       if (canonicalFile.existsSync()) {
         final canonicalBytes = canonicalFile.readAsBytesSync();
-        if (inspectCorruptionReason(canonicalBytes) == null) {
+        final canonicalCorruption = inspectCorruptionReason(canonicalBytes);
+        if (canonicalCorruption == null) {
           final decoded = jsonDecode(utf8.decode(canonicalBytes));
           if (decoded is Map && decoded.isNotEmpty) {
-            return false;
+            canonicalMap = Map<String, Object?>.from(decoded);
+            canonicalMtime = canonicalFile.lastModifiedSync().toUtc();
           }
         } else {
-          _tryQuarantineRenameSync(canonicalFile, DateTime.now().toUtc());
+          final ts = clock().toUtc();
+          final backup = _tryQuarantineRenameSync(canonicalFile, ts);
+          _recordEvent(
+            BodockPrefsRecoveryEvent(
+              timestamp: ts,
+              filePath: canonicalPath,
+              reason: 'canonical_$canonicalCorruption',
+              backupPath: backup,
+              byteLength: canonicalBytes.length,
+            ),
+            writeRecoveryLog: writeRecoveryLog,
+            recoveryLogPath: recoveryLogPath,
+          );
         }
       }
 
-      canonicalFile.parent.createSync(recursive: true);
-      tmpFile = File('$canonicalPath.$pid.${++_tmpWriteSeq}.migrate.tmp');
-      tmpFile.writeAsBytesSync(splitBytes, flush: true);
-      tmpFile.renameSync(canonicalPath);
-      tmpFile = null;
+      if (canonicalMap == null || canonicalMap.isEmpty) {
+        writeJsonAtomicSync(canonicalPath, utf8.decode(splitBytes));
+        return true;
+      }
+
+      final prevMergedMtime = canonicalMap[splitMergedMtimeKey];
+      final prevMergedLen = canonicalMap[splitMergedLengthKey];
+      if (prevMergedMtime == splitMtimeMs && prevMergedLen == splitByteLen) {
+        return false;
+      }
+
+      final splitIsNewer = _isSplitGenerationNewer(
+        canonicalMap,
+        splitMap,
+        canonicalMtime ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+        splitMtime,
+      );
+      final older = splitIsNewer ? canonicalMap : splitMap;
+      final newer = splitIsNewer ? splitMap : canonicalMap;
+
+      final merged = Map<String, Object?>.from(older)..addAll(newer);
+      var anyDataChanged = false;
+      for (final entry in merged.entries) {
+        if (entry.key == splitMergedMtimeKey ||
+            entry.key == splitMergedLengthKey) {
+          continue;
+        }
+        if (!canonicalMap.containsKey(entry.key) ||
+            !_jsonValuesEqual(canonicalMap[entry.key], entry.value)) {
+          anyDataChanged = true;
+          break;
+        }
+      }
+      if (!anyDataChanged) {
+        return false;
+      }
+
+      merged[splitMergedMtimeKey] = splitMtimeMs;
+      merged[splitMergedLengthKey] = splitByteLen;
+      writeJsonAtomicSync(canonicalPath, jsonEncode(merged));
       return true;
     } catch (e) {
       debugPrint('[BodockSafePrefs] migrateSplitProductPrefsSync error: $e');
       return false;
-    } finally {
-      if (tmpFile != null) {
-        try {
-          if (tmpFile.existsSync()) tmpFile.deleteSync();
-        } catch (cleanupErr) {
-          debugPrint('[BodockSafePrefs] migrate tmp cleanup skipped: $cleanupErr');
-        }
-      }
     }
   }
 
@@ -538,7 +701,9 @@ class BodockSafePrefsGuard {
     final prev = _writeChains[filePath] ?? Future<void>.value();
     final completer = Completer<void>();
     late final Future<void> chain;
-    chain = prev.catchError((_) {}).then((_) async {
+    chain = prev.catchError((Object err) {
+      debugPrint('[BodockSafePrefs] prior write chain error ignored: $err');
+    }).then((_) async {
       final target = File(filePath);
       final tmpFile = File('$filePath.$pid.${++_tmpWriteSeq}.tmp');
       try {

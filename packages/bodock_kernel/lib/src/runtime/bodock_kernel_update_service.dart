@@ -188,11 +188,50 @@ Future<http.Response> bodockHttpGet(
       final ownsClient = client == null;
       final activeClient = client ?? http.Client();
       try {
-        final request = http.Request('GET', uri)..headers.addAll(mergedHeaders);
-        final streamed = await activeClient.send(request).timeout(timeout);
+        var currentUri = uri;
+        late http.StreamedResponse streamed;
+        const maxRedirects = 5;
+        for (var hop = 0; hop <= maxRedirects; hop++) {
+          final request = http.Request('GET', currentUri)
+            ..followRedirects = false
+            ..headers.addAll(mergedHeaders);
+          streamed = await activeClient.send(request).timeout(timeout);
+          final isRedirect = streamed.statusCode == 301 ||
+              streamed.statusCode == 302 ||
+              streamed.statusCode == 303 ||
+              streamed.statusCode == 307 ||
+              streamed.statusCode == 308;
+          if (!isRedirect) break;
+          await streamed.stream.drain<void>().catchError((Object drainErr) {
+            debugPrint('[BodockHttpGet] redirect drain error: $drainErr');
+          });
+          if (hop == maxRedirects) {
+            throw const FormatException('리다이렉트 횟수가 허용 한도(5회)를 초과했습니다.');
+          }
+          final location = streamed.headers['location']?.trim() ?? '';
+          if (location.isEmpty) {
+            throw const FormatException('리다이렉트 Location 헤더가 비어 있습니다.');
+          }
+          final nextUri = currentUri.resolve(location);
+          final nextScheme = nextUri.scheme.toLowerCase();
+          if (nextScheme != 'http' && nextScheme != 'https') {
+            throw FormatException(
+              '허용되지 않은 리다이렉트 스킴입니다: $nextScheme',
+            );
+          }
+          if (currentUri.scheme.toLowerCase() == 'https' &&
+              nextScheme != 'https') {
+            throw const FormatException(
+              'HTTPS에서 비암호화 HTTP로의 리다이렉트는 허용되지 않습니다.',
+            );
+          }
+          currentUri = nextUri;
+        }
         final declaredLength = streamed.contentLength;
         if (declaredLength != null && declaredLength > maxBytes) {
-          await streamed.stream.drain<void>().catchError((_) {});
+          await streamed.stream.drain<void>().catchError((Object drainErr) {
+            debugPrint('[BodockHttpGet] oversize drain error: $drainErr');
+          });
           throw FormatException(
             '다운로드 파일 크기($declaredLength바이트)가 허용 한도($maxBytes바이트)를 초과했습니다.',
           );

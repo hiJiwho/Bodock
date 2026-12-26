@@ -313,7 +313,15 @@ class BodockClassTaskSync {
       if (local != null && remoteItem != null) {
         final localTs = _parseInt(local['updatedAt']);
         final remoteTs = _parseInt(remoteItem['updatedAt']);
-        winner = localTs > remoteTs ? local : remoteItem;
+        if (localTs != remoteTs) {
+          winner = localTs > remoteTs ? local : remoteItem;
+        } else {
+          final localSig =
+              '${local['title'] ?? ''}|${local['subject'] ?? ''}|${local['dday'] ?? ''}|${local['priority'] ?? ''}|${local['done'] == true ? 1 : 0}|$id';
+          final remoteSig =
+              '${remoteItem['title'] ?? ''}|${remoteItem['subject'] ?? ''}|${remoteItem['dday'] ?? ''}|${remoteItem['priority'] ?? ''}|${remoteItem['done'] == true ? 1 : 0}|$id';
+          winner = localSig.compareTo(remoteSig) >= 0 ? local : remoteItem;
+        }
       } else {
         winner = (remoteItem ?? local)!;
       }

@@ -735,7 +735,7 @@ namespace BoDockInstaller
 
         private string ResolveMainExecutable(string dir, string variant)
         {
-            string[] preferred = new string[] { "launcher3_app.exe", "bodock_class.exe", "bodock.exe" };
+            string[] preferred = new string[] { "launcher3_app.exe", "Bo-dock.exe", "bodock_class.exe", "bodock.exe" };
 
             foreach (string name in preferred)
             {

@@ -221,6 +221,31 @@ class BodockAbSlotStore {
     return null;
   }
 
+  /// BDK-R42-01: Verifies that [moduleId] has an enabled A/B record AND its
+  /// backing active slot payload actually exists on disk (or web storage).
+  Future<bool> hasValidActiveSlotFile(String moduleId) async {
+    final rec = _records[moduleId];
+    if (rec == null || !rec.enabled) return false;
+    if (isWebStore) {
+      final key = _webSlotKey(moduleId, rec.activeSlot);
+      if (_webSlotBytes.containsKey(key)) return true;
+      try {
+        final persisted = await bodockWebLoadModulePackage(key);
+        return persisted != null && persisted.isNotEmpty;
+      } catch (e) {
+        debugPrint('[BodockAbSlotStore] web slot check failed for $moduleId: $e');
+        return false;
+      }
+    }
+    if (rootDir == null) return false;
+    final file = await _resolveExistingSlotFile(
+      moduleId,
+      rec.activeSlot,
+      tier: rec.tier,
+    );
+    return file != null;
+  }
+
   /// Stages an encrypted `.bdec` payload into the inactive slot, verifies SHA-256
   /// and BDEC decryption, and atomically swaps active slots.
   ///

@@ -541,31 +541,54 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func findAppBundle(in root: URL) -> URL? {
         let fm = FileManager.default
+        var candidates: [URL] = []
         if let enumerator = fm.enumerator(
             at: root,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) {
             for case let itemURL as URL in enumerator {
+                if itemURL.pathComponents.contains("__MACOSX") {
+                    continue
+                }
                 if itemURL.pathExtension.lowercased() == "app" {
-                    return itemURL
+                    candidates.append(itemURL)
                 }
             }
         }
-        return nil
+        if candidates.isEmpty { return nil }
+        candidates.sort { a, b in
+            let aName = a.lastPathComponent.lowercased()
+            let bName = b.lastPathComponent.lowercased()
+            let aPref = (aName == "bo-dock.app" || aName == "bodock.app") ? 0 : 1
+            let bPref = (bName == "bo-dock.app" || bName == "bodock.app") ? 0 : 1
+            if aPref != bPref { return aPref < bPref }
+            if a.pathComponents.count != b.pathComponents.count {
+                return a.pathComponents.count < b.pathComponents.count
+            }
+            return aName < bName
+        }
+        return candidates.first
     }
 
     private func installBundle(from source: URL, to destination: URL) -> Bool {
         let fm = FileManager.default
-        let backup = destination.appendingPathExtension("bak-\(ProcessInfo.processInfo.processIdentifier)")
+        let nonce = "\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString.prefix(8))"
+        let backup = destination.appendingPathExtension("bak-\(nonce)")
         let hadExisting = fm.fileExists(atPath: destination.path)
         do {
+            if fm.fileExists(atPath: backup.path) {
+                try? fm.removeItem(at: backup)
+            }
             if hadExisting {
                 try fm.moveItem(at: destination, to: backup)
             }
             do {
                 try fm.copyItem(at: source, to: destination)
             } catch {
+                if fm.fileExists(atPath: destination.path) {
+                    try? fm.removeItem(at: destination)
+                }
                 let res = runProcess("/usr/bin/ditto", [source.path, destination.path])
                 if res.exitCode != 0 { throw error }
             }
@@ -574,7 +597,10 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
             }
             return true
         } catch {
-            if hadExisting, !fm.fileExists(atPath: destination.path), fm.fileExists(atPath: backup.path) {
+            if hadExisting, fm.fileExists(atPath: backup.path) {
+                if fm.fileExists(atPath: destination.path) {
+                    try? fm.removeItem(at: destination)
+                }
                 try? fm.moveItem(at: backup, to: destination)
             }
             return false

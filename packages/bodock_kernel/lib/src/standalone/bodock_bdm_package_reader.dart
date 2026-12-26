@@ -307,8 +307,10 @@ class BodockBdmPackageReader {
       }
       final map = Map<String, dynamic>.from(decoded);
       final id = (map['id'] ?? '').toString().trim();
-      if (id.isEmpty) {
-        throw const FormatException('manifest.json is missing required "id"');
+      if (id.isEmpty ||
+          id.contains('..') ||
+          !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$').hasMatch(id)) {
+        throw const FormatException('manifest.json has invalid or missing "id"');
       }
       manifest = BodockModuleManifest.fromJson(map);
     } catch (e) {
@@ -562,6 +564,7 @@ class BodockBdmPackageReader {
     var pos = cdOffset;
     var totalUncompressed = 0;
     var parsedEntries = 0;
+    final seenCanonicalNames = <String>{};
     for (var i = 0; i < totalEntries && pos + 46 <= cdOffset + cdSize; i++) {
       if (view.getUint32(pos, Endian.little) != 0x02014b50) {
         throw const BodockBdmPackageException(
@@ -569,7 +572,21 @@ class BodockBdmPackageReader {
           message: 'ZIP Central Directory 헤더 시그니처가 손상되었습니다.',
         );
       }
+      final compressedSize = view.getUint32(pos + 20, Endian.little);
       final uncompressedSize = view.getUint32(pos + 24, Endian.little);
+      if (compressedSize == 0xFFFFFFFF) {
+        throw const BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.tooLarge,
+          message: 'ZIP64 대용량 항목은 허용되지 않습니다.',
+        );
+      }
+      if (uncompressedSize > 64 * 1024 &&
+          (compressedSize == 0 || uncompressedSize > compressedSize * 100)) {
+        throw const BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.tooLarge,
+          message: '비정상적인 압축률(ZIP 폭탄 의심)이 감지되어 차단되었습니다.',
+        );
+      }
       final nameLen = view.getUint16(pos + 28, Endian.little);
       final extraLen = view.getUint16(pos + 30, Endian.little);
       final commentLen = view.getUint16(pos + 32, Endian.little);
@@ -603,11 +620,26 @@ class BodockBdmPackageReader {
         );
       }
       if (nameLen > 0) {
-        final rawEntryName = utf8.decode(
-          Uint8List.sublistView(payload, pos + 46, pos + 46 + nameLen),
-          allowMalformed: true,
-        );
+        final String rawEntryName;
+        try {
+          rawEntryName = utf8.decode(
+            Uint8List.sublistView(payload, pos + 46, pos + 46 + nameLen),
+            allowMalformed: false,
+          );
+        } on FormatException {
+          throw const BodockBdmPackageException(
+            code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+            message: 'ZIP 항목 경로의 UTF-8 인코딩이 손상되었습니다.',
+          );
+        }
         validateEntryPath(rawEntryName);
+        final canonicalName = rawEntryName.replaceAll('\\', '/').toLowerCase();
+        if (!canonicalName.endsWith('/') && !seenCanonicalNames.add(canonicalName)) {
+          throw BodockBdmPackageException(
+            code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+            message: '중복 ZIP 항목 경로가 감지되었습니다: $rawEntryName',
+          );
+        }
       }
       parsedEntries++;
       pos += 46 + nameLen + extraLen + commentLen;

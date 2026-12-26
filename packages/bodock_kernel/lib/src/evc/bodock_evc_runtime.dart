@@ -662,6 +662,14 @@ class BodockEvcRuntime {
     return null;
   }
 
+  /// BDK-R42-01: Async disk/storage verification that [moduleId]'s active A/B
+  /// slot file actually exists, not only its `ab_index.json` metadata entry.
+  Future<bool> hasRunnableSlotOnDisk(String moduleId) async {
+    final resolved = resolveInstalledModuleId(moduleId);
+    if (resolved == null) return false;
+    return abStore.hasValidActiveSlotFile(resolved);
+  }
+
   /// Namespaces a module-supplied controller ID by [callerModuleId] so two
   /// modules sharing the same ID (e.g. `'default'`) cannot collide on managed
   /// controllers or `root.webviewMessage.*` events.
