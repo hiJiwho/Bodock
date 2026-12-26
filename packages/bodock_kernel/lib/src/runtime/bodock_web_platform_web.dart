@@ -1103,7 +1103,7 @@ class _BodockWebSrcdocHostState extends State<_BodockWebSrcdocHost> {
           ..style.height = '100%'
           ..allow = 'clipboard-write';
         _iframe = iframe;
-        _registeredSrcdocIframes[safeViewId] = iframe;
+        _registeredSrcdocIframes[_safeViewId] = iframe;
         return iframe;
       });
     }
