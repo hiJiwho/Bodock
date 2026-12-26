@@ -16,6 +16,7 @@ import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../services/bell_schedule_calculator.dart';
 import '../services/bodock_connectivity_service.dart';
+import '../services/bodock_error_sanitizer.dart';
 import '../services/meal_dish_parser.dart';
 import '../services/task_quick_parser.dart';
 import '../theme/bodock_design_system.dart';
@@ -65,7 +66,7 @@ bool bodockLooksLikeRawJson(String? text) {
       if (decoded is Map || decoded is List) {
         return true;
       }
-    } catch (_) {
+    } on FormatException {
       // Not valid JSON (e.g. "[공지] ..."); allow normal display text.
     }
   }
@@ -323,7 +324,10 @@ class _BodockIntegratedModuleViewState
           }
         });
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockIntegratedModuleView] offset meal load failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted && fetchSeq == _mealFetchSeq) {
         setState(() {
           _offsetMealErrors[nextOffset] = '급식 정보를 불러오지 못했습니다.';
@@ -557,8 +561,11 @@ class _BodockIntegratedModuleViewState
           _loadAssessmentsLocalOnly(),
         ]);
       } while (_teacherHubStatsRefreshPending && mounted);
-    } catch (_) {
+    } catch (e) {
       // Offline or transient KV errors must never crash TeacherHub UI.
+      debugPrint(
+        '[BodockIntegratedModuleView] TeacherHub stats refresh failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     } finally {
       _teacherHubStatsRefreshing = false;
     }
@@ -638,8 +645,11 @@ class _BodockIntegratedModuleViewState
       } else if (widget.manager.isTeacherSignedIn && _driveFiles.isEmpty) {
         unawaited(_refreshDriveFiles());
       }
-    } catch (_) {
+    } catch (e) {
       // Safely ignore offline/transient errors and keep last known counts.
+      debugPrint(
+        '[BodockIntegratedModuleView] teacher hub sync refresh failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 
@@ -663,8 +673,11 @@ class _BodockIntegratedModuleViewState
           forceRefresh: true,
         );
       }
-    } catch (_) {
+    } catch (e) {
       // Fallbacks are handled inside BodockModuleManager; never crash UI.
+      debugPrint(
+        '[BodockIntegratedModuleView] school data refresh failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     } finally {
       if (mounted) {
         setState(() => _schoolDataLoading = false);
@@ -745,7 +758,10 @@ class _BodockIntegratedModuleViewState
           _loadingOffsetTimetable = false;
         });
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockIntegratedModuleView] offset timetable load failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       if (mounted && seq == _timetableFetchSeq) {
         setState(() {
           if (nextOffset != 0) {
@@ -966,8 +982,11 @@ class _BodockIntegratedModuleViewState
       if (res is Map && res['ok'] == true && res['offlineCached'] != true) {
         syncedRtdb = true;
       }
-    } catch (_) {
+    } catch (e) {
       // Offline or RTDB unconfigured: persist locally cleanly.
+      debugPrint(
+        '[BodockIntegratedModuleView] meal call RTDB sync failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
 
     entry['synced'] = syncedRtdb;
@@ -1035,8 +1054,11 @@ class _BodockIntegratedModuleViewState
         if (res is Map && res['ok'] == true && res['offlineCached'] != true) {
           syncedRtdb = true;
         }
-      } catch (_) {
+      } catch (e) {
         // Offline or RTDB unconfigured: update local history cleanly.
+        debugPrint(
+          '[BodockIntegratedModuleView] meal call cancel RTDB sync failed: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
 
       final updatedHistory = _mealCallHistory
@@ -1132,8 +1154,11 @@ class _BodockIntegratedModuleViewState
           _assessments.clear();
         });
       }
-    } catch (_) {
+    } catch (e) {
       // Preserve last known local count on transient/offline KV errors.
+      debugPrint(
+        '[BodockIntegratedModuleView] assessments local load failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 
@@ -1350,8 +1375,11 @@ class _BodockIntegratedModuleViewState
           ..clear()
           ..addAll(parsed);
       });
-    } catch (_) {
+    } catch (e) {
       // Preserve existing notices on offline/KV error.
+      debugPrint(
+        '[BodockIntegratedModuleView] room notices load failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 
@@ -1612,7 +1640,10 @@ class _BodockIntegratedModuleViewState
               expectedSchoolCode: expectedSchool,
             );
             return MapEntry<String, List<BodockMessageAck>>(msgId, acks);
-          } catch (_) {
+          } catch (e) {
+            debugPrint(
+              '[BodockIntegratedModuleView] message ack fetch failed ($msgId): ${BodockErrorSanitizer.sanitize(e)}',
+            );
             return null;
           }
         }),

@@ -8764,8 +8764,11 @@ class BodockModuleManager extends ChangeNotifier {
     if (installer == null && _registry == null) {
       try {
         await fetchRegistry();
-      } catch (_) {
+      } catch (e) {
         // Offline or unreachable registry: continue gracefully with cached state.
+        debugPrint(
+          '[BodockModuleManager] root bootstrap fetchRegistry failed: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
     }
     final installed = <String>[];
@@ -9025,8 +9028,11 @@ class BodockModuleManager extends ChangeNotifier {
       try {
         await updateModule(mod);
         updatedCount++;
-      } catch (_) {
+      } catch (e) {
         // Continue updating remaining modules if one fails.
+        debugPrint(
+          '[BodockModuleManager] updateAllModules failed for ${mod.id}: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
     }
     notifyListeners();
@@ -9049,15 +9055,21 @@ class BodockModuleManager extends ChangeNotifier {
       () async {
         try {
           sysReg = await fetchSysmodRegistry(force: true).timeout(timeout);
-        } catch (_) {
+        } catch (e) {
           // Offline or timeout: continue gracefully with cached state.
+          debugPrint(
+            '[BodockModuleManager] sysmod registry refresh failed: ${BodockErrorSanitizer.sanitize(e)}',
+          );
         }
       }(),
       () async {
         try {
           storeReg = await fetchRegistry(force: true).timeout(timeout);
-        } catch (_) {
+        } catch (e) {
           // Offline or timeout: continue gracefully with cached state.
+          debugPrint(
+            '[BodockModuleManager] store registry refresh failed: ${BodockErrorSanitizer.sanitize(e)}',
+          );
         }
       }(),
     ]);
@@ -9168,8 +9180,11 @@ class BodockModuleManager extends ChangeNotifier {
           await installModule(mod, skipIfInUse: true).timeout(remaining);
           _availableUpdates.remove(mod.id);
           updatedCount++;
-        } catch (_) {
+        } catch (e) {
           // Individual module failure never blocks remaining updates.
+          debugPrint(
+            '[BodockModuleManager] bulk update failed for ${mod.id}: ${BodockErrorSanitizer.sanitize(e)}',
+          );
         }
       }
     }
@@ -11164,19 +11179,21 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       }
 
       if (_isCloudPolling) return;
-      if (!_cloudConnected) {
-        final nextOtp = await _computeCurrentSteganoOtp();
-        if (_disposed || _cloudConnected) return;
-        if (nextOtp != _cloudOtp) {
-          _cloudOtp = nextOtp;
-          _safeNotifyListeners();
-          unawaited(_syncCloudOtpWaitingSession(nextOtp));
-        } else if (_cloudOtpSessionKey == null && nextOtp.isNotEmpty) {
-          unawaited(_syncCloudOtpWaitingSession(nextOtp));
-        }
-      }
+      // BDK-R50-01: acquire the in-flight guard before the first await so two
+      // 1.5s timer ticks cannot both compute OTP and poll the same session.
       _isCloudPolling = true;
       try {
+        if (!_cloudConnected) {
+          final nextOtp = await _computeCurrentSteganoOtp();
+          if (_disposed || _cloudConnected) return;
+          if (nextOtp != _cloudOtp) {
+            _cloudOtp = nextOtp;
+            _safeNotifyListeners();
+            unawaited(_syncCloudOtpWaitingSession(nextOtp));
+          } else if (_cloudOtpSessionKey == null && nextOtp.isNotEmpty) {
+            unawaited(_syncCloudOtpWaitingSession(nextOtp));
+          }
+        }
         final resp = await http
             .get(_cloudRtdbSessionUri(sessionId))
             .timeout(const Duration(seconds: 4));
@@ -11184,20 +11201,24 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           return;
         }
         final decoded = jsonDecode(resp.body);
-        if (decoded is! Map<String, dynamic>) return;
-        final status = decoded['status']?.toString() ?? 'waiting';
+        if (decoded is! Map) return;
+        final data = Map<String, dynamic>.from(decoded);
+        final status = data['status']?.toString() ?? 'waiting';
 
         if (status == 'approved') {
           _stopCloudQrPolling();
-          await _handleCloudQrApproved(sessionId, challenge, decoded);
+          await _handleCloudQrApproved(sessionId, challenge, data);
         } else if (status == 'rejected') {
           _stopCloudQrPolling();
           unawaited(_deleteCloudRtdbSession(sessionId));
           _cloudQrStatusText = '교사 기기에서 연결 요청이 거절되었습니다.';
           _safeNotifyListeners();
         }
-      } catch (_) {
+      } catch (e) {
         // Ignore transient network errors and retry on next tick.
+        debugPrint(
+          '[BodockModuleManager] cloud QR polling transient error: ${BodockErrorSanitizer.sanitize(e)}',
+        );
       } finally {
         _isCloudPolling = false;
       }
@@ -13069,8 +13090,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
               );
               return patchJson(eatCallUri, {'acknowledged': true});
             });
-          } catch (_) {
+          } catch (e) {
             // Isolate eat_calls auth/network errors so message_responses Ack still writes.
+            debugPrint(
+              '[BodockModuleManager] eat_calls ack failed: ${BodockErrorSanitizer.sanitize(e)}',
+            );
           }
         }
         final msgRespRelativePath = BodockMessageAck.responsePathForMessageId(

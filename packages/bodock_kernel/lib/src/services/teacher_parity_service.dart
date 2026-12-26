@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bodock_error_sanitizer.dart';
 import 'document_tools_service.dart';
 import '../runtime/bodock_rtdb_config.dart';
 
@@ -633,7 +634,10 @@ class BodockSpecialRoomService {
         roomName: roomName,
         teacherAbbr: abbr,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[TeacherParity] Failed to load teacher profile prefs: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return (
         type: BodockSpecialRoomType.regularClassroom,
         roomName: '',

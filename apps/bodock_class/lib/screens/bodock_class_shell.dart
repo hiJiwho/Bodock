@@ -508,8 +508,11 @@ class _BodockClassShellState extends State<BodockClassShell>
             resolved = text;
             break;
           }
-        } catch (_) {
+        } catch (e) {
           // Ignore individual KV lookup errors.
+          debugPrint(
+            '[BodockClassShell] special room notice KV lookup($key) failed: ${BodockErrorSanitizer.sanitize(e)}',
+          );
         }
       }
       if (!mounted) return;
@@ -641,8 +644,11 @@ class _BodockClassShellState extends State<BodockClassShell>
       setState(() {
         _bootAutoStart = autoStart;
       });
-    } catch (_) {
+    } catch (e) {
       // Ignore preference load failures in headless tests.
+      debugPrint(
+        '[BodockClassShell] boot auto-start preference load failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 
@@ -918,8 +924,11 @@ class _BodockClassShellState extends State<BodockClassShell>
           return Map<String, dynamic>.from(existing);
         }
       }
-    } catch (_) {
+    } catch (e) {
       // Fall back to empty map.
+      debugPrint(
+        '[BodockClassShell] school profile load failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
     return <String, dynamic>{};
   }
@@ -992,8 +1001,11 @@ class _BodockClassShellState extends State<BodockClassShell>
           );
           if (picked != null) return picked;
           if (Platform.isMacOS || Platform.isLinux) return null;
-        } catch (_) {
+        } catch (e) {
           // Fall back to path input dialog below.
+          debugPrint(
+            '[BodockClassShell] native image picker failed: ${BodockErrorSanitizer.sanitize(e)}',
+          );
         }
       }
     }
