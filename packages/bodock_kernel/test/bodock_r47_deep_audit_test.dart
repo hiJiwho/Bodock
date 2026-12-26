@@ -373,9 +373,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: BodockNoiseMeterPanel(monitor: monitor),
-            ),
+            body: BodockNoiseMeterPanel(monitor: monitor),
           ),
         ),
       );
