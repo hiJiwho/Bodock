@@ -100,6 +100,7 @@ class BodockSafePrefsGuard {
     String? canonicalPrefsPath,
     String? splitPrefsPath,
   }) {
+    File? tmpFile;
     try {
       final canonicalPath =
           canonicalPrefsPath ?? resolveDefaultWindowsPrefsPath();
@@ -110,6 +111,10 @@ class BodockSafePrefsGuard {
           splitPath == null ||
           splitPath.isEmpty ||
           canonicalPath == splitPath) {
+        return false;
+      }
+      if (FileSystemEntity.isLinkSync(canonicalPath) ||
+          FileSystemEntity.isLinkSync(splitPath)) {
         return false;
       }
       final splitFile = File(splitPath);
@@ -125,20 +130,28 @@ class BodockSafePrefsGuard {
           if (decoded is Map && decoded.isNotEmpty) {
             return false;
           }
+        } else {
+          _tryQuarantineRenameSync(canonicalFile, DateTime.now().toUtc());
         }
       }
 
       canonicalFile.parent.createSync(recursive: true);
-      final tmpFile = File('$canonicalPath.migrate.tmp');
+      tmpFile = File('$canonicalPath.$pid.${++_tmpWriteSeq}.migrate.tmp');
       tmpFile.writeAsBytesSync(splitBytes, flush: true);
-      if (canonicalFile.existsSync()) {
-        canonicalFile.deleteSync();
-      }
       tmpFile.renameSync(canonicalPath);
+      tmpFile = null;
       return true;
     } catch (e) {
       debugPrint('[BodockSafePrefs] migrateSplitProductPrefsSync error: $e');
       return false;
+    } finally {
+      if (tmpFile != null) {
+        try {
+          if (tmpFile.existsSync()) tmpFile.deleteSync();
+        } catch (cleanupErr) {
+          debugPrint('[BodockSafePrefs] migrate tmp cleanup skipped: $cleanupErr');
+        }
+      }
     }
   }
 
@@ -310,14 +323,24 @@ class BodockSafePrefsGuard {
       debugPrint(
         '[BodockSafePrefs] rename failed ($renameErr), attempting copy+delete',
       );
+      var copied = false;
       try {
         if (FileSystemEntity.isLinkSync(targetPath)) {
           return null;
         }
         file.copySync(targetPath);
+        copied = true;
         file.deleteSync();
         return targetPath;
       } catch (copyErr) {
+        if (copied) {
+          try {
+            final orphan = File(targetPath);
+            if (orphan.existsSync()) orphan.deleteSync();
+          } catch (cleanupErr) {
+            debugPrint('[BodockSafePrefs] quarantine orphan cleanup skipped: $cleanupErr');
+          }
+        }
         debugPrint('[BodockSafePrefs] quarantine copy+delete failed: $copyErr');
         return null;
       }
@@ -466,12 +489,25 @@ class BodockSafePrefsGuard {
     final tmpFile = File('$filePath.$pid.${++_tmpWriteSeq}.tmp');
     try {
       tmpFile.writeAsBytesSync(encoded, flush: true);
-      try {
-        tmpFile.renameSync(filePath);
-      } on FileSystemException {
-        if (FileSystemEntity.isLinkSync(filePath)) {
-          throw const FileSystemException('Refusing to overwrite symlink target');
+      var renamed = false;
+      FileSystemException? lastRenameErr;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          tmpFile.renameSync(filePath);
+          renamed = true;
+          break;
+        } on FileSystemException catch (e) {
+          lastRenameErr = e;
+          if (FileSystemEntity.isLinkSync(filePath)) {
+            throw const FileSystemException('Refusing to overwrite symlink target');
+          }
+          if (attempt < 2) sleep(Duration(milliseconds: 15 * (attempt + 1)));
         }
+      }
+      if (!renamed) {
+        debugPrint(
+          '[BodockSafePrefs] renameSync retries exhausted ($lastRenameErr), falling back to copySync',
+        );
         tmpFile.copySync(filePath);
       }
     } finally {
@@ -510,12 +546,27 @@ class BodockSafePrefsGuard {
           await target.parent.create(recursive: true);
         }
         await tmpFile.writeAsBytes(encoded, flush: true);
-        try {
-          await tmpFile.rename(filePath);
-        } on FileSystemException {
-          if (FileSystemEntity.isLinkSync(filePath)) {
-            throw const FileSystemException('Refusing to overwrite symlink target');
+        var renamed = false;
+        FileSystemException? lastRenameErr;
+        for (var attempt = 0; attempt < 3; attempt++) {
+          try {
+            await tmpFile.rename(filePath);
+            renamed = true;
+            break;
+          } on FileSystemException catch (e) {
+            lastRenameErr = e;
+            if (FileSystemEntity.isLinkSync(filePath)) {
+              throw const FileSystemException('Refusing to overwrite symlink target');
+            }
+            if (attempt < 2) {
+              await Future<void>.delayed(Duration(milliseconds: 15 * (attempt + 1)));
+            }
           }
+        }
+        if (!renamed) {
+          debugPrint(
+            '[BodockSafePrefs] rename retries exhausted ($lastRenameErr), falling back to copy',
+          );
           await tmpFile.copy(filePath);
         }
         completer.complete();

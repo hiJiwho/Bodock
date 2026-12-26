@@ -200,27 +200,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     return null;
   }
 
-  static int _compareVersions(String a, String b) {
-    final pa = a
-        .trim()
-        .replaceFirst(RegExp(r'^[vV]'), '')
-        .split(RegExp(r'[.+-]'))
-        .map((s) => int.tryParse(s) ?? 0)
-        .toList();
-    final pb = b
-        .trim()
-        .replaceFirst(RegExp(r'^[vV]'), '')
-        .split(RegExp(r'[.+-]'))
-        .map((s) => int.tryParse(s) ?? 0)
-        .toList();
-    final maxLen = pa.length > pb.length ? pa.length : pb.length;
-    for (var i = 0; i < maxLen; i++) {
-      final va = i < pa.length ? pa[i] : 0;
-      final vb = i < pb.length ? pb[i] : 0;
-      if (va != vb) return va.compareTo(vb);
-    }
-    return 0;
-  }
+  static bool _isNewerVersion(String remote, String local) =>
+      BodockModuleManager.isNewerVersion(remote, local);
 
   static bool _isHiddenModule(BodockModuleManifest m) {
     if (m.isPending) return true;
@@ -702,9 +683,19 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     if (_updatingAll || _busyIds.contains(busyKey)) return;
     setState(() => _busyIds.add(busyKey));
     try {
-      if (!isUpdate && module.isThirdParty && module.permissions.isNotEmpty) {
-        final allowed = await _confirmThirdPartyPermissions(module);
-        if (!allowed || !mounted) return;
+      if (module.isThirdParty && module.permissions.isNotEmpty) {
+        final existing = isUpdate ? _findInstalledModule(module) : null;
+        final existingPerms = existing?.permissions
+                .map((p) => p.trim().toLowerCase())
+                .toSet() ??
+            const <String>{};
+        final hasNewPermission = !isUpdate ||
+            module.permissions
+                .any((p) => !existingPerms.contains(p.trim().toLowerCase()));
+        if (hasNewPermission) {
+          final allowed = await _confirmThirdPartyPermissions(module);
+          if (!allowed || !mounted) return;
+        }
       }
       if (isUpdate) {
         await widget.manager.updateModule(module);
@@ -872,7 +863,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _updateAll({List<BodockModuleManifest>? targets}) async {
-    if (_updatingAll) return;
+    if (_updatingAll || _busyIds.isNotEmpty) return;
     final allCatalog = widget.manager.allCatalogModules.isNotEmpty
         ? widget.manager.allCatalogModules
         : widget.manager.installedModules;
@@ -2218,7 +2209,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       }
       for (final inst in widget.manager.installedModules) {
         if (BodockStoreCuration.normalizeId(inst.id) == normId &&
-            _compareVersions(m.version, inst.version) > 0) {
+            _isNewerVersion(m.version, inst.version)) {
           return true;
         }
       }
@@ -2452,7 +2443,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     bool forceSystemStatus = false,
   }) {
     final installed = _findInstalledModule(mod);
-    final isInstalled = installed != null;
+    final runtimeReady = !mod.isService ||
+        widget.manager.isSystemModuleRunnable(mod.id, manifest: mod);
+    final isInstalled = installed != null && runtimeReady;
     final pendingUpdate = _findPendingUpdate(mod);
     final targetRemote = pendingUpdate ?? mod;
     final installedVersion = installed?.version ?? mod.version;
@@ -2512,7 +2505,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                 )
               : _buildTrailingActions(
                   mod: targetRemote,
-                  installed: installed,
+                  installed: isInstalled ? installed : null,
                   hasUpdate: hasUpdate,
                 );
           if (isNarrowCard) {
@@ -2778,7 +2771,20 @@ class _ThirdPartyInstallDialog extends StatefulWidget {
 }
 
 class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
-  final TextEditingController _inputController = TextEditingController();
+  final TextEditingController _urlController = TextEditingController();
+  final TextEditingController _filePathController = TextEditingController();
+
+  TextEditingController get _activeController =>
+      _mode == 'url' ? _urlController : _filePathController;
+
+  void _switchMode(String nextMode) {
+    if (_mode == nextMode) return;
+    setState(() {
+      _mode = nextMode;
+      _dialogError = null;
+      _dialogDiagnostic = null;
+    });
+  }
   String _mode = 'url'; // 'url' | 'file'
   bool _submitting = false;
   bool _pickingFile = false;
@@ -2791,7 +2797,8 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
 
   @override
   void dispose() {
-    _inputController.dispose();
+    _urlController.dispose();
+    _filePathController.dispose();
     super.dispose();
   }
 
@@ -2805,7 +2812,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
       if (!mounted || picked == null) return;
       setState(() {
         _pickedFile = picked;
-        _inputController.text = picked.name;
+        _filePathController.text = picked.name;
         _dialogError = null;
         _dialogDiagnostic = null;
       });
@@ -2823,7 +2830,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
 
   Future<void> _handleInstall() async {
     if (_submitting) return;
-    final raw = _inputController.text.trim();
+    final raw = _activeController.text.trim();
     if (_mode == 'url' && raw.isEmpty) {
       setState(() {
         _dialogError = 'manifest.json, .bodock 또는 https:// URL을 입력해 주세요.';
@@ -2885,7 +2892,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
   }
 
   void _fillSample(String sample) {
-    _inputController.value = TextEditingValue(
+    _activeController.value = TextEditingValue(
       text: sample,
       selection: TextSelection.collapsed(offset: sample.length),
     );
@@ -3019,16 +3026,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                 selected: _mode == 'url',
                                 onSelected: _submitting
                                     ? null
-                                    : (_) => setState(() {
-                                          _mode = 'url';
-                                          if (_pickedFile != null &&
-                                              _inputController.text ==
-                                                  _pickedFile!.name) {
-                                            _inputController.clear();
-                                          }
-                                          _dialogError = null;
-                                          _dialogDiagnostic = null;
-                                        }),
+                                    : (_) => _switchMode('url'),
                               ),
                               const SizedBox(width: 8),
                               ChoiceChip(
@@ -3058,11 +3056,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                 selected: _mode == 'file',
                                 onSelected: _submitting
                                     ? null
-                                    : (_) => setState(() {
-                                          _mode = 'file';
-                                          _dialogError = null;
-                                          _dialogDiagnostic = null;
-                                        }),
+                                    : (_) => _switchMode('file'),
                               ),
                             ],
                           ),
@@ -3138,7 +3132,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                             )
                           else
                             TextField(
-                              controller: _inputController,
+                              controller: _activeController,
                               enabled: !_submitting,
                               style: const TextStyle(
                                 color: BodockSurfaceTokens.textPrimary,
@@ -3321,6 +3315,66 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                           ),
                           if (_dialogDiagnostic case final diag?) ...[
                             const SizedBox(height: 12),
+                            if (diag.kind == BodockBdmErrorKind.invalidInput)
+                              Container(
+                                key: const Key(
+                                  'bodock_thirdparty_validation_error_card',
+                                ),
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: Colors.amber.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Icon(
+                                          Icons.warning_amber_rounded,
+                                          color: Colors.amber.shade800,
+                                          size: 18,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            '입력 확인: ${diag.cause}',
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: BodockSurfaceTokens
+                                                  .textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    for (final step in diag.steps)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 3),
+                                        child: Text(
+                                          step,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: BodockSurfaceTokens
+                                                .textSecondary,
+                                            height: 1.4,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              )
+                            else
                             Container(
                               key: const Key('bodock_thirdparty_error_card'),
                               width: double.infinity,
@@ -3508,6 +3562,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
 /// Classification of `.BDM` / `.web.BDM` installation failures shared between
 /// the store catalog error dialog and the third-party install dialog (BDK-R38-03).
 enum BodockBdmErrorKind {
+  invalidInput,
   plainJson,
   invalidZip,
   bdecHeader,
@@ -3538,6 +3593,23 @@ BodockBdmInstallDiagnostic diagnoseBdmInstallError(
 }) {
   final raw = error.toString();
   final lower = raw.toLowerCase();
+
+  if (error is ArgumentError) {
+    final cleaned =
+        raw.replaceFirst(RegExp(r'^Invalid argument\(s\):\s*'), '').trim();
+    final message = cleaned.isEmpty
+        ? '입력한 URL 또는 파일 경로 형식을 확인해 주세요.'
+        : cleaned;
+    return BodockBdmInstallDiagnostic(
+      kind: BodockBdmErrorKind.invalidInput,
+      cause: message,
+      steps: const [
+        '1. http:// 또는 https://로 시작하는 전체 URL(예: https://example.com/manifest.json)을 입력해 주세요.',
+        '2. 로컬 .web.BDM / .BDM 파일은 위 [로컬 .web.BDM 파일] 탭에서 선택하거나 경로를 입력해 주세요.',
+      ],
+      raw: message,
+    );
+  }
 
   final isNetworkOrHttp = raw.contains('HttpException') ||
       RegExp(r'HTTP\s+[45]\d{2}', caseSensitive: false).hasMatch(raw) ||

@@ -240,19 +240,20 @@ class HomeScreen extends StatefulWidget {
       return (state: state, seededAny: false);
     }
     final useExplicitBento = state.countX >= 15 && state.countY >= 9;
+    var seededAny = false;
     if (useExplicitBento) {
       final collidingSeeds = state.items
           .where((it) => (it.url ?? '').trim() == 'widget://bodock_pendock_shortcut')
           .toList();
       for (final seed in collidingSeeds) {
         state = await engine.removeItem(seed.id);
+        seededAny = true;
       }
     }
     final existingUrls = state.items
         .map((it) => (it.url ?? '').trim())
         .where((u) => u.isNotEmpty)
         .toSet();
-    var seededAny = false;
     for (final spec in autoWidgets) {
       if (existingUrls.contains(spec.url)) continue;
       final clampedSpanX = spec.spanX.clamp(1, state.countX);

@@ -127,15 +127,15 @@ class BodockTbpPageDHash {
       for (var x = 0; x < cols - 1; x++) {
         final bit = lum[y * cols + x] < lum[y * cols + x + 1] ? 1 : 0;
         if (bitIndex < 32) {
-          low = (low << 1) | bit;
+          low = ((low << 1) | bit).toUnsigned(32);
         } else {
-          high = (high << 1) | bit;
+          high = ((high << 1) | bit).toUnsigned(32);
         }
         bitIndex++;
       }
     }
-    return '${high.toRadixString(16).padLeft(8, '0')}'
-        '${low.toRadixString(16).padLeft(8, '0')}';
+    return '${high.toUnsigned(32).toRadixString(16).padLeft(8, '0')}'
+        '${low.toUnsigned(32).toRadixString(16).padLeft(8, '0')}';
   }
 
   static final RegExp _hex16 = RegExp(r'^[0-9a-fA-F]{16}$');
@@ -146,7 +146,8 @@ class BodockTbpPageDHash {
     if (!_hex16.hasMatch(hexA) || !_hex16.hasMatch(hexB)) return 64;
     final lowerA = hexA.toLowerCase();
     final lowerB = hexB.toLowerCase();
-    if (lowerA == '0000000000000000' || lowerB == '0000000000000000') {
+    if (lowerA == '0000000000000000' ||
+        lowerB == '0000000000000000') {
       return 64;
     }
     final hiA = int.parse(hexA.substring(0, 8), radix: 16);
@@ -350,9 +351,14 @@ class BodockTbpHotspot {
         (json['y'] as num?)?.toDouble();
     final type = json['type']?.toString().trim();
     final icon = json['icon']?.toString().trim();
+    final createdAtMs = (json['createdAtMs'] as num?)?.toInt() ?? 0;
+    final safePage = page < 1 ? 1 : page;
+    final resolvedTitle = title.isEmpty ? '수업 자료' : title;
+    final fallbackId = 'hs_${createdAtMs}_'
+        '${BodockTbpAnnotationStore.stableUrlDigest('$safePage|$resolvedTitle|$url|${rx ?? ''}|${ry ?? ''}')}';
     return BodockTbpHotspot(
-      id: id.isEmpty ? 'hs_${json['createdAtMs'] ?? 0}' : id,
-      page: page < 1 ? 1 : page,
+      id: id.isEmpty ? fallbackId : id,
+      page: safePage,
       pageHash: (hash != null && hash.isNotEmpty) ? hash : null,
       dhash: (dhash != null && dhash.isNotEmpty) ? dhash : null,
       pageDhash64:
@@ -564,13 +570,16 @@ class BodockTbpViewerStateData {
     bookmarksOut.sort((a, b) => a.page.compareTo(b.page));
 
     final hotspotsOut = <BodockTbpHotspot>[];
+    final seenHotspotIds = <String>{};
     final rawHotspots = json['hotspots'];
     if (rawHotspots is List) {
       for (final item in rawHotspots) {
         if (item is Map) {
           final parsed =
               BodockTbpHotspot.fromJson(Map<String, dynamic>.from(item));
-          if (parsed != null) hotspotsOut.add(parsed);
+          if (parsed != null && seenHotspotIds.add(parsed.id)) {
+            hotspotsOut.add(parsed);
+          }
         }
       }
     }
@@ -1390,54 +1399,62 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
   }
 
-  Future<void> _saveCurrentState({bool showToast = false}) async {
+  Future<void> _saveQueue = Future<void>.value();
+
+  Future<void> _saveCurrentState({bool showToast = false}) {
     _snapshotCurrentStrokesIntoMaps();
     final snapshot = BodockTbpViewerStateData(
       currentPage: _currentPage,
       currentDhash: _currentDhash,
       currentPageDhash64: _currentPageDhash64,
       selectedClass: _selectedClass,
-      availableClasses: _availableClasses,
-      pageStrokesJson: _pageStrokesJson,
-      hashStrokesJson: _hashStrokesJson,
-      classHashStrokesJson: _classHashStrokesJson,
-      pageDhashStrokesJson: _pageDhashStrokesJson,
-      bookmarks: _bookmarks,
-      hotspots: _hotspots,
+      availableClasses: List<String>.from(_availableClasses),
+      pageStrokesJson: Map<int, String>.from(_pageStrokesJson),
+      hashStrokesJson: Map<String, String>.from(_hashStrokesJson),
+      classHashStrokesJson: Map<String, String>.from(_classHashStrokesJson),
+      pageDhashStrokesJson: Map<String, String>.from(_pageDhashStrokesJson),
+      bookmarks: List<BodockTbpBookmark>.from(_bookmarks),
+      hotspots: List<BodockTbpHotspot>.from(_hotspots),
       pageTurnMode: _pageTurnModeManualOverride ? _pageTurnMode : null,
     );
-    await BodockTbpAnnotationStore.save(_storageKeyUrl, snapshot);
-    final cloudSaver = widget.onCloudSave;
-    if (cloudSaver != null) {
-      unawaited(
-        cloudSaver(_storageKeyUrl, snapshot.toJson()).catchError((Object err) {
+    final activeSpots = _activeHotspots
+        .map((h) => h.toJson())
+        .toList(growable: false);
+    final targetHash = _effectiveHashKey;
+    final targetClass = _selectedClass;
+    final strokeJson = _penController.exportJson();
+
+    final run = _saveQueue.then((_) async {
+      await BodockTbpAnnotationStore.save(_storageKeyUrl, snapshot);
+      final cloudSaver = widget.onCloudSave;
+      if (cloudSaver != null) {
+        try {
+          await cloudSaver(_storageKeyUrl, snapshot.toJson());
+        } catch (err) {
           debugPrint('[BodockTbpViewerDialog] cloud save skipped: $err');
-        }),
-      );
-    }
-    if (_tbpFolderPath.isNotEmpty) {
-      unawaited(
-        _storage.saveStrokeJson(
+        }
+      }
+      if (_tbpFolderPath.isNotEmpty) {
+        await _storage.saveStrokeJson(
           tbpFolderPath: _tbpFolderPath,
-          dHash: _effectiveHashKey,
-          classId: _selectedClass,
-          strokeJson: _penController.exportJson(),
-        ),
-      );
-      final activeSpots = _activeHotspots
-          .map((h) => h.toJson())
-          .toList(growable: false);
-      unawaited(
-        _storage.saveHotspotsJson(
+          dHash: targetHash,
+          classId: targetClass,
+          strokeJson: strokeJson,
+        );
+        await _storage.saveHotspotsJson(
           tbpFolderPath: _tbpFolderPath,
-          dHash: _effectiveHashKey,
+          dHash: targetHash,
           hotspots: activeSpots,
-        ),
-      );
-    }
-    if (showToast) {
-      _showFeedback('💾 판서가 저장되었습니다');
-    }
+        );
+      }
+      if (showToast && mounted) {
+        _showFeedback('💾 판서가 저장되었습니다');
+      }
+    });
+    _saveQueue = run.catchError((Object err) {
+      debugPrint('[BodockTbpViewerDialog] serialized save failed: $err');
+    });
+    return run;
   }
 
   Future<void> _switchClass(String newClass) async {
@@ -1698,6 +1715,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       final pageChanged = parsedPage != null && parsedPage != prevPage;
 
       setState(() {
+        if (hashChanged || pageChanged) {
+          _currentPageDhash64 = '';
+        }
         _currentDhash = newHash;
         if (parsedPage != null) {
           _currentPage = parsedPage;
@@ -1727,7 +1747,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
               (_captureKey.currentContext?.findRenderObject() as RenderRepaintBoundary?);
       if (boundary == null) return;
       final computed = await BodockTbpPageDHash.computeFromBoundary(boundary);
-      if (!mounted || _isClosing || computed == null || computed.length != 16) {
+      if (!mounted ||
+          _isClosing ||
+          computed == null ||
+          !BodockTbpDhashEngine.isValidPerceptualHex64(computed)) {
         return;
       }
       if (_currentPageDhash64.length == 16 &&
@@ -2337,6 +2360,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       await _saveCurrentState();
       if (!mounted) return;
       setState(() {
+        if (targetPage != _currentPage) {
+          _currentPageDhash64 = '';
+        }
         _currentPage = targetPage;
         if (_currentDhash.isNotEmpty) {
           final parsed = BodockTbpDhashEngine.tryParsePageNumber(_currentDhash);
@@ -2385,10 +2411,12 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   Future<void> _showBookmarksDialog() async {
-    final selectedPage = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        key: const Key('bodock_tbp_bookmarks_dialog'),
+    final selectedPage = await _withSubModal(
+      () => showDialog<int>(
+        context: context,
+        useRootNavigator: false,
+        builder: (ctx) => AlertDialog(
+          key: const Key('bodock_tbp_bookmarks_dialog'),
         title: const Text('북마크 목록'),
         content: _bookmarks.isEmpty
             ? const Text('저장된 북마크가 없습니다. 사이드바 별표 버튼으로 현재 쪽을 추가하세요.')
@@ -2422,6 +2450,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
             child: const Text('닫기'),
           ),
         ],
+      ),
       ),
     );
     if (selectedPage != null && mounted) {
@@ -2464,9 +2493,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     BodockModalOverlayRegistry.instance
         .blackoutEscape(duration: const Duration(milliseconds: 400));
 
-    final picked = await showMenu<_TbpCtxAction>(
-      context: context,
-      position: RelativeRect.fromRect(
+    final picked = await _withSubModal(
+      () => showMenu<_TbpCtxAction>(
+        context: context,
+        useRootNavigator: false,
+        position: RelativeRect.fromRect(
         Rect.fromLTWH(gpos.dx, gpos.dy, 1, 1),
         Offset.zero & overlay.size,
       ),
@@ -2495,6 +2526,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           child: Text('✏️ 이 위치에 판서 메모…'),
         ),
       ],
+      ),
     );
     if (!mounted || picked == null) return;
     switch (picked) {
