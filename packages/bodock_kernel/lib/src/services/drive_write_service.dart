@@ -1014,6 +1014,7 @@ class BodockDriveWriteService {
         (fileName != null && is32HexPointerName(fileName)) ||
             pointerJson != null;
     Map<String, dynamic>? resolvedPointer = pointerJson;
+    var pointerFetchFailed = false;
 
     if (isHexPointer && resolvedPointer == null) {
       try {
@@ -1032,11 +1033,26 @@ class BodockDriveWriteService {
           final decoded = jsonDecode(contentResp.body);
           if (decoded is Map<String, dynamic>) {
             resolvedPointer = decoded;
+          } else {
+            pointerFetchFailed = true;
           }
+        } else if (contentResp.statusCode != 404) {
+          pointerFetchFailed = true;
         }
       } catch (e) {
+        pointerFetchFailed = true;
         debugPrint('[BodockDriveWriteService] Failed to resolve Drive pointer JSON: $e');
       }
+    }
+
+    if (isHexPointer && pointerFetchFailed) {
+      return BodockDriveCascadeDeleteResult(
+        ok: false,
+        deletedFileIds: const [],
+        failedFileIds: [fileId],
+        is32HexPointer: true,
+        error: 'Failed to resolve 32-hex pointer JSON; aborted delete to avoid orphaning child files.',
+      );
     }
 
     final targets = <String>[

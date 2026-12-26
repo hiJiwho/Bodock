@@ -1175,19 +1175,30 @@ class BodockTextbookLookupService {
 
   /// Generates a styled SVG data URI textbook cover when no external image URL is supplied,
   /// or binds an explicit photo URL/local path into [BodockTextbookCoverService].
+  static String _escapeXml(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+
   static String buildGeneratedCoverDataUri(BodockTextbookCatalogEntry entry) {
     final hex = (entry.accentColorArgb & 0xFFFFFF)
         .toRadixString(16)
         .padLeft(6, '0');
+    final safeLevel = _escapeXml(entry.schoolLevel);
+    final safePublisher = _escapeXml(entry.publisher);
+    final safeSubject = _escapeXml(entry.subject);
+    final safeTitle = _escapeXml(entry.title);
     final svg = '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320" viewBox="0 0 240 320">'
         '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
         '<stop offset="0%" stop-color="#0A0D14"/><stop offset="100%" stop-color="#$hex"/>'
         '</linearGradient></defs>'
         '<rect width="240" height="320" rx="18" fill="url(#g)"/>'
         '<rect x="18" y="20" width="204" height="280" rx="12" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2"/>'
-        '<text x="30" y="64" fill="#22D3EE" font-family="sans-serif" font-size="14" font-weight="bold">${entry.schoolLevel} · ${entry.publisher}</text>'
-        '<text x="30" y="132" fill="#FFFFFF" font-family="sans-serif" font-size="28" font-weight="bold">${entry.subject}</text>'
-        '<text x="30" y="172" fill="#E2E8F0" font-family="sans-serif" font-size="16">${entry.title}</text>'
+        '<text x="30" y="64" fill="#22D3EE" font-family="sans-serif" font-size="14" font-weight="bold">$safeLevel · $safePublisher</text>'
+        '<text x="30" y="132" fill="#FFFFFF" font-family="sans-serif" font-size="28" font-weight="bold">$safeSubject</text>'
+        '<text x="30" y="172" fill="#E2E8F0" font-family="sans-serif" font-size="16">$safeTitle</text>'
         '<text x="30" y="276" fill="rgba(255,255,255,0.7)" font-family="sans-serif" font-size="12">Bodock Textbook Cover</text>'
         '</svg>';
     return 'data:image/svg+xml;base64,${base64Encode(utf8.encode(svg))}';

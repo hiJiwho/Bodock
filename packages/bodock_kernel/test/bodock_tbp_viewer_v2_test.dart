@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:typed_data';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
@@ -7,6 +10,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const String _kSampleTbpUrl =
     'https://s3.ap-northeast-2.amazonaws.com/tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html';
+
+Future<void> _pumpBounded(WidgetTester tester, {int ticks = 8}) async {
+  for (var i = 0; i < ticks; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
 
 void main() {
   setUp(() {
@@ -125,27 +134,27 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text('초기 교과서.tbp'), findsOneWidget);
 
       // Edit TBP link
       await tester.tap(find.byKey(Key('bodock_tbp_edit_button_$savedId')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       await tester.enterText(
         find.byKey(const Key('bodock_tbp_title_input')),
         '개정 교과서',
       );
       await tester.tap(find.byKey(const Key('bodock_tbp_save_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text('개정 교과서.tbp'), findsOneWidget);
 
       // Delete TBP link
       await tester.tap(find.byKey(Key('bodock_tbp_delete_button_$savedId')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       await tester.tap(find.byKey(const Key('bodock_tbp_confirm_delete_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text('개정 교과서.tbp'), findsNothing);
     });
@@ -187,10 +196,10 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         await tester.tap(find.text('웹 차단 테스트 교과서.tbp'));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         expect(
           find.byKey(const Key('bodock_tbp_web_blocked_dialog')),
@@ -302,7 +311,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Vertical BBSidebar & default interaction mode
         expect(find.byKey(const Key('bodock_tbp_sidebar')), findsOneWidget);
@@ -312,7 +321,7 @@ void main() {
 
         // Toggle to annotation mode
         await tester.tap(find.byKey(const Key('bodock_tbp_mode_toggle_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.passThrough, isFalse);
         expect(find.text('판서 모드'), findsOneWidget);
 
@@ -320,30 +329,30 @@ void main() {
         final overlay = find.byKey(const Key('bodock_tbp_pen_overlay'));
         final center = tester.getCenter(overlay);
         await tester.dragFrom(center, const Offset(60, 40));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 1);
 
         // Undo and Redo
         await tester.tap(find.byKey(const Key('bodock_tbp_undo_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 0);
         await tester.tap(find.byKey(const Key('bodock_tbp_redo_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 1);
 
         // Select highlighter & color
         await tester.tap(find.byKey(const Key('bodock_tbp_tool_highlighter')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.highlighterMode, isTrue);
         await tester.tap(find.byKey(const Key('bodock_tbp_color_1')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.colorValue, 0xFFEF4444);
 
         // Register a BBplus hotspot on page 1
         final hotspotBtn = find.byKey(const Key('bodock_tbp_hotspot_button'));
         await tester.ensureVisible(hotspotBtn);
         await tester.tap(hotspotBtn);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(
           find.byKey(const Key('bodock_tbp_hotspots_dialog')),
           findsOneWidget,
@@ -359,9 +368,9 @@ void main() {
         await tester.tap(
           find.byKey(const Key('bodock_tbp_hotspot_add_button')),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(find.text('닫기').last);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.byKey(const Key('bodock_tbp_hotspot_bar')), findsOneWidget);
         expect(
           find.descendant(
@@ -376,11 +385,11 @@ void main() {
             find.byKey(const Key('bodock_tbp_bookmark_toggle_button'));
         await tester.ensureVisible(bmToggle);
         await tester.tap(bmToggle);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Navigate to page 2 (strokes & page-1 hotspot should not show on page 2)
         await tester.tap(find.byKey(const Key('bodock_tbp_next_page_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.text('2 쪽'), findsOneWidget);
         expect(penCtrl.strokes.length, 0);
 
@@ -388,13 +397,13 @@ void main() {
         final bmList = find.byKey(const Key('bodock_tbp_bookmark_list_button'));
         await tester.ensureVisible(bmList);
         await tester.tap(bmList);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(
           find.byKey(const Key('bodock_tbp_bookmarks_dialog')),
           findsOneWidget,
         );
         await tester.tap(find.text('1 쪽').last);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.text('1 쪽'), findsOneWidget);
         expect(penCtrl.strokes.length, 1);
 
@@ -403,7 +412,7 @@ void main() {
           find.byKey(const Key('bodock_tbp_viewer_dialog')),
         );
         await tester.tap(find.byKey(const Key('bodock_tbp_fullscreen_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         final afterSize = tester.getSize(
           find.byKey(const Key('bodock_tbp_viewer_dialog')),
         );

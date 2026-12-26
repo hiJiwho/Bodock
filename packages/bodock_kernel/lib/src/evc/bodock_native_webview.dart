@@ -58,15 +58,32 @@ bool isAllowedNavigationUrl(
   String url, {
   Set<String> allowedOrigins = const <String>{},
   Uri? loopbackOrigin,
+  Uri? allowedHostedFileUri,
 }) {
   final trimmed = url.trim();
   if (trimmed.isEmpty) return false;
   final lower = trimmed.toLowerCase();
   if (lower.startsWith('javascript:') ||
-      lower.startsWith('file:') ||
       lower.startsWith('vbscript:') ||
       lower.startsWith('blob:')) {
     return false;
+  }
+  if (lower.startsWith('file:')) {
+    if (allowedHostedFileUri == null) return false;
+    final parsedFile = Uri.tryParse(trimmed);
+    if (parsedFile == null ||
+        parsedFile.scheme.toLowerCase() != 'file' ||
+        parsedFile.host.isNotEmpty) {
+      return false;
+    }
+    try {
+      return parsedFile.toFilePath() == allowedHostedFileUri.toFilePath();
+    } catch (e) {
+      debugPrint(
+        '[BodockNativeWebView] file URI comparison failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
+      return false;
+    }
   }
   if (lower == 'about:blank' || lower.startsWith('data:')) {
     return true;
@@ -213,6 +230,7 @@ String buildBodockJsBridgeNonceBootstrapScript({
   }
   try { wrapTarget(window.$ch); } catch (e) { void e; }
   try { if (window.chrome && window.chrome.webview) wrapTarget(window.chrome.webview); } catch (e) { void e; }
+  try { if (window.BodockBridge) wrapTarget(window.BodockBridge); } catch (e) { void e; }
 })();
 ''';
 }
@@ -410,6 +428,53 @@ class BodockNativeWebViewController extends ChangeNotifier {
     return Uri.tryParse(handle.url);
   }
 
+  /// Active hosted temp-file URI (`file:///.../bodock_webview_file_*/index.html`)
+  /// when large HTML falls back to [BodockLocalHtmlHost.hostViaTempFile].
+  Uri? get activeHostedFileUri {
+    final handle = _hostedHtmlHandle;
+    if (handle == null || handle.isLoopbackHttp) return null;
+    final parsed = Uri.tryParse(handle.url);
+    if (parsed == null || parsed.scheme.toLowerCase() != 'file') return null;
+    return parsed;
+  }
+
+  /// Optional navigation origin allowlist enforced on initial/programmatic [loadUrl].
+  /// When empty, dangerous schemes (`javascript:`, `vbscript:`, `blob:`, unauthorized `file:`)
+  /// are still blocked unconditionally.
+  Set<String> allowedNavigationOrigins = const <String>{};
+
+  bool _isPermittedNavigationTarget(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    if (allowedNavigationOrigins.isNotEmpty) {
+      return isAllowedNavigationUrl(
+        trimmed,
+        allowedOrigins: allowedNavigationOrigins,
+        loopbackOrigin: activeLoopbackOrigin,
+        allowedHostedFileUri: activeHostedFileUri,
+      );
+    }
+    final lower = trimmed.toLowerCase();
+    if (lower == 'about:blank' || lower.startsWith('data:')) return true;
+    if (lower.startsWith('javascript:') ||
+        lower.startsWith('vbscript:') ||
+        lower.startsWith('blob:')) {
+      return false;
+    }
+    if (lower.startsWith('file:')) {
+      return isAllowedNavigationUrl(
+        trimmed,
+        allowedHostedFileUri: activeHostedFileUri,
+      );
+    }
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null || !parsed.hasScheme || parsed.host.isEmpty || parsed.userInfo.isNotEmpty) {
+      return false;
+    }
+    final scheme = parsed.scheme.toLowerCase();
+    return scheme == 'http' || scheme == 'https';
+  }
+
   /// Generates a fresh 128-bit CSPRNG hex nonce for the current WebView session.
   String rotateJsBridgeNonce({bool? enforce}) {
     final rng = Random.secure();
@@ -457,15 +522,22 @@ class BodockNativeWebViewController extends ChangeNotifier {
   }
 
   Future<void> _transportLoadUrl(String url) async {
+    if (!_isPermittedNavigationTarget(url)) {
+      throw ArgumentError('Blocked disallowed WebView navigation URL');
+    }
     if (_customTransport != null) {
       await _customTransport.loadUrl(url);
       return;
     }
     if (_flutterController != null) {
-      if (url.startsWith('file://')) {
-        await _flutterController!.loadFile(Uri.parse(url).toFilePath());
+      final parsed = Uri.tryParse(url.trim());
+      if (parsed == null) {
+        throw const FormatException('Invalid WebView navigation URL');
+      }
+      if (parsed.scheme.toLowerCase() == 'file') {
+        await _flutterController!.loadFile(parsed.toFilePath());
       } else {
-        await _flutterController!.loadRequest(Uri.parse(url));
+        await _flutterController!.loadRequest(parsed);
       }
       return;
     }
@@ -495,6 +567,15 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _navigationIssued = false;
     await releaseHostedHtml();
     if (_disposed || loadGen != _loadGeneration) return;
+    if (!_isPermittedNavigationTarget(url)) {
+      debugPrint(
+        '[BodockNativeWebView] Blocked disallowed loadUrl target',
+      );
+      _lastError = 'Blocked disallowed WebView navigation URL';
+      onError?.call(_lastError!);
+      _safeNotifyListeners();
+      return;
+    }
     _currentUrl = url;
     _currentHtml = null;
     if (_hasTransport) {
@@ -954,6 +1035,14 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _onCancelWindowsSubs = null;
     cancelSubs?.call();
     final wc = _windowsController;
+    if (wc != null) {
+      final slot = _windowsSlotsByController[wc];
+      if (slot != null) {
+        slot.onWebMessage = null;
+        slot.activeNonce = null;
+        slot.activeOrigin = null;
+      }
+    }
     _windowsController = null;
     _flutterController = null;
     _safeNotifyListeners();
@@ -1292,6 +1381,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
                   req.url,
                   allowedOrigins: _effectiveAllowedOrigins(),
                   loopbackOrigin: _controller.activeLoopbackOrigin,
+                  allowedHostedFileUri: _controller.activeHostedFileUri,
                 );
                 if (!allowed) {
                   debugPrint(
@@ -1401,6 +1491,14 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
         }
         final activeSlot = slot!;
         void handleWebMessage(dynamic msg) {
+          if (_controller.enforceJsBridgeNonce &&
+              (activeSlot.activeNonce == null ||
+                  activeSlot.activeNonce != _controller.jsBridgeNonce)) {
+            debugPrint(
+              '[BodockNativeWebView] Dropped Windows slot web message (slot_nonce_mismatch)',
+            );
+            return;
+          }
           final raw = msg is Map || msg is List
               ? jsonEncode(msg)
               : msg.toString();
@@ -1415,6 +1513,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
             if (_loadTimeoutTimer == null || !_loadTimeoutTimer!.isActive) {
               _startLoadTimeout();
             }
+            _syncBridgeNonceToPage();
             widget.onPageStarted?.call(activeUrl);
           } else if (state == ww.LoadingState.navigationCompleted) {
             if (!_controller._navigationIssued) {

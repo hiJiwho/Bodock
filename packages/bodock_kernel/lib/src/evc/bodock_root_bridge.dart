@@ -366,6 +366,7 @@ class BodockRootBridge {
   final Map<String, BodockRootIpcHandler> _ipcHandlers = {};
   final Map<String, List<BodockEventCallback>> _eventListeners = {};
   final Map<int, HttpServer> _loopbackServers = {};
+  final Map<int, String> _loopbackNonces = {};
 
   BodockOperatingMode _mode = BodockOperatingMode.classroom;
   String _clipboardFallback = '';
@@ -1572,8 +1573,69 @@ class BodockRootBridge {
     };
   }
 
+  /// Generates a 128-bit CSPRNG hex nonce for loopback callback path binding.
+  static String generateLoopbackNonce() {
+    final rng = math.Random.secure();
+    final sb = StringBuffer();
+    for (var i = 0; i < 16; i++) {
+      sb.write(rng.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return sb.toString();
+  }
+
+  /// Timing-safe string equality check for loopback nonces / OAuth states.
+  static bool constantTimeEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    if (ab.length != bb.length) return false;
+    var diff = 0;
+    for (var i = 0; i < ab.length; i++) {
+      diff |= ab[i] ^ bb[i];
+    }
+    return diff == 0;
+  }
+
+  /// Returns the active 128-bit hex nonce for a bound loopback [port].
+  String? loopbackNonceForPort(int port) => _loopbackNonces[port];
+
+  /// Returns the exact callback URL (`http://127.0.0.1:<port>/callback/<nonce>`).
+  String? loopbackCallbackUrlForPort(int port) {
+    final nonce = _loopbackNonces[port];
+    if (nonce == null || nonce.isEmpty || port <= 0) return null;
+    return 'http://127.0.0.1:$port/callback/$nonce';
+  }
+
+  /// Starts a local loopback HTTP callback server and returns `{ok, port, nonce, callbackUrl}`.
+  Future<Map<String, dynamic>> startLoopbackCallbackSession({
+    int port = 0,
+    required void Function(Map<String, dynamic> request) onCallback,
+    String htmlResponse =
+        '<html><head><meta charset="utf-8"></head><body><h3>Bodock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    final actualPort = await startLoopbackCallbackServer(
+      port: port,
+      onCallback: onCallback,
+      htmlResponse: htmlResponse,
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+    );
+    final nonce = actualPort > 0 ? (_loopbackNonces[actualPort] ?? '') : '';
+    final callbackUrl = actualPort > 0 && nonce.isNotEmpty
+        ? 'http://127.0.0.1:$actualPort/callback/$nonce'
+        : '';
+    return {
+      'ok': actualPort > 0,
+      'port': actualPort,
+      'nonce': nonce,
+      'callbackUrl': callbackUrl,
+    };
+  }
+
   /// Starts a local loopback HTTP callback server on 127.0.0.1 and forwards
-  /// incoming requests (e.g. OAuth redirects) to [onCallback] as JSON.
+  /// incoming requests (e.g. OAuth redirects) matching `/callback/<nonce>` to
+  /// [onCallback] as JSON.
   Future<int> startLoopbackCallbackServer({
     int port = 0,
     required void Function(Map<String, dynamic> request) onCallback,
@@ -1590,10 +1652,13 @@ class BodockRootBridge {
     if (kIsWeb) return 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
     final actualPort = server.port;
+    final nonce = generateLoopbackNonce();
     _loopbackServers[actualPort] = server;
+    _loopbackNonces[actualPort] = nonce;
     unawaited(() async {
       const loopbackCsp =
           "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+      const callbackPrefix = '/callback/';
       try {
         await for (final req in server) {
           try {
@@ -1606,7 +1671,20 @@ class BodockRootBridge {
                     (origin != 'http://127.0.0.1:$actualPort' &&
                         origin != 'http://localhost:$actualPort' &&
                         origin != portalOrigin));
-            if (!validHost || badOrigin) {
+            final secFetchSite =
+                (req.headers.value('sec-fetch-site') ?? '').trim().toLowerCase();
+            final secFetchMode =
+                (req.headers.value('sec-fetch-mode') ?? '').trim().toLowerCase();
+            final badSecFetch = secFetchSite == 'cross-site' ||
+                (secFetchMode == 'navigate' &&
+                    secFetchSite.isNotEmpty &&
+                    secFetchSite != 'same-origin' &&
+                    secFetchSite != 'none');
+            if (!validHost || badOrigin || badSecFetch) {
+              debugPrint(
+                '[BodockRootBridge] loopback rejected request '
+                '(validHost=$validHost, badOrigin=$badOrigin, badSecFetch=$badSecFetch)',
+              );
               req.response
                 ..statusCode = HttpStatus.forbidden
                 ..headers.set('X-Content-Type-Options', 'nosniff')
@@ -1630,6 +1708,25 @@ class BodockRootBridge {
                 ..statusCode = HttpStatus.noContent
                 ..headers.set('X-Content-Type-Options', 'nosniff')
                 ..headers.set('Cache-Control', 'no-store');
+              await req.response.close();
+              continue;
+            }
+            final path = req.uri.path;
+            final candidateNonce = path.startsWith(callbackPrefix)
+                ? path.substring(callbackPrefix.length)
+                : '';
+            final validNonce = candidateNonce.isNotEmpty &&
+                !candidateNonce.contains('/') &&
+                constantTimeEquals(candidateNonce, nonce);
+            if (!validNonce) {
+              debugPrint(
+                '[BodockRootBridge] loopback rejected invalid path/nonce',
+              );
+              req.response
+                ..statusCode = HttpStatus.forbidden
+                ..headers.set('X-Content-Type-Options', 'nosniff')
+                ..headers.set('Cache-Control', 'no-store')
+                ..headers.set('Content-Security-Policy', loopbackCsp);
               await req.response.close();
               continue;
             }
@@ -1668,6 +1765,7 @@ class BodockRootBridge {
       } finally {
         if (identical(_loopbackServers[actualPort], server)) {
           _loopbackServers.remove(actualPort);
+          _loopbackNonces.remove(actualPort);
         }
       }
     }());
@@ -1676,6 +1774,7 @@ class BodockRootBridge {
 
   Future<void> stopLoopbackCallbackServer(int port) async {
     final server = _loopbackServers.remove(port);
+    _loopbackNonces.remove(port);
     await server?.close(force: true);
   }
 
@@ -2027,7 +2126,7 @@ class BodockRootBridge {
         case 'os.loopbackStart':
           final eventChannel =
               params['eventName']?.toString() ?? 'root.loopbackCallback';
-          final port = await startLoopbackCallbackServer(
+          final session = await startLoopbackCallbackSession(
             port: (params['port'] as num?)?.toInt() ?? 0,
             htmlResponse: params['htmlResponse']?.toString() ??
                 '<html><head><meta charset="utf-8"></head><body><h3>Bodock 인증이 완료되었습니다.</h3></body></html>',
@@ -2035,7 +2134,7 @@ class BodockRootBridge {
             callerTier: callerTier,
             callerModuleId: callerModuleId,
           );
-          return jsonEncode({'ok': port > 0, 'port': port});
+          return jsonEncode(session);
 
         case 'os.loopbackStop':
           BodockPermissionGuard.enforce(
@@ -2140,6 +2239,7 @@ class BodockRootBridge {
       await s.close(force: true);
     }
     _loopbackServers.clear();
+    _loopbackNonces.clear();
     if (_ownsHttpClient) {
       _httpClient.close();
     }

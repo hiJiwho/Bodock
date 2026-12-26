@@ -582,10 +582,8 @@ class BodockClassSessionService {
     if (codeEntry is! Map) return null;
     final status = (codeEntry['status'] ?? '').toString().trim();
     if (status != 'active') return null;
-    final expiresAt = codeEntry['expiresAt'];
-    if (expiresAt is num &&
-        expiresAt.toInt() > 0 &&
-        expiresAt.toInt() < _clock().millisecondsSinceEpoch) {
+    final expiresAtMs = _parseInt(codeEntry['expiresAt']);
+    if (expiresAtMs > 0 && expiresAtMs < _clock().millisecondsSinceEpoch) {
       return null;
     }
     final schoolCode = (codeEntry['schoolCode'] ?? '').toString().trim();
@@ -616,10 +614,8 @@ class BodockClassSessionService {
     final meta = Map<String, dynamic>.from(metaRaw);
     final status = (meta['status'] ?? 'ended').toString().trim();
     if (status != 'active') return null;
-    final expiresAt = meta['expiresAt'];
-    if (expiresAt is num &&
-        expiresAt.toInt() > 0 &&
-        expiresAt.toInt() < _clock().millisecondsSinceEpoch) {
+    final expiresAtMs = _parseInt(meta['expiresAt']);
+    if (expiresAtMs > 0 && expiresAtMs < _clock().millisecondsSinceEpoch) {
       return null;
     }
     final promptRaw = await _getJson(

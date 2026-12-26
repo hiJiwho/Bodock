@@ -190,7 +190,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
       final savedSwStartEpochMs =
           (decoded['stopwatchStartEpochMs'] as num?)?.toInt();
       if (savedSwRunning && savedSwStartEpochMs != null) {
-        savedSwElapsedMs = math.max(savedSwElapsedMs, nowMs - savedSwStartEpochMs);
+        savedSwElapsedMs = math.max(savedSwElapsedMs, nowMs - savedSwStartEpochMs).clamp(0, 864000000);
       }
 
       final rawLaps = decoded['laps'];
