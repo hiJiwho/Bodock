@@ -505,14 +505,17 @@ class ReorderPreviewResult {
     final map = <int, ({int cellX, int cellY, int spanX, int spanY})>{};
     final rawList = json['placements'] as List<dynamic>? ?? const [];
     for (final entry in rawList) {
-      final m = Map<String, dynamic>.from(entry as Map);
-      final id = (m['id'] as num).toInt();
-      map[id] = (
-        cellX: (m['cellX'] as num).toInt(),
-        cellY: (m['cellY'] as num).toInt(),
-        spanX: (m['spanX'] as num).toInt(),
-        spanY: (m['spanY'] as num).toInt(),
-      );
+      if (entry is! Map) continue;
+      final m = Map<String, dynamic>.from(entry);
+      final id = (m['id'] as num?)?.toInt();
+      final cellX = (m['cellX'] as num?)?.toInt();
+      final cellY = (m['cellY'] as num?)?.toInt();
+      final spanX = (m['spanX'] as num?)?.toInt();
+      final spanY = (m['spanY'] as num?)?.toInt();
+      if (id == null || cellX == null || cellY == null || spanX == null || spanY == null) {
+        continue;
+      }
+      map[id] = (cellX: cellX, cellY: cellY, spanX: spanX, spanY: spanY);
     }
     return ReorderPreviewResult(
       isSolution: true,

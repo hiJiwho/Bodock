@@ -65,6 +65,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
   }
 
   void _updatePreferences(LauncherPreferences next) {
+    if (!mounted) return;
     setState(() => _preferences = next);
     widget.onPreferencesChanged(next);
   }

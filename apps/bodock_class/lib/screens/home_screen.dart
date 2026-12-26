@@ -1636,17 +1636,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       final isLandscape = _workspaceState != null
           ? _workspaceState!.countX > _workspaceState!.countY
           : _isVerticalBarLayout;
-      final custom = await WorkspacePersistenceService.loadCustomPresets()
-          .timeout(
-            const Duration(seconds: 2),
-            onTimeout: () => _customPresets,
-          );
-      final savedBackup = await WorkspacePersistenceService.loadUndoBackup(
-        isLandscape: isLandscape,
-      ).timeout(
-        const Duration(seconds: 2),
-        onTimeout: () => _lastPresetBackup,
-      );
+      final results = await Future.wait<Object?>([
+        WorkspacePersistenceService.loadCustomPresets().timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => _customPresets,
+        ),
+        WorkspacePersistenceService.loadUndoBackup(
+          isLandscape: isLandscape,
+        ).timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => _lastPresetBackup,
+        ),
+      ]);
+      final custom = results[0] as List<ClassroomRoutinePreset>;
+      final savedBackup = results[1] as RoutinePresetUndoBackup?;
       if (!mounted) return;
       setState(() {
         _customPresets = custom;
@@ -2687,34 +2690,33 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 ),
               SizedBox(width: 6.0 * s),
             ],
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _openAllAppsDrawer,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
-              child: Tooltip(
-                message: '앱 서랍 열기 (전체 · Bodock 모듈 · 시스템 앱)',
-                child: Semantics(
-                  label: '앱 서랍 열기',
-                  button: true,
-                  child: Material(
-                    color: Colors.white.withValues(
-                      alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
-                    ),
-                    shape: StadiumBorder(
-                      side: bodockBorderSide(
-                        context,
-                        Colors.white.withValues(alpha: 0.24),
-                        width: 1.0,
-                        highContrastColor: Colors.white,
-                        highContrastWidth: 2.0,
+          Tooltip(
+            message: '앱 서랍 열기 (전체 · Bodock 모듈 · 시스템 앱)',
+            child: Semantics(
+              label: '앱 서랍 열기',
+              button: true,
+              child: InkWell(
+                key: const Key('all_apps_drawer_handle'),
+                customBorder: const StadiumBorder(),
+                onTap: _openAllAppsDrawer,
+                mouseCursor: SystemMouseCursors.click,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: Colors.white.withValues(
+                        alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
+                      ),
+                      shape: StadiumBorder(
+                        side: bodockBorderSide(
+                          context,
+                          Colors.white.withValues(alpha: 0.24),
+                          width: 1.0,
+                          highContrastColor: Colors.white,
+                          highContrastWidth: 2.0,
+                        ),
                       ),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      key: const Key('all_apps_drawer_handle'),
-                    onTap: _openAllAppsDrawer,
-                    mouseCursor: SystemMouseCursors.click,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
                         minWidth: 48.0,
@@ -2752,73 +2754,70 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
-                ),
               ),
             ),
           ),
           SizedBox(width: 8.0 * s),
-          GestureDetector(
-            key: const Key('routine_preset_button_hit_area'),
-            behavior: HitTestBehavior.opaque,
-            onTap: _openRoutinePresetSheet,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
-              child: Tooltip(
-                message: '수업 루틴 프리셋 (원클릭 위젯 묶음 전환)',
-                child: Semantics(
-                  label: '수업 루틴 프리셋 열기',
-                  button: true,
-                  child: Material(
-                    color: Colors.white.withValues(
-                      alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
-                    ),
-                    shape: StadiumBorder(
-                      side: bodockBorderSide(
-                        context,
-                        Colors.white.withValues(alpha: 0.24),
-                        width: 1.0,
-                        highContrastColor: Colors.white,
-                        highContrastWidth: 2.0,
+          Tooltip(
+            message: '수업 루틴 프리셋 (원클릭 위젯 묶음 전환)',
+            child: Semantics(
+              label: '수업 루틴 프리셋 열기',
+              button: true,
+              child: InkWell(
+                key: const Key('routine_preset_button'),
+                customBorder: const StadiumBorder(),
+                onTap: _openRoutinePresetSheet,
+                mouseCursor: SystemMouseCursors.click,
+                child: Padding(
+                  key: const Key('routine_preset_button_hit_area'),
+                  padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: Colors.white.withValues(
+                        alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
+                      ),
+                      shape: StadiumBorder(
+                        side: bodockBorderSide(
+                          context,
+                          Colors.white.withValues(alpha: 0.24),
+                          width: 1.0,
+                          highContrastColor: Colors.white,
+                          highContrastWidth: 2.0,
+                        ),
                       ),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      key: const Key('routine_preset_button'),
-                      onTap: _openRoutinePresetSheet,
-                      mouseCursor: SystemMouseCursors.click,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: 48.0,
-                          minHeight: minPillHeight,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48.0,
+                        minHeight: minPillHeight,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 12.0 * s,
+                          vertical: 8.0 * s,
                         ),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 12.0 * s,
-                            vertical: 8.0 * s,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.dashboard_customize_rounded,
-                                size: 15.0 * s,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.dashboard_customize_rounded,
+                              size: 15.0 * s,
+                              color: Colors.white.withValues(alpha: 0.92),
+                            ),
+                            SizedBox(width: 4.0 * s),
+                            Text(
+                              '수업 루틴',
+                              style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.92),
-                              ),
-                              SizedBox(width: 4.0 * s),
-                              Text(
-                                '수업 루틴',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.92),
-                                  fontSize: 12.0 * s,
-                                  fontWeight: bodockBoostFontWeight(
-                                    FontWeight.w500,
-                                    boldText: bodockBoldTextOf(context),
-                                  ),
-                                  height: 1.1,
+                                fontSize: 12.0 * s,
+                                fontWeight: bodockBoostFontWeight(
+                                  FontWeight.w500,
+                                  boldText: bodockBoldTextOf(context),
                                 ),
+                                height: 1.1,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -3112,13 +3111,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return Stack(
           fit: StackFit.expand,
           children: [
-            GestureDetector(
-              onTap: _closeAllAppsDrawer,
-              child: Container(
+            IgnorePointer(
+              ignoring: t <= 0.05,
+              child: GestureDetector(
+                onTap: _closeAllAppsDrawer,
+                child: Container(
                 color: isWide
                     ? AospThemeTokens.tabletScrimColor
                         .withValues(alpha: 0.32 * t)
                     : Colors.black.withValues(alpha: 0.42 * t),
+                ),
               ),
             ),
             Positioned.fill(
@@ -3210,13 +3212,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return Stack(
           fit: StackFit.expand,
           children: [
-            GestureDetector(
-              onTap: _closeWidgetsPickerSheet,
-              child: Container(
+            IgnorePointer(
+              ignoring: t <= 0.05,
+              child: GestureDetector(
+                onTap: _closeWidgetsPickerSheet,
+                child: Container(
                 color: isWide
                     ? AospThemeTokens.tabletScrimColor
                         .withValues(alpha: 0.32 * t)
                     : Colors.black.withValues(alpha: 0.45 * t),
+                ),
               ),
             ),
             Align(

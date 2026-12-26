@@ -68,7 +68,11 @@ void main() {
             psArgs = args;
             return Completer<ProcessResult>().future;
           }
-          await expectedPdf.writeAsString('%PDF-1.4');
+          final outIdx = args.indexOf('--outdir');
+          final targetDir = outIdx >= 0 && outIdx + 1 < args.length
+              ? args[outIdx + 1]
+              : outDir.path;
+          await File('$targetDir${Platform.pathSeparator}sample.pdf').writeAsString('%PDF-1.4');
           return ProcessResult(2, 0, '', '');
         },
       );

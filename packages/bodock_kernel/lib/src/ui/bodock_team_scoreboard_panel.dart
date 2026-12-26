@@ -62,23 +62,27 @@ class _BodockTeamScoreboardPanelState extends State<BodockTeamScoreboardPanel> {
       }
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return;
-      final savedCount = (decoded['teamCount'] as num?)?.toInt();
+      final rawCount = decoded['teamCount'];
+      final savedCount = (rawCount is num && rawCount.isFinite) ? rawCount.toInt() : null;
       final rawScores = decoded['scores'];
+      final nextCount = (savedCount != null && savedCount >= 2 && savedCount <= 6)
+          ? savedCount
+          : _teamCount;
+      final parsedScores = rawScores is List
+          ? rawScores
+              .map((e) => (e is num && e.isFinite) ? e.toInt().clamp(0, 999) : 0)
+              .toList()
+          : null;
       if (!mounted || _userInteracted) return;
       setState(() {
-        if (savedCount != null && savedCount >= 2 && savedCount <= 6) {
-          _teamCount = savedCount;
-        }
-        if (rawScores is List) {
-          final parsed = rawScores
-              .map((e) => ((e as num?)?.toInt() ?? 0).clamp(0, 999))
-              .toList();
-          if (parsed.length >= _teamCount) {
-            _scores = parsed.take(_teamCount).toList();
+        _teamCount = nextCount;
+        if (parsedScores != null) {
+          if (parsedScores.length >= nextCount) {
+            _scores = parsedScores.take(nextCount).toList();
           } else {
             _scores = List<int>.generate(
-              _teamCount,
-              (i) => i < parsed.length ? parsed[i] : 0,
+              nextCount,
+              (i) => i < parsedScores.length ? parsedScores[i] : 0,
             );
           }
         }

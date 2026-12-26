@@ -23,8 +23,15 @@ class BodockAcademicEvent {
   final String eventType;
 
   int? get dayOfMonth {
-    if (ymd.length != 8) return null;
-    return int.tryParse(ymd.substring(6, 8));
+    final normalized = ymd.replaceAll('-', '');
+    if (!RegExp(r'^\d{8}$').hasMatch(normalized)) return null;
+    final y = int.tryParse(normalized.substring(0, 4));
+    final m = int.tryParse(normalized.substring(4, 6));
+    final d = int.tryParse(normalized.substring(6, 8));
+    if (y == null || m == null || d == null) return null;
+    final dt = DateTime(y, m, d);
+    if (dt.year != y || dt.month != m || dt.day != d) return null;
+    return d;
   }
 
   bool get isHoliday =>

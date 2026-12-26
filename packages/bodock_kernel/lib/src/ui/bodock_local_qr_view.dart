@@ -385,6 +385,11 @@ class BodockQrMatrix {
 
   /// ISO/IEC 18004 mask penalty evaluation (Rules N1..N4).
   static int _computePenalty(List<List<bool>> modules, int size) {
+    if (size <= 0 ||
+        modules.length < size ||
+        modules.any((row) => row.length < size)) {
+      return 0;
+    }
     var penalty = 0;
 
     // Rule N1 & N3: horizontal scans.
@@ -722,7 +727,30 @@ class BodockLocalQrView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final matrix = BodockQrMatrix.encode(data);
+    final BodockQrMatrix matrix;
+    try {
+      matrix = BodockQrMatrix.encode(data);
+    } on ArgumentError catch (err) {
+      debugPrint('[BodockLocalQrView] encode failed: $err');
+      return SizedBox(
+        width: size,
+        height: size,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: foregroundColor.withValues(alpha: 0.25)),
+          ),
+          child: Center(
+            child: Text(
+              'QR 용량 초과',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: foregroundColor, fontSize: 12),
+            ),
+          ),
+        ),
+      );
+    }
     return SizedBox(
       width: size,
       height: size,
@@ -763,7 +791,7 @@ class _BodockQrPainter extends CustomPainter {
     final drawableHeight = size.height - padding * 2;
     final drawableSide =
         drawableWidth < drawableHeight ? drawableWidth : drawableHeight;
-    if (drawableSide <= 0 || matrix.size <= 0) return;
+    if (drawableSide <= 0 || matrix.size <= 0 || matrix.modules.isEmpty) return;
 
     final moduleSize = drawableSide / matrix.size;
     final offsetX = (size.width - drawableSide) / 2;
@@ -774,10 +802,10 @@ class _BodockQrPainter extends CustomPainter {
       ..style = PaintingStyle.fill
       ..isAntiAlias = false;
 
-    for (var row = 0; row < matrix.size; row++) {
+    for (var row = 0; row < matrix.size && row < matrix.modules.length; row++) {
       final rowModules = matrix.modules[row];
       final top = offsetY + row * moduleSize;
-      for (var col = 0; col < matrix.size; col++) {
+      for (var col = 0; col < matrix.size && col < rowModules.length; col++) {
         if (!rowModules[col]) continue;
         final left = offsetX + col * moduleSize;
         canvas.drawRect(

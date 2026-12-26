@@ -147,7 +147,8 @@ class _BodockMemoPanelState extends State<BodockMemoPanel> {
         _notes = parsed;
         _loading = false;
       });
-    } catch (_) {
+    } catch (err) {
+      debugPrint('[BodockMemoPanel] loadNotes failed: $err');
       if (!mounted || gen != _loadGen) return;
       setState(() {
         _loading = false;
@@ -160,7 +161,8 @@ class _BodockMemoPanelState extends State<BodockMemoPanel> {
     _persistQueue = _persistQueue.then((_) async {
       try {
         await widget.manager.syscalls.kvSet(_kvNamespace, _kvKey, payload);
-      } catch (_) {
+      } catch (err) {
+        debugPrint('[BodockMemoPanel] persistNotes failed: $err');
         if (!mounted) return;
         if (rollbackSnapshot != null) {
           setState(() => _notes = rollbackSnapshot);
@@ -262,7 +264,11 @@ class _BodockMemoPanelState extends State<BodockMemoPanel> {
             label: '실행 취소',
             onPressed: () {
               if (!mounted) return;
-              setState(() => _notes = prevNotes);
+              setState(() {
+                if (_notes.every((n) => n.id != note.id)) {
+                  _notes = [note, ..._notes];
+                }
+              });
               unawaited(_persistNotes());
             },
           ),
@@ -787,6 +793,7 @@ class _BodockMemoEditorDialogState extends State<_BodockMemoEditorDialog> {
               TextField(
                 key: const Key('bodock_memo_editor_title'),
                 controller: _titleCtrl,
+                maxLength: 120,
                 decoration: const InputDecoration(
                   labelText: '제목',
                   hintText: '예: 3교시 수학 준비물 안내',
@@ -797,6 +804,7 @@ class _BodockMemoEditorDialogState extends State<_BodockMemoEditorDialog> {
                 key: const Key('bodock_memo_editor_body'),
                 controller: _bodyCtrl,
                 maxLines: 5,
+                maxLength: 5000,
                 decoration: const InputDecoration(
                   labelText: '내용',
                   hintText: '수업 중 전달 사항이나 메모를 자유롭게 적어 주세요.',

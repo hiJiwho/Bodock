@@ -182,9 +182,10 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
       );
       if (launchResult.launched) return;
     }
-    if (!mounted) return;
+    final navContext = _navigatorKey.currentContext;
+    if (!mounted || navContext == null || !navContext.mounted) return;
     await BodockModuleLauncher.openById(
-      context,
+      navContext,
       _manager,
       canonicalId,
       params: params,
@@ -204,48 +205,67 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   }
 
   Future<void> _bootstrapSubWindow() async {
-    await _manager.loadLocalStateForSubWindow(roleOverride: widget.args.role);
+    try {
+      await _manager.loadLocalStateForSubWindow(roleOverride: widget.args.role);
 
-    final canonicalId = widget.args.canonicalModuleId;
-    var resolved = _manager.findModuleById(canonicalId);
+      final canonicalId = widget.args.canonicalModuleId.trim();
+      if (canonicalId.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _module = null;
+          _loading = false;
+        });
+        return;
+      }
 
-    if (resolved == null && widget.args.url != null) {
-      resolved = BodockModuleManifest(
-        id: 'second-layer',
-        name: widget.args.title ?? canonicalId,
+      var resolved = _manager.findModuleById(canonicalId);
+      final argUrl = widget.args.url?.trim();
+
+      if (resolved == null && argUrl != null && argUrl.isNotEmpty) {
+        resolved = BodockModuleManifest(
+          id: 'second-layer',
+          name: widget.args.title ?? canonicalId,
+          version: BodockModuleManager.kBodockAppVersion,
+          layer: BodockLayer.sysmod,
+          entry: 'logic.js',
+          url: argUrl,
+        );
+      }
+
+      resolved ??= BodockModuleManifest(
+        id: canonicalId,
+        name: widget.args.title ??
+            bodockDisplayName(canonicalId, fallback: canonicalId),
         version: BodockModuleManager.kBodockAppVersion,
-        layer: BodockLayer.sysmod,
+        layer: _inferFallbackLayer(canonicalId),
         entry: 'logic.js',
-        url: widget.args.url!,
+        webUrl: _inferFallbackSysmodWebUrl(canonicalId),
       );
+
+      final displayTitle = widget.args.title ??
+          bodockDisplayName(resolved.id, fallback: resolved.name);
+
+      await BodockNativeWindowLauncher.setNativeWindowTitle(displayTitle);
+      var maximized = _isMaximized;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+        maximized = await BodockNativeWindowLauncher.isNativeWindowMaximized();
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _module = resolved;
+        _windowTitle = displayTitle;
+        _isMaximized = maximized;
+        _loading = false;
+      });
+    } catch (err) {
+      debugPrint('[BodockModuleSubWindowApp] bootstrap failed: $err');
+      if (!mounted) return;
+      setState(() {
+        _module = null;
+        _loading = false;
+      });
     }
-
-    resolved ??= BodockModuleManifest(
-      id: canonicalId,
-      name: widget.args.title ??
-          bodockDisplayName(canonicalId, fallback: canonicalId),
-      version: BodockModuleManager.kBodockAppVersion,
-      layer: _inferFallbackLayer(canonicalId),
-      entry: 'logic.js',
-      webUrl: _inferFallbackSysmodWebUrl(canonicalId),
-    );
-
-    final displayTitle = widget.args.title ??
-        bodockDisplayName(resolved.id, fallback: resolved.name);
-
-    await BodockNativeWindowLauncher.setNativeWindowTitle(displayTitle);
-    var maximized = _isMaximized;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
-      maximized = await BodockNativeWindowLauncher.isNativeWindowMaximized();
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _module = resolved;
-      _windowTitle = displayTitle;
-      _isMaximized = maximized;
-      _loading = false;
-    });
   }
 
   BodockLayer _inferFallbackLayer(String canonicalId) {
@@ -294,11 +314,12 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
       }
 
       final view = WidgetsBinding.instance.platformDispatcher.implicitView;
-      final screenSize = view == null
+      final displayDpr = view?.display.devicePixelRatio ?? 0;
+      final screenSize = (view == null || !displayDpr.isFinite || displayDpr <= 0)
           ? const Size(1920, 1080)
           : Size(
-              view.display.size.width / view.display.devicePixelRatio,
-              view.display.size.height / view.display.devicePixelRatio,
+              view.display.size.width / displayDpr,
+              view.display.size.height / displayDpr,
             );
       final clamped = clampBodockSubWindowSize(currentSize, screenSize);
 
@@ -346,16 +367,23 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
       override();
       return;
     }
-    await BodockNativeWindowLauncher.closeNativeWindow();
+    try {
+      await BodockNativeWindowLauncher.closeNativeWindow();
+    } catch (err) {
+      _closing = false;
+      debugPrint('[BodockModuleSubWindowApp] close failed: $err');
+    }
   }
 
   Map<String, dynamic> _buildInitialParams() {
     final params = <String, dynamic>{};
-    if (widget.args.role != null && widget.args.role!.isNotEmpty) {
-      params['mode'] = widget.args.role;
+    final role = widget.args.role;
+    if (role != null && role.isNotEmpty) {
+      params['mode'] = role;
     }
-    if (widget.args.url != null && widget.args.url!.isNotEmpty) {
-      params['url'] = widget.args.url;
+    final url = widget.args.url;
+    if (url != null && url.isNotEmpty) {
+      params['url'] = url;
       params['title'] = _windowTitle;
       params['moduleId'] = widget.args.canonicalModuleId;
     }
@@ -375,6 +403,30 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
       title: _windowTitle,
       debugShowCheckedModeBanner: false,
       theme: effectiveTheme,
+      onUnknownRoute: (settings) => MaterialPageRoute<void>(
+        builder: (routeCtx) => Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('요청한 화면(${settings.name ?? ''})을 찾을 수 없습니다.'),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () {
+                    final nav = Navigator.of(routeCtx);
+                    if (nav.canPop()) {
+                      nav.pop();
+                    } else {
+                      unawaited(_handleClose(reason: 'unknown_route'));
+                    }
+                  },
+                  child: const Text('닫기'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
       home: Focus(
           autofocus: true,
           onKeyEvent: (_, event) {

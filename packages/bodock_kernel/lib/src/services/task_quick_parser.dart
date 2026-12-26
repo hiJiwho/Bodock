@@ -183,12 +183,11 @@ class BodockTaskQuickParser {
       if (resolved != null) {
         detectedDueDate = resolved;
         detectedDday = formatDdayLabel(resolved.difference(today).inDays);
-      } else {
-        detectedDday = token.toLowerCase() == 'd-day'
-            ? 'D-Day'
-            : token.toUpperCase();
+        working = _removeSpan(working, ddayMatch.start, ddayMatch.end);
+      } else if (token.toLowerCase() == 'd-day') {
+        detectedDday = 'D-Day';
+        working = _removeSpan(working, ddayMatch.start, ddayMatch.end);
       }
-      working = _removeSpan(working, ddayMatch.start, ddayMatch.end);
     } else {
       final isoMatch = _isoDateTokenRe.firstMatch(working);
       if (isoMatch != null) {
@@ -285,6 +284,9 @@ class BodockTaskQuickParser {
   }
 
   static String _removeSpan(String input, int start, int end) {
+    if (start < 0 || end < start || end > input.length) {
+      return input.trim();
+    }
     final before = input.substring(0, start);
     final after = input.substring(end);
     return '$before $after'.replaceAll(RegExp(r'\s+'), ' ').trim();
