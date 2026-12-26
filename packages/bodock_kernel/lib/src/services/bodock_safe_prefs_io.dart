@@ -148,7 +148,9 @@ class BodockSafePrefsGuard {
       if (tmpFile != null) {
         try {
           if (tmpFile.existsSync()) tmpFile.deleteSync();
-        } catch (_) {}
+        } catch (cleanupErr) {
+          debugPrint('[BodockSafePrefs] migrate tmp cleanup skipped: $cleanupErr');
+        }
       }
     }
   }
@@ -335,7 +337,9 @@ class BodockSafePrefsGuard {
           try {
             final orphan = File(targetPath);
             if (orphan.existsSync()) orphan.deleteSync();
-          } catch (_) {}
+          } catch (cleanupErr) {
+            debugPrint('[BodockSafePrefs] quarantine orphan cleanup skipped: $cleanupErr');
+          }
         }
         debugPrint('[BodockSafePrefs] quarantine copy+delete failed: $copyErr');
         return null;
