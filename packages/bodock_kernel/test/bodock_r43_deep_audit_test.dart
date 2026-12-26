@@ -297,7 +297,7 @@ void main() {
   });
 
   group('BDK-R43-03: BodockSafePrefsGuard idempotency, ancestor symlink, profile merge & quarantine cap', () {
-    test('initial copy stamps idempotency markers so subsequent OOBE reset is not resurrected', () {
+    test('no-change pass after initial copy stamps idempotency markers so subsequent OOBE reset is not resurrected', () {
       final tempDir = Directory.systemTemp.createTempSync('bodock_r43_sp_idem_');
       addTearDown(() {
         if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
