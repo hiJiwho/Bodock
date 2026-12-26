@@ -1,0 +1,53 @@
+{
+  "name": "bodock-sdk",
+  "version": "2.0.0",
+  "license": "MIT",
+  "description": "Bodock 4-tier Third-Party Web Module SDK & CLI (init, validate, dev, pack)",
+  "homepage": "https://sdk.bodock.753210.xyz/",
+  "repository": "https://github.com/hiJiwho/bodock-sdk",
+  "entry": {
+    "main": "bodock-sdk.js",
+    "module": "bodock-sdk.mjs",
+    "types": "bodock-sdk.d.ts",
+    "cli": "bodock-cli.mjs"
+  },
+  "bundle": {
+    "file": "bodock-sdk.zip",
+    "sizeBytes": 35542,
+    "sha256": "0b486d60564d2ef591c54d5143cab74b8e61a8ca8bdce173f85686a2d2e6cc6b",
+    "url": "https://sdk.bodock.753210.xyz/bodock-sdk.zip"
+  },
+  "files": [
+    {
+      "path": "bodock-sdk.js",
+      "sizeBytes": 31306,
+      "sha256": "c62b45b41bf0320a1fecb84c4947b9f6bb37fc54d243721bd77217da85c796b1",
+      "url": "https://sdk.bodock.753210.xyz/bodock-sdk.js"
+    },
+    {
+      "path": "bodock-sdk.mjs",
+      "sizeBytes": 760,
+      "sha256": "3cbfaa851d75395e18dc7d7a32fe8ecbc4a93e5b5c9b1e8f01380d0ef6bde21a",
+      "url": "https://sdk.bodock.753210.xyz/bodock-sdk.mjs"
+    },
+    {
+      "path": "bodock-sdk.d.ts",
+      "sizeBytes": 10137,
+      "sha256": "bad9244c97c9ea7c6557de4b16c5d7b911e094dad8df97569fe14d9633abd29a",
+      "url": "https://sdk.bodock.753210.xyz/bodock-sdk.d.ts"
+    },
+    {
+      "path": "bodock-cli.mjs",
+      "sizeBytes": 40007,
+      "sha256": "814db79feedb17b7a212af3df2731674925d001452e54237b25a0ab7ff12ca53",
+      "url": "https://sdk.bodock.753210.xyz/bodock-cli.mjs"
+    }
+  ],
+  "templates": [
+    "templates/rfw-module/manifest.json",
+    "templates/url-module/manifest.json",
+    "templates/web-module/manifest.json"
+  ],
+  "docs": "https://sdk.bodock.753210.xyz/",
+  "updatedAt": "2026-12-27T00:00:00Z"
+}

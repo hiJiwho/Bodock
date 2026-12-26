@@ -48,7 +48,8 @@ Gemini 쪽 GitHub 권한으로 진행해 주세요. **실패/오류 시 즉시 �
 준비 파일(이 브랜치):
 - `docs/gemini_handoff_r52/bodock-sdk/` — 공개할 SDK v2.0.0 소스 14개 파일(시크릿 스캔 0건 확인됨; `LICENSE` MIT, `README.md`, `bodock-sdk.js/.mjs/.d.ts`, `bodock-cli.mjs`, `package.json`, `templates/`).
 - `docs/gemini_handoff_r52/sdk-pages/CNAME` — 내용 `sdk.bodock.753210.xyz` (GitHub Pages 커스텀 도메인용).
-- `docs/gemini_handoff_r52/sdk-pages/index.html` — 정적 안내(랜딩) 페이지. 저장소 루트에 함께 두면 `https://sdk.bodock.753210.xyz/`로 서빙됨.
+- `docs/gemini_handoff_r52/sdk-pages/index.html` — 정적 소개(랜딩) 페이지만 보여줌(자동 다운로드 없음). 복사 가능한 URL·코독에 붙이는 방법·외부 개발 안내 포함.
+- `docs/gemini_handoff_r52/sdk-pages/manifest.json` · `bodock-sdk.zip` · `bodock-sdk.js`/`.mjs`/`.d.ts` · `bodock-cli.mjs` — 코독에 SDK 링크를 넣었을 때만 받아가는 실제 SDK 엔드포인트(루트 접속은 소개 페이지만). 저장소 루트에 함께 두면 `https://sdk.bodock.753210.xyz/manifest.json`, `/bodock-sdk.zip` 등으로 서빙됨.
 - `docs/gemini_handoff_r52/bodock_sdk_publish_prep_2026-12-27.md`, `bodock_sdk_urls_for_slot2_2026-12-27.md` — 게시 준비·URL 문서.
 
 ### 2.1 단계
