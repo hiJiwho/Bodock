@@ -256,10 +256,12 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
         }
         final mod = modules[index - 1];
         final custom = widget.customization.getFor(mod.id);
-        final label = (custom?.customLabel?.isNotEmpty == true)
-            ? custom!.customLabel!
-            : mod.name;
-        final hasPhoto = widget.customization.fileExists(custom?.photoPath);
+        final customLabel = custom?.customLabel?.trim() ?? '';
+        final label = customLabel.isNotEmpty ? customLabel : mod.name;
+        final photoPath = custom?.photoPath;
+        final hasPhoto = photoPath != null &&
+            photoPath.isNotEmpty &&
+            widget.customization.fileExists(photoPath);
 
         return InkWell(
           borderRadius: BorderRadius.circular(16),
@@ -275,7 +277,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
                 borderRadius: BorderRadius.circular(16),
                 child: hasPhoto
                     ? Image.file(
-                        File(custom!.photoPath!),
+                        File(photoPath),
                         width: 56,
                         height: 56,
                         fit: BoxFit.cover,
@@ -331,10 +333,12 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
         final app = apps[index];
         final key = 'sysapp_${app.name}';
         final custom = widget.customization.getFor(key);
-        final label = (custom?.customLabel?.isNotEmpty == true)
-            ? custom!.customLabel!
-            : app.name;
-        final hasPhoto = widget.customization.fileExists(custom?.photoPath);
+        final customLabel = custom?.customLabel?.trim() ?? '';
+        final label = customLabel.isNotEmpty ? customLabel : app.name;
+        final photoPath = custom?.photoPath;
+        final hasPhoto = photoPath != null &&
+            photoPath.isNotEmpty &&
+            widget.customization.fileExists(photoPath);
 
         return InkWell(
           borderRadius: BorderRadius.circular(16),
@@ -347,7 +351,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
                 borderRadius: BorderRadius.circular(16),
                 child: hasPhoto
                     ? Image.file(
-                        File(custom!.photoPath!),
+                        File(photoPath),
                         width: 56,
                         height: 56,
                         fit: BoxFit.cover,

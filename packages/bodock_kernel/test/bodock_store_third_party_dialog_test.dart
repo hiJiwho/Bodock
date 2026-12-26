@@ -68,7 +68,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('예시 경로 채우기'), findsOneWidget);
-        expect(find.text('다운로드 폴더 예시'), findsOneWidget);
+        expect(find.text('임시 폴더 예시'), findsOneWidget);
 
         // Close dialog via cancel button.
         await tester.tap(find.text('취소'));

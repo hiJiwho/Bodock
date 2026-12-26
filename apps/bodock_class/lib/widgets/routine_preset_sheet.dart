@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../models/classroom_routine_preset.dart';
 import '../utils/responsive.dart';
@@ -86,7 +87,21 @@ class RoutinePresetSheet extends StatelessWidget {
     final maxWidth = size.width >= kMobileBreakpoint ? 640.0 : size.width;
     final maxHeight = size.height * 0.84;
 
-    return SafeArea(
+    // BDK-R48-S6: own the Escape shortcut directly on the sheet so it closes
+    // even when the route-level focus scope has not taken keyboard focus yet.
+    void dismissSheet() {
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+      Navigator.of(context).maybePop();
+    }
+
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): dismissSheet,
+      },
+      child: Focus(
+        autofocus: true,
+        child: SafeArea(
       top: false,
       child: Align(
         alignment: Alignment.bottomCenter,
@@ -253,6 +268,8 @@ class RoutinePresetSheet extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    ),
       ),
     );
   }

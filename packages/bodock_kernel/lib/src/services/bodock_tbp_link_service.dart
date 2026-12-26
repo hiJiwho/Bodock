@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 /// Represents a `.tbp` (TextbookPro) link descriptor stored in Google Drive
 /// `appDataFolder` (or local fallback cache) and opened in Classroom CloudDock.
 class BodockTbpLink {
@@ -212,7 +214,8 @@ class BodockTbpLink {
         }
       }
       return out;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockTbpLink] decodeList failed: $e');
       return const <BodockTbpLink>[];
     }
   }
@@ -264,7 +267,8 @@ class BodockTbpLink {
         createdAtMs: createdAt,
         pageTurnMode: pageTurnMode.isEmpty ? null : pageTurnMode,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockTbpLink] fromTbpJsonString failed: $e');
       return null;
     }
   }

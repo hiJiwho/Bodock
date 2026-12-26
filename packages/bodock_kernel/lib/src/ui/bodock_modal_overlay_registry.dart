@@ -95,7 +95,9 @@ class BodockModalOverlayRegistry {
   static Duration? _tryCurrentFrameTimeStamp() {
     try {
       return SchedulerBinding.instance.currentSystemFrameTimeStamp;
-    } catch (_) {
+    } catch (e) {
+      // No scheduler binding (pure unit tests) — frame timestamp is optional.
+      debugPrint('[BodockModalOverlayRegistry] frame timestamp unavailable: $e');
       return null;
     }
   }

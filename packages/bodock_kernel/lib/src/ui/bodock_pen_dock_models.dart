@@ -115,7 +115,8 @@ class BodockPenPaneDoc {
       };
 
   factory BodockPenPaneDoc.fromJson(Map<String, dynamic> json) {
-    final bg = bodockPenBackgroundFromName(json['bg'] as String?);
+    final rawBg = json['bg'];
+    final bg = bodockPenBackgroundFromName(rawBg is String ? rawBg : null);
     final rawPages = json['pages'];
     final parsedPages = <List<BodockPenStroke>>[];
     if (rawPages is List) {
@@ -134,8 +135,12 @@ class BodockPenPaneDoc {
     if (parsedPages.isEmpty) {
       parsedPages.add(<BodockPenStroke>[]);
     }
-    final pageIdx =
-        ((json['page'] as num?)?.toInt() ?? 0).clamp(0, parsedPages.length - 1);
+    // BDK-R48-X1: tolerate malformed page values instead of throwing TypeError.
+    final rawPage = json['page'];
+    final parsedPage = rawPage is num
+        ? rawPage.toInt()
+        : (rawPage is String ? int.tryParse(rawPage.trim()) : null);
+    final pageIdx = (parsedPage ?? 0).clamp(0, parsedPages.length - 1);
     return BodockPenPaneDoc(
       background: bg,
       currentPage: pageIdx,
@@ -255,7 +260,8 @@ class BodockPenDocument {
           ],
         );
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockPenDockModels] document JSON decode failed: $e');
       return null;
     }
     return null;
@@ -338,16 +344,20 @@ class BodockPenSlotStore {
           .map((m) => BodockPenSlotMeta.fromJson(Map<String, dynamic>.from(m)))
           .where((s) => s.id.isNotEmpty)
           .toList();
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockPenDockModels] slot index decode failed: $e');
       return <BodockPenSlotMeta>[];
     }
   }
 
   Future<void> _writeIndex(List<BodockPenSlotMeta> slots) async {
-    await _prefs.setString(
+    final written = await _prefs.setString(
       kBodockPenDockSlotIndexKey,
       jsonEncode(slots.map((s) => s.toJson()).toList(growable: false)),
     );
+    if (!written) {
+      debugPrint('[BodockPenDockModels] slot index write returned false');
+    }
   }
 
   /// Loads all saved slots and transparently migrates legacy `pendock_doc_v1`

@@ -202,7 +202,8 @@ class BodockConnectivityService extends ChangeNotifier {
           .head(_defaultProbeUri)
           .timeout(_probeTimeout);
       return response.statusCode >= 200 && response.statusCode < 400;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockConnectivity] probe failed: $e');
       return false;
     } finally {
       client.close();

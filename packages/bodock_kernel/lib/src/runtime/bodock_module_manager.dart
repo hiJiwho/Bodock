@@ -6881,44 +6881,31 @@ class BodockModuleManager extends ChangeNotifier {
       await syscalls.kvRemove('sys-neis', cacheKey);
     }
 
-    final isTargetWeekend =
-        parsedTarget.weekday == DateTime.saturday ||
-            parsedTarget.weekday == DateTime.sunday;
-    final actualFallbackDate = parsedTarget.weekday == DateTime.saturday
-        ? parsedTarget.add(const Duration(days: 2))
-        : (parsedTarget.weekday == DateTime.sunday
-            ? parsedTarget.add(const Duration(days: 1))
-            : parsedTarget);
-    final actualFallbackYmd = _formatYmd(actualFallbackDate);
-
-    final fallback = <String, dynamic>{
-      'ymd': actualFallbackYmd,
+    // BDK-R48-S1: never fabricate a sample menu/calorie figure (785.4 Kcal 등)
+    // when NEIS has no row for the requested day. Return the same clean
+    // INFO-200 empty payload the NEIS API itself reports for non-school days
+    // so EatDock / home widgets show an honest empty state instead of stale
+    // placeholder data.
+    return <String, dynamic>{
+      'ok': true,
+      'ymd': requestedYmd,
       'requestedYmd': requestedYmd,
-      'isExactDate': !isTargetWeekend,
-      'dateLabel': isTargetWeekend
-          ? '${_formatMonthDayWeekday(actualFallbackDate)} 급식 · 오늘은 주말'
-          : '${_formatMonthDayWeekday(actualFallbackDate)} 급식',
+      'isExactDate': true,
+      'dateLabel': '${_formatMonthDayWeekday(parsedTarget)} 급식',
       'offsetDays': offsetDays,
       'schoolName': _schoolName,
-      'dishes': const [
-        '현미밥',
-        '쇠고기미역국 (5.6.16)',
-        '돈육김치볶음 (5.6.9.10)',
-        '계란말이 (1)',
-        '배추김치 (9)',
-        '제철과일',
-      ],
-      'calories': '785.4 Kcal',
-      'nutrition': '탄수화물(g) 112.4 · 단백질(g) 32.8 · 지방(g) 19.5 · 나트륨(mg) 820.0',
-      'nutritionItems': const [
-        {'label': '탄수화물(g)', 'value': '112.4'},
-        {'label': '단백질(g)', 'value': '32.8'},
-        {'label': '지방(g)', 'value': '19.5'},
-        {'label': '나트륨(mg)', 'value': '820.0'},
-      ],
-      'origin': 'fallback',
+      'officeCode': officeCode,
+      'schoolCode': schoolCode,
+      'mealCode': requestedMealCode,
+      'dishes': const <String>[],
+      'calories': '',
+      'ntrInfo': '',
+      'nutrition': '',
+      'nutritionItems': const <Map<String, String>>[],
+      'origin': 'neis',
+      'resultCode': 'INFO-200',
+      'updatedAt': _nowUtc().millisecondsSinceEpoch,
     };
-    return fallback;
   }
 
   static List<Map<String, String>> _parseNeisNutritionItems(String raw) {

@@ -215,8 +215,12 @@ void main() {
         await tester.pump();
         expect(refreshCount, 1);
 
+        // BDK-R48-S1: no sample menu/calorie is fabricated without NEIS data.
+        expect(find.textContaining('현미밥'), findsNothing);
+        expect(find.textContaining('785 Kcal'), findsNothing);
+
         // Tap card body to open module
-        await tester.tap(find.textContaining('현미밥').first);
+        await tester.tap(find.text('급식 정보가 없습니다'));
         await tester.pump();
         expect(openedModule, 'mod-meal');
 
