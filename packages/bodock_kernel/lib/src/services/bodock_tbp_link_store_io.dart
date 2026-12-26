@@ -115,11 +115,39 @@ class BodockTbpLinkStore {
   Future<void> saveAll(List<BodockTbpLink> links) =>
       _serialized(() => _saveAllUnlocked(links));
 
+  Future<List<BodockTbpLink>> _readLinksForMutation() async {
+    try {
+      return (await _readLinksStrict()).toList();
+    } on FormatException catch (e) {
+      debugPrint('[BodockTbpLinkStore] corrupt JSON on mutation, quarantining: $e');
+      await _quarantineCorruptFile();
+      return <BodockTbpLink>[];
+    } on FileSystemException catch (e) {
+      debugPrint('[BodockTbpLinkStore] unreadable file on mutation, quarantining: $e');
+      await _quarantineCorruptFile();
+      return <BodockTbpLink>[];
+    }
+  }
+
+  Future<void> _quarantineCorruptFile() async {
+    final path = _resolvedPath;
+    if (path == null || path.isEmpty) return;
+    try {
+      final file = File(path);
+      if (await file.exists()) {
+        final ts = DateTime.now().toUtc().millisecondsSinceEpoch;
+        await file.copy('$path.corrupt-$ts');
+      }
+    } catch (e) {
+      debugPrint('[BodockTbpLinkStore] corrupt quarantine copy skipped: $e');
+    }
+  }
+
   /// Read-merge-write upsert serialized in-process so concurrent calls preserve
-  /// each other's links and corrupt/locked files are never silently clobbered.
+  /// each other's links and corrupt files are quarantined before recovery.
   Future<List<BodockTbpLink>> upsertLink(BodockTbpLink link) =>
       _serialized(() async {
-        final existing = (await _readLinksStrict()).toList();
+        final existing = await _readLinksForMutation();
         final idx = existing.indexWhere((e) => e.id == link.id);
         if (idx >= 0) {
           existing[idx] = link;
@@ -133,7 +161,7 @@ class BodockTbpLinkStore {
   /// Read-merge-write delete serialized in-process so concurrent updates are preserved.
   Future<List<BodockTbpLink>> deleteLink(String id) =>
       _serialized(() async {
-        final existing = (await _readLinksStrict()).toList();
+        final existing = await _readLinksForMutation();
         existing.removeWhere((e) => e.id == id);
         await _saveAllUnlocked(existing);
         return existing;
