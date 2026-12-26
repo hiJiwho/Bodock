@@ -12,6 +12,8 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/bodock_safe_prefs.dart';
+
 import 'bodock_bdm_spec.dart';
 import '../runtime/bodock_domains.dart';
 import '../services/bodock_url_policy.dart';
@@ -423,8 +425,8 @@ class BodockRootBridge {
 
   Future<void> init() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_modePrefKey);
+      final prefs = await BodockSafePrefsGuard.safeGetInstance();
+      final saved = prefs?.getString(_modePrefKey);
       if (saved == 'teacher') {
         _mode = BodockOperatingMode.teacher;
       } else {

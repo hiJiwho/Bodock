@@ -318,6 +318,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
   BodockStandaloneBdmSource? _selectedSource;
   String? _selectedFilePath;
   String? _pendingRemoteUrl;
+  StandaloneRecentBdmEntry? _pendingRecentEntry;
   String? _confirmedRemoteUrl;
   bool _dismissedInitialSource = false;
   bool _picking = false;
@@ -602,7 +603,12 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
   void _handleOpenRecentEntry(StandaloneRecentBdmEntry entry) {
     final url = entry.url?.trim();
     if (url != null && url.isNotEmpty) {
-      if (_confirmedRemoteUrl != url &&
+      final normalizedUrl = BodockStandaloneBdmSource.resolveBdmUri(
+        url,
+        baseUri: widget.launchConfig.browserUri,
+      ).toString();
+      if (_confirmedRemoteUrl != normalizedUrl &&
+          _confirmedRemoteUrl != url &&
           bodockRequiresCrossOriginBdmConfirmation(
             url,
             currentOriginUri: widget.launchConfig.browserUri,
@@ -611,7 +617,8 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
         setState(() {
           _showSettings = false;
           _pickerError = null;
-          _pendingRemoteUrl = url;
+          _pendingRemoteUrl = normalizedUrl;
+          _pendingRecentEntry = entry;
         });
         return;
       }
@@ -619,6 +626,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
         _showSettings = false;
         _pickerError = null;
         _pendingRemoteUrl = null;
+        _pendingRecentEntry = null;
         _selectedFilePath = null;
         _selectedSource = BodockStandaloneBdmSource.url(
           url,
@@ -906,6 +914,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
                               }
                               setState(() {
                                 _pendingRemoteUrl = null;
+                                _pendingRecentEntry = null;
                                 if (!fromRecent) {
                                   _dismissedInitialSource = true;
                                 }
@@ -919,13 +928,19 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
                               'bodock_standalone_confirm_remote_bdm_button',
                             ),
                             onPressed: () {
+                              final pendingRecent = _pendingRecentEntry;
                               setState(() {
                                 _confirmedRemoteUrl = remoteUrl;
                                 _pendingRemoteUrl = null;
+                                _pendingRecentEntry = null;
                                 if (fromRecent) {
                                   _selectedSource =
                                       BodockStandaloneBdmSource.url(
                                     remoteUrl,
+                                    moduleId: (pendingRecent?.moduleId ?? '').isNotEmpty
+                                        ? pendingRecent!.moduleId
+                                        : null,
+                                    fileName: pendingRecent?.fileName,
                                     urlLoader: widget.urlLoader,
                                   );
                                 }
