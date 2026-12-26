@@ -178,6 +178,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
       <String, _CloudNotesSaveSnapshot>{};
   int _loadGeneration = 0;
   String _activeRoomKey = '';
+  int _activeAuthGen = 0;
   _CloudNotesSyncStatus _syncStatus = _CloudNotesSyncStatus.synced;
   String? _syncMessage;
   bool _lastFailureWasSave = false;
@@ -186,6 +187,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   void initState() {
     super.initState();
     _activeRoomKey = _cloudNotesRoomKey();
+    _activeAuthGen = widget.manager.classroomAuthGeneration;
     widget.manager.addListener(_onManagerChanged);
     _load();
   }
@@ -213,6 +215,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     _loadGeneration++;
     _retryEpoch++;
     _activeRoomKey = nextKey;
+    _activeAuthGen = widget.manager.classroomAuthGeneration;
     _titleCtrl.clear();
     _bodyCtrl.clear();
     if (mounted) {
@@ -239,7 +242,8 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
 
   void _onManagerChanged() {
     final nextKey = _cloudNotesRoomKey();
-    if (nextKey != _activeRoomKey) {
+    final nextAuthGen = widget.manager.classroomAuthGeneration;
+    if (nextKey != _activeRoomKey || nextAuthGen != _activeAuthGen) {
       _resetForRoomChange(nextKey);
     }
   }
@@ -397,9 +401,11 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
             );
             nextNotes = merged.notes;
             nextTombstones = merged.tombstones;
-            if (prefs != null &&
+            if (mounted &&
+                prefs != null &&
                 gen == _loadGeneration &&
-                roomKey == _activeRoomKey) {
+                roomKey == _activeRoomKey &&
+                loadAuthGen == widget.manager.classroomAuthGeneration) {
               try {
                 await prefs.setString(
                   _scopedPrefKey(roomKey),
@@ -407,7 +413,8 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
                 );
                 if (!mounted ||
                     gen != _loadGeneration ||
-                    roomKey != _activeRoomKey) {
+                    roomKey != _activeRoomKey ||
+                    loadAuthGen != widget.manager.classroomAuthGeneration) {
                   return;
                 }
                 await prefs.setString(
@@ -483,6 +490,10 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
         return;
       }
       await prefs.setString(_scopedPrefKey(roomKey), jsonEncode(notesSnapshot));
+      if (snapshot.authGen != widget.manager.classroomAuthGeneration) {
+        debugPrint('[CloudNotesPanel] skipping tombstone+RTDB save for stale auth session ($roomKey)');
+        return;
+      }
       await prefs.setString(
         _scopedTombstoneKey(roomKey),
         jsonEncode(tombstonesSnapshot),

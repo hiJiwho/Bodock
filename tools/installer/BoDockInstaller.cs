@@ -526,7 +526,10 @@ namespace BoDockInstaller
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine("[BoDockInstaller] Process enumeration skipped: " + ex.Message);
+                }
             }
 
             // Also terminate any process whose executable resides inside _installDir
@@ -534,20 +537,36 @@ namespace BoDockInstaller
             {
                 foreach (Process p in Process.GetProcesses())
                 {
-                    if (p.Id == currentPid) continue;
-                    try
+                    using (p)
                     {
-                        string path = p.MainModule != null ? p.MainModule.FileName : "";
-                        if (!string.IsNullOrEmpty(path) && IsPathInsideDirectory(path, _installDir))
+                        if (p.Id == currentPid) continue;
+                        try
                         {
-                            p.Kill();
-                            p.WaitForExit(3000);
+                            string path = p.MainModule != null ? p.MainModule.FileName : "";
+                            if (!string.IsNullOrEmpty(path) && IsPathInsideDirectory(path, _installDir))
+                            {
+                                if (p.CloseMainWindow())
+                                {
+                                    p.WaitForExit(2000);
+                                }
+                                if (!p.HasExited)
+                                {
+                                    p.Kill();
+                                    p.WaitForExit(3000);
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Trace.WriteLine("[BoDockInstaller] Dir process stop skipped: " + ex.Message);
                         }
                     }
-                    catch { }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("[BoDockInstaller] Dir process enumeration skipped: " + ex.Message);
+            }
 
             Thread.Sleep(350);
         }
@@ -718,6 +737,12 @@ namespace BoDockInstaller
                 {
                     Directory.CreateDirectory(swapStageDir);
                     CopyDirectoryRecursive(sourceRoot, swapStageDir);
+                    string stagedMainExe = ResolveMainExecutable(swapStageDir, variant);
+                    if (string.IsNullOrEmpty(stagedMainExe))
+                    {
+                        SendError(reqId, "설치 패키지에서 Bodock 실행 파일(.exe)을 찾을 수 없습니다.");
+                        return;
+                    }
                     if (hadExistingInstall)
                     {
                         Directory.Move(_installDir, swapBackupDir);

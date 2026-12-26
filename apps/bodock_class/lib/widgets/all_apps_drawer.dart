@@ -101,7 +101,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   bool _showFastScrollPopup = false;
   String? _scrubLetter;
   double _scrubFraction = 0.0;
-  double _scrollFraction = 0.0;
+  final ValueNotifier<double> _scrollFractionNotifier = ValueNotifier<double>(0.0);
   Timer? _popupHideTimer;
 
   @override
@@ -123,6 +123,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     _popupHideTimer?.cancel();
     _scrollController.removeListener(_onScrollChanged);
     _scrollController.dispose();
+    _scrollFractionNotifier.dispose();
     _searchFocusNode.dispose();
     _searchController.dispose();
     super.dispose();
@@ -134,8 +135,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final next = maxExtent > 0
         ? (_scrollController.offset / maxExtent).clamp(0.0, 1.0)
         : 0.0;
-    if ((next - _scrollFraction).abs() > 0.005) {
-      setState(() => _scrollFraction = next);
+    if ((next - _scrollFractionNotifier.value).abs() > 0.005) {
+      _scrollFractionNotifier.value = next;
     }
   }
 
@@ -348,6 +349,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final seenBodockIds = <String, int>{};
     final seenBodockRawIds = <String, String>{};
     final seenSystemKeys = <String>{};
+    Map<String, BodockModuleManifest>? catalogByCanonical;
     final base = <LauncherItem>[];
     for (final item in widget.apps) {
       if (_isHiddenOrLegacyBodockItem(item)) continue;
@@ -361,13 +363,11 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
           matched =
               manager.getInstalled(modId) ?? manager.getInstalled(canonical);
           if (matched == null) {
-            for (final candidate in manager.allCatalogModules) {
-              if (candidate.id == modId ||
-                  BodockModuleIds.canonicalize(candidate.id) == canonical) {
-                matched = candidate;
-                break;
-              }
-            }
+            catalogByCanonical ??= {
+              for (final c in manager.allCatalogModules)
+                BodockModuleIds.canonicalize(c.id): c,
+            };
+            matched = catalogByCanonical[canonical];
           }
           if (matched != null && !matched.supportsRole(manager.userRole)) {
             continue;
@@ -502,7 +502,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       _isScrubbingFastScroll = true;
       _showFastScrollPopup = true;
       _scrubFraction = clamped;
-      _scrollFraction = clamped;
+      _scrollFractionNotifier.value = clamped;
       _scrubLetter = letter;
     });
 
@@ -534,12 +534,17 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     }
   }
 
-  Future<void> _showItemMenu(LauncherItem item, Offset globalPos) async {
+  Future<void> _showItemMenu(
+    LauncherItem item,
+    Offset globalPos, {
+    BuildContext? anchorContext,
+  }) async {
     final action = await showAllAppsItemPopup(
       context,
       globalPos,
       widget.settings,
       item: item,
+      anchorContext: anchorContext,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -1415,7 +1420,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         });
       },
       onStartDragToHome: widget.onStartDragToHome,
-      onOpenMenu: (globalPos) => _showItemMenu(item, globalPos),
+      onOpenMenu: (globalPos, anchorCtx) => _showItemMenu(item, globalPos, anchorContext: anchorCtx),
     );
   }
 
@@ -1429,10 +1434,12 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       builder: (context, constraints) {
         final trackHeight = constraints.maxHeight.clamp(60.0, double.infinity);
         const thumbHeight = 52.0;
-        final activeFraction =
-            _isScrubbingFastScroll ? _scrubFraction : _scrollFraction;
-        final thumbTop =
-            (activeFraction * (trackHeight - thumbHeight)).clamp(0.0, trackHeight - thumbHeight);
+        double computeThumbTop(double scrollFrac) {
+          final activeFraction =
+              _isScrubbingFastScroll ? _scrubFraction : scrollFrac;
+          return (activeFraction * (trackHeight - thumbHeight))
+              .clamp(0.0, trackHeight - thumbHeight);
+        }
 
         void handleLocalY(double localY) {
           final usableHeight =
@@ -1474,9 +1481,21 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                   ),
                 ),
                 // Thumb (52dp)
-                Positioned(
-                  top: thumbTop,
-                  child: AnimatedContainer(
+                Positioned.fill(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _scrollFractionNotifier,
+                    builder: (context, scrollFrac, child) {
+                      return Stack(
+                        alignment: Alignment.topCenter,
+                        children: [
+                          Positioned(
+                            top: computeThumbTop(scrollFrac),
+                            child: child!,
+                          ),
+                        ],
+                      );
+                    },
+                    child: AnimatedContainer(
                     duration: bodockMotionDuration(context, const Duration(milliseconds: 90)),
                     width: _isScrubbingFastScroll ? 8 : 6,
                     height: thumbHeight,
@@ -1490,6 +1509,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),
+                ),
                 ),
               ],
             ),
@@ -1528,14 +1548,14 @@ class _AllAppsDraggableTile extends StatefulWidget {
   final String? subtitle;
   final VoidCallback onTap;
   final void Function(LauncherItem app, Offset globalPos)? onStartDragToHome;
-  final ValueChanged<Offset> onOpenMenu;
+  final void Function(Offset globalPos, BuildContext anchorContext) onOpenMenu;
 
   @override
   State<_AllAppsDraggableTile> createState() => _AllAppsDraggableTileState();
 }
 
 class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
-  static const Duration _holdDuration = Duration(milliseconds: 250);
+  static const Duration _holdDuration = kLongPressTimeout;
   static const double _preHoldScrollSlop = 12.0;
   static const double _aospPreDragThreshold = 16.0;
 
@@ -1569,6 +1589,10 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
     if ((event.buttons & kSecondaryMouseButton) != 0) {
       return;
     }
+    if (event.kind == PointerDeviceKind.mouse &&
+        (event.buttons & kPrimaryMouseButton) == 0) {
+      return;
+    }
     _holdTimer?.cancel();
     _activePointer = event.pointer;
     _downPos = event.position;
@@ -1578,6 +1602,7 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
 
     _holdTimer = Timer(_holdDuration, () {
       if (!mounted || _activePointer != event.pointer) return;
+      HapticFeedback.mediumImpact();
       setState(() {
         _holdActivated = true;
         _suppressNextTap = true;
@@ -1613,7 +1638,7 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
     final anchor = event.position;
     _resetTracking();
     if (openMenu) {
-      widget.onOpenMenu(anchor);
+      widget.onOpenMenu(anchor, context);
       scheduleMicrotask(() {
         if (mounted) _suppressNextTap = false;
       });
@@ -1628,23 +1653,31 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: _onPointerDown,
-      onPointerMove: _onPointerMove,
-      onPointerUp: _onPointerUp,
-      onPointerCancel: _onPointerCancel,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (_suppressNextTap) {
-            _suppressNextTap = false;
-            return;
-          }
-          widget.onTap();
-        },
-        onSecondaryTapDown: (details) =>
-            widget.onOpenMenu(details.globalPosition),
+    final semanticLabel = widget.subtitle != null && widget.subtitle!.isNotEmpty
+        ? '${widget.item.title}, ${widget.subtitle}'
+        : widget.item.title;
+    return Semantics(
+      container: true,
+      button: true,
+      label: semanticLabel,
+      onLongPressHint: '옵션 메뉴 열기',
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _onPointerDown,
+        onPointerMove: _onPointerMove,
+        onPointerUp: _onPointerUp,
+        onPointerCancel: _onPointerCancel,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (_suppressNextTap) {
+              _suppressNextTap = false;
+              return;
+            }
+            widget.onTap();
+          },
+          onSecondaryTapDown: (details) =>
+              widget.onOpenMenu(details.globalPosition, context),
         child: AnimatedScale(
           scale: _holdActivated ? 1.06 : 1.0,
           duration: bodockMotionDuration(context, const Duration(milliseconds: 110)),
@@ -1732,6 +1765,7 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
                   ),
                 ),
             ],
+          ),
           ),
         ),
       ),

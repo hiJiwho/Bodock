@@ -337,7 +337,7 @@ class WindowsDesktopShellService {
       return trimmed.replaceAll('"', '').trim();
     }
     final exeMatch = RegExp(
-      r'^(.+?\.(?:exe|lnk|url))(?:\s+.*)?$',
+      r'^(.+\.(?:exe|lnk|url))(?=\s|$)',
       caseSensitive: false,
     ).firstMatch(trimmed);
     if (exeMatch != null) {
@@ -374,7 +374,9 @@ class WindowsDesktopShellService {
         compact == 'bodocklegacy' ||
         compact == 'bodockclass' ||
         compact == '보독' ||
-        compact == '보독교실') {
+        compact == '보독교실' ||
+        compact == '보독클래스' ||
+        compact == '보독legacy') {
       return true;
     }
     if (targetPath != null && targetPath.trim().isNotEmpty) {
@@ -383,6 +385,7 @@ class WindowsDesktopShellService {
       final targetLeaf = normTarget.split('\\').last;
       if (targetLeaf == 'bo-dock.exe' ||
           targetLeaf == 'bodock.exe' ||
+          targetLeaf == 'bodock_class.exe' ||
           targetLeaf == 'launcher3_app.exe') {
         return true;
       }

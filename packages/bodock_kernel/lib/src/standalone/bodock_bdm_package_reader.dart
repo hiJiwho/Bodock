@@ -122,9 +122,14 @@ class BodockBdmPackageReader {
         message: 'BDM ZIP 항목 경로에 허용되지 않은 NUL 문자가 포함되어 있습니다.',
       );
     }
-    final trimmed = rawName.trim();
-    if (trimmed.isEmpty) return;
-    final normalized = trimmed.replaceAll('\\', '/');
+    if (rawName.isEmpty) return;
+    if (rawName.trim().isEmpty) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+        message: 'BDM ZIP 항목 경로가 공백만으로 구성되어 있습니다: $rawName',
+      );
+    }
+    final normalized = rawName.replaceAll('\\', '/');
     if (normalized.startsWith('/') ||
         RegExp(r'^[A-Za-z]:').hasMatch(normalized)) {
       throw BodockBdmPackageException(
@@ -137,7 +142,7 @@ class BodockBdmPackageReader {
       caseSensitive: false,
     );
     final unsafeControlOrBidi = RegExp(
-      r'[\x01-\x1F\x7F\u202A-\u202E\u2066-\u2069]',
+      r'[\x01-\x1F\x7F-\x9F\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]',
     );
     if (unsafeControlOrBidi.hasMatch(rawName)) {
       throw BodockBdmPackageException(
@@ -595,7 +600,7 @@ class BodockBdmPackageReader {
             'BDM ZIP 항목 수가 상한($maxEntryCount개)을 초과했습니다 ($totalEntries개).',
       );
     }
-    if (cdOffset + cdSize > eocdOffset) {
+    if (cdOffset + cdSize != eocdOffset) {
       throw const BodockBdmPackageException(
         code: BodockBdmPackageErrorCodes.invalidZip,
         message: 'ZIP Central Directory 범위가 EOCD를 벗어납니다.',
@@ -621,8 +626,9 @@ class BodockBdmPackageReader {
           message: 'ZIP64 대용량 항목은 허용되지 않습니다.',
         );
       }
-      if (uncompressedSize > 64 * 1024 &&
-          (compressedSize == 0 || uncompressedSize > compressedSize * 100)) {
+      if ((compressedSize == 0 && uncompressedSize > 0) ||
+          (uncompressedSize > 64 * 1024 &&
+              uncompressedSize > compressedSize * 100)) {
         throw const BodockBdmPackageException(
           code: BodockBdmPackageErrorCodes.tooLarge,
           message: '비정상적인 압축률(ZIP 폭탄 의심)이 감지되어 차단되었습니다.',

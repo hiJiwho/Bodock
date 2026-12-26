@@ -74,6 +74,12 @@ class BodockTbpLinkStore {
   Future<List<BodockTbpLink>> _readLinksStrict() async {
     final path = _resolvedPath;
     if (path == null || path.isEmpty) return const <BodockTbpLink>[];
+    if (BodockSafePrefsGuard.hasSymlinkInHierarchySync(path)) {
+      throw FileSystemException(
+        'Refusing to read tbp_links.json through symlink',
+        path,
+      );
+    }
     final file = File(path);
     if (!await file.exists()) return const <BodockTbpLink>[];
     final raw = await file.readAsString();
@@ -133,14 +139,29 @@ class BodockTbpLinkStore {
     final path = _resolvedPath;
     if (path == null || path.isEmpty) return;
     try {
-      if (FileSystemEntity.isLinkSync(path)) {
+      if (BodockSafePrefsGuard.hasSymlinkInHierarchySync(path)) {
         debugPrint('[BodockTbpLinkStore] refusing to quarantine symlink: $path');
         return;
       }
       final file = File(path);
       if (await file.exists()) {
         final ts = DateTime.now().toUtc().millisecondsSinceEpoch;
-        await file.copy('$path.corrupt-$ts');
+        final baseBackup = '$path.corrupt-$ts';
+        var backupPath = baseBackup;
+        if (File(backupPath).existsSync()) {
+          for (var i = 1; i <= 999; i++) {
+            final candidate = '$baseBackup-${i.toString().padLeft(3, '0')}';
+            if (!File(candidate).existsSync()) {
+              backupPath = candidate;
+              break;
+            }
+          }
+        }
+        if (FileSystemEntity.isLinkSync(backupPath)) {
+          debugPrint('[BodockTbpLinkStore] refusing to overwrite symlink backup: $backupPath');
+          return;
+        }
+        await file.copy(backupPath);
         final parent = file.parent;
         final baseName = file.uri.pathSegments.isNotEmpty
             ? file.uri.pathSegments.last

@@ -518,6 +518,7 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
       const maxRedirects = 5;
       final deadline = DateTime.now().add(timeout);
       var currentUri = uri;
+      final seenUris = <String>{currentUri.toString()};
       http.StreamedResponse? streamed;
       for (var hop = 0; hop <= maxRedirects; hop++) {
         final hopRemaining = deadline.difference(DateTime.now());
@@ -525,7 +526,8 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
           throw TimeoutException('Download timed out');
         }
         final req = http.Request('GET', currentUri)
-          ..followRedirects = false;
+          ..followRedirects = false
+          ..headers['Accept-Encoding'] = 'identity';
         final candidate = await httpClient.send(req).timeout(hopRemaining);
         if (candidate.statusCode >= 300 &&
             candidate.statusCode < 400 &&
@@ -542,6 +544,14 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
               filename: safeFilename,
               url: downloadUrl,
               error: '허용되지 않은 리다이렉트 대상입니다',
+            );
+          }
+          if (!seenUris.add(nextUri.toString())) {
+            return BodockTbpDownloadResult(
+              status: BodockTbpDownloadStatus.failed,
+              filename: safeFilename,
+              url: downloadUrl,
+              error: '리다이렉트 순환이 감지되었습니다',
             );
           }
           currentUri = nextUri;

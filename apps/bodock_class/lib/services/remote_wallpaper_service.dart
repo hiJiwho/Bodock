@@ -151,6 +151,7 @@ class RemoteWallpaperService {
 
         try {
           var currentUri = uri;
+          final seenUris = <String>{currentUri.toString()};
           HttpClientResponse? response;
           for (var hop = 0; hop <= 5; hop++) {
             if (!isAllowedWallpaperUri(currentUri)) {
@@ -160,6 +161,7 @@ class RemoteWallpaperService {
             final request = await client.getUrl(currentUri).timeout(timeout);
             request.followRedirects = false;
             request.headers.set(HttpHeaders.acceptHeader, 'image/*,*/*;q=0.8');
+            request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
 
             if (hop == 0 && existingCachedPath != null && cachedUrl == url) {
               if (cachedEtag != null && cachedEtag.isNotEmpty) {
@@ -181,7 +183,13 @@ class RemoteWallpaperService {
                 response = null;
                 break;
               }
-              currentUri = currentUri.resolve(loc.trim());
+              final nextUri = currentUri.resolve(loc.trim());
+              if (!seenUris.add(nextUri.toString())) {
+                debugPrint('[RemoteWallpaperService] redirect cycle detected: $nextUri');
+                response = null;
+                break;
+              }
+              currentUri = nextUri;
               continue;
             }
             response = resp;
@@ -246,13 +254,14 @@ class RemoteWallpaperService {
 
           await _evictImageCache(savedPath);
           return savedPath;
-        } catch (_) {
-          // Try next candidate URL silently.
+        } catch (e) {
+          debugPrint('[RemoteWallpaperService] candidate fetch failed ($url): $e');
         }
       }
 
       return existingCachedPath;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[RemoteWallpaperService] syncDefaultWallpaper failed: $e');
       return existingCachedPath;
     } finally {
       client.close(force: true);
@@ -374,7 +383,9 @@ class RemoteWallpaperService {
         if (!FileSystemEntity.isLinkSync(stale.path) && await stale.exists()) {
           try {
             await stale.delete();
-          } catch (_) {}
+          } catch (e) {
+        debugPrint('[RemoteWallpaperService] cleanup error: $e');
+      }
         }
       }
 
@@ -386,7 +397,9 @@ class RemoteWallpaperService {
         if (await tempFile.exists()) {
           await tempFile.delete();
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[RemoteWallpaperService] cleanup error: $e');
+      }
     }
   }
 
