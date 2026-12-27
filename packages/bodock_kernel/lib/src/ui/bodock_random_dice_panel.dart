@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/bodock_error_sanitizer.dart';
 import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 
@@ -59,6 +60,16 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
   int _diceCount = 1;
   List<int> _diceValues = const <int>[1];
   int _diceEpoch = 0;
+
+  /// BDK-R51-04 [X24]: tolerant integer reader for persisted picker state.
+  /// Accepts int, finite double, or numeric string so one legacy/wrong-typed
+  /// field can never abort the whole restore with a TypeError.
+  static int? _asIntValue(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.isFinite ? raw.toInt() : null;
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
 
   @override
   void initState() {
@@ -135,12 +146,12 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
       setState(() {
         _roster = restoredRoster;
         _rosterController.text = restoredRoster.join('\n');
-        final savedMax = (decoded['maxNumber'] as num?)?.toInt();
+        final savedMax = _asIntValue(decoded['maxNumber']);
         if (savedMax != null &&
             const [15, 20, 25, 30, 35, 40, 45, 50].contains(savedMax)) {
           _maxNumber = savedMax;
         }
-        final savedPickCount = (decoded['pickCount'] as num?)?.toInt();
+        final savedPickCount = _asIntValue(decoded['pickCount']);
         if (savedPickCount != null &&
             const [1, 2, 3, 5].contains(savedPickCount)) {
           _pickCount = savedPickCount;
@@ -151,12 +162,12 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
         _pickHistory
           ..clear()
           ..addAll(restoredHistory);
-        final savedGroupCount = (decoded['groupCount'] as num?)?.toInt();
+        final savedGroupCount = _asIntValue(decoded['groupCount']);
         if (savedGroupCount != null && savedGroupCount >= 2 && savedGroupCount <= 5) {
           _groupCount = savedGroupCount;
         }
         _groups = restoredGroups;
-        final savedDiceCount = (decoded['diceCount'] as num?)?.toInt();
+        final savedDiceCount = _asIntValue(decoded['diceCount']);
         if (savedDiceCount != null && savedDiceCount >= 1 && savedDiceCount <= 3) {
           _diceCount = savedDiceCount;
           _diceValues = List<int>.filled(savedDiceCount, 1);
@@ -180,8 +191,10 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
         }
 
       });
-    } catch (_) {
-      // Ignore storage errors in restricted environments.
+    } catch (e) {
+      debugPrint(
+        '[BodockRandomDicePanel] restore state failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 
@@ -203,8 +216,10 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
         'mode': _mode.name,
       };
       await prefs.setString(kBodockRandomDockStateKey, jsonEncode(payload));
-    } catch (_) {
-      // Ignore storage errors in restricted environments.
+    } catch (e) {
+      debugPrint(
+        '[BodockRandomDicePanel] save state failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 

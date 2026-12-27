@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
 
+import 'package:bodock_kernel/bodock_kernel.dart' show BodockErrorSanitizer;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -84,8 +85,11 @@ class RemoteWallpaperService {
           }
         }
       }
-    } catch (_) {
+    } catch (e) {
       // Fall back to direct cache directory scan.
+      debugPrint(
+        '[RemoteWallpaperService] cached path check failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
 
     try {
@@ -100,8 +104,11 @@ class RemoteWallpaperService {
           return candidate.path;
         }
       }
-    } catch (_) {
+    } catch (e) {
       // Never crash on filesystem errors.
+      debugPrint(
+        '[RemoteWallpaperService] cache directory scan failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
 
     return null;
@@ -319,8 +326,11 @@ class RemoteWallpaperService {
       } else {
         await response.drain<void>().timeout(timeout);
       }
-    } catch (_) {
+    } catch (e) {
       // Manifest fetch failed or 404ed; fall back to direct URLs below.
+      debugPrint(
+        '[RemoteWallpaperService] manifest fetch skipped: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
 
     for (final fallback in kDirectFallbackUrls) {
@@ -390,7 +400,10 @@ class RemoteWallpaperService {
       }
 
       return targetPath;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[RemoteWallpaperService] atomic wallpaper write failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return null;
     } finally {
       try {
@@ -446,8 +459,11 @@ class RemoteWallpaperService {
           await dir.create(recursive: true);
           return dir;
         }
-      } catch (_) {
+      } catch (e) {
         // Try next fallback directory.
+        debugPrint(
+          '[RemoteWallpaperService] cache dir candidate unusable (${dir.path}): ${BodockErrorSanitizer.sanitize(e)}',
+        );
       }
     }
     return null;
@@ -458,7 +474,10 @@ class RemoteWallpaperService {
       if (!await file.exists()) return false;
       final length = await file.length();
       return length >= _minValidImageBytes;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[RemoteWallpaperService] cached file validation failed (${file.path}): ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return false;
     }
   }
@@ -479,8 +498,11 @@ class RemoteWallpaperService {
   Future<void> _evictImageCache(String path) async {
     try {
       await FileImage(File(path)).evict();
-    } catch (_) {
+    } catch (e) {
       // Ignore if image cache / PaintingBinding is unavailable.
+      debugPrint(
+        '[RemoteWallpaperService] image cache evict skipped: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 

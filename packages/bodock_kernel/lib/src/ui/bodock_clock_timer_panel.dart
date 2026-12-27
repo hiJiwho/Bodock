@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/bell_schedule_calculator.dart';
+import '../services/bodock_error_sanitizer.dart';
 import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_clock_chime_stub.dart'
@@ -76,6 +77,16 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   bool _stopwatchRunning = false;
   int? _stopwatchStartEpochMs;
   final List<String> _laps = <String>[];
+
+  /// BDK-R51-03 [X23]: tolerant integer reader for persisted timer state.
+  /// Accepts int, finite double, or numeric string so one legacy/wrong-typed
+  /// field can never abort the whole restore with a TypeError.
+  static int? _asIntValue(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.isFinite ? raw.toInt() : null;
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
 
   @override
   void initState() {
@@ -164,12 +175,12 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
           ? _ClockToolMode.stopwatch
           : _ClockToolMode.timer;
 
-      final savedBase = (decoded['timerBaseSeconds'] as num?)?.toInt();
-      final savedTotal = (decoded['timerTotalSeconds'] as num?)?.toInt();
-      var savedRemaining = (decoded['timerRemainingSeconds'] as num?)?.toInt();
+      final savedBase = _asIntValue(decoded['timerBaseSeconds']);
+      final savedTotal = _asIntValue(decoded['timerTotalSeconds']);
+      var savedRemaining = _asIntValue(decoded['timerRemainingSeconds']);
       var savedTimerRunning = decoded['timerRunning'] == true;
       var savedTimerFinished = decoded['timerFinished'] == true;
-      final savedTimerEndEpochMs = (decoded['timerEndEpochMs'] as num?)?.toInt();
+      final savedTimerEndEpochMs = _asIntValue(decoded['timerEndEpochMs']);
       var finishedWhileClosed = false;
 
       if (savedTimerRunning && savedTimerEndEpochMs != null) {
@@ -185,10 +196,9 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
       }
 
       var savedSwElapsedMs =
-          ((decoded['stopwatchElapsedMs'] as num?)?.toInt() ?? 0).clamp(0, 864000000);
+          (_asIntValue(decoded['stopwatchElapsedMs']) ?? 0).clamp(0, 864000000);
       final savedSwRunning = decoded['stopwatchRunning'] == true;
-      final savedSwStartEpochMs =
-          (decoded['stopwatchStartEpochMs'] as num?)?.toInt();
+      final savedSwStartEpochMs = _asIntValue(decoded['stopwatchStartEpochMs']);
       if (savedSwRunning && savedSwStartEpochMs != null) {
         savedSwElapsedMs = math.max(savedSwElapsedMs, nowMs - savedSwStartEpochMs).clamp(0, 864000000);
       }
@@ -235,8 +245,10 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
         unawaited(_saveState());
         _triggerTimerFinishedAlert();
       }
-    } catch (_) {
-      // Ignore storage failures in restricted/test environments.
+    } catch (e) {
+      debugPrint(
+        '[BodockClockTimerPanel] restore state failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 
@@ -265,8 +277,10 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
       };
       await prefs.setBool(kBodockClockSoundEnabledKey, _soundEnabled);
       await prefs.setString(kBodockClockTimerStateKey, jsonEncode(payload));
-    } catch (_) {
-      // Ignore storage failures in restricted/test environments.
+    } catch (e) {
+      debugPrint(
+        '[BodockClockTimerPanel] save state failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
     }
   }
 

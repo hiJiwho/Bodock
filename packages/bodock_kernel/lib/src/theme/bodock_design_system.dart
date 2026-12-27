@@ -393,17 +393,24 @@ class BodockPluginBrand {
       id: 'sys-rtdb',
       // BDK-R48-01 (slot3 14차): legacy sys-rtdb is canonicalized to cloud-core;
       // show the unified cloud-core display name on every store/drawer card.
+      // BDK-R51-01 (slot3 16·17차): the catalog merge can pick any of the three
+      // cloud-core aliases (`cloud-core`/`sys-rtdb`/`sys-drive`) depending on
+      // registry load order and installed manifests, so every alias carries the
+      // same canonical subtitle and gradient/icon — the store card never flips
+      // its subtitle between rounds.
       displayName: '클라우드 코어',
-      tagline: '24h Zero-Waste 실시간 교실 동기화',
-      gradientStart: Color(0xFF0EA5E9),
-      gradientEnd: Color(0xFF2563EB),
-      icon: Icons.sync_rounded,
+      tagline: 'Google Drive · RTDB 실시간 클라우드 동기화 코어',
+      gradientStart: Color(0xFF2563EB),
+      gradientEnd: Color(0xFF06B6D4),
+      icon: Icons.cloud_sync_rounded,
       badgeText: 'SYS',
     ),
     'sys-drive': BodockPluginBrand(
       id: 'sys-drive',
+      // BDK-R51-01: same canonical cloud-core subtitle/visuals as `cloud-core`
+      // and `sys-rtdb` so alias merge order cannot change the card subtitle.
       displayName: '클라우드 코어',
-      tagline: 'Google Drive v3 클라우드 브리지',
+      tagline: 'Google Drive · RTDB 실시간 클라우드 동기화 코어',
       gradientStart: Color(0xFF2563EB),
       gradientEnd: Color(0xFF06B6D4),
       icon: Icons.cloud_sync_rounded,
@@ -885,7 +892,20 @@ class BodockModuleHeader extends StatelessWidget {
 /// installed module cards), falling back to [fallback] for custom modules.
 String bodockDisplayDescription(String moduleId, {String fallback = ''}) {
   final normalized = moduleId.trim().toLowerCase();
-  BodockPluginBrand? direct = BodockPluginBrand.registry[normalized];
+  // BDK-R51-01: a legacy alias (e.g. `sys-rtdb`/`sys-drive`) resolves through
+  // its canonical brand first (`cloud-core`) so the representative subtitle is
+  // identical regardless of which alias id won the catalog merge. Deprecated
+  // hidden aliases (`drive-manager` …) keep their own legacy brand entry.
+  BodockPluginBrand? direct;
+  if (normalized.isNotEmpty &&
+      !BodockPluginBrand.isDeprecatedBrandAlias(normalized)) {
+    final canonicalLower =
+        BodockModuleIds.canonicalize(normalized).toLowerCase();
+    if (canonicalLower != normalized) {
+      direct = BodockPluginBrand.registry[canonicalLower];
+    }
+  }
+  direct ??= BodockPluginBrand.registry[normalized];
   if (direct == null) {
     for (final alias in BodockModuleIds.aliasesFor(normalized)) {
       final lower = alias.toLowerCase();
