@@ -61,7 +61,6 @@ WORK_DIR=""
 BUNDLE_DIR=""
 XVFB_PID=""
 APP_PID=""
-XVFB_NUM=""
 DISPLAY_NUM=""
 TOOL_LDD=""
 TOOL_EXTRACT=""
@@ -309,6 +308,9 @@ case "$WINDOW_TIMEOUT" in
 esac
 
 # ---- 정리 -------------------------------------------------------------------
+# cleanup 은 아래 `trap 'cleanup $?' EXIT` 로 간접 호출된다. ShellCheck 0.12.0 은
+# trap 을 통한 호출을 인식하지 못해 SC2329 를 오탐하므로(SC2329 문서 권장) 지시자로 무시한다.
+# shellcheck disable=SC2329
 cleanup() {
   local rc="${1:-$?}"
   if [ -n "$APP_PID" ] && app_alive "$APP_PID"; then
