@@ -187,7 +187,18 @@ class BodockClassroomAlert {
 class BodockModuleManager extends ChangeNotifier {
   static const String _savedTbpLinksPrefKey = 'bodock_saved_tbp_links_v1';
   final List<BodockTbpLink> _savedTbpLinks = <BodockTbpLink>[];
+  int _tbpLinkIdSeq = 0;
   bool _tbpLinksLoaded = false;
+
+  /// BDK-R60-07: concurrent `saveTbpLink` calls used to share the same
+  /// millisecond id (`tbp_<ms>`), so one `deleteTbpLink`/`updateTbpLink` could
+  /// hit several links. A monotonic sequence suffix keeps the `tbp_` prefix
+  /// and guarantees uniqueness inside the process.
+  String _nextTbpLinkId() {
+    _tbpLinkIdSeq = (_tbpLinkIdSeq + 1) % 100000;
+    final seq = _tbpLinkIdSeq.toString().padLeft(5, '0');
+    return 'tbp_${DateTime.now().millisecondsSinceEpoch}_$seq';
+  }
   Future<void>? _tbpLinksLoadFuture;
   String? _tbpLinksLoadError;
   String? _tbpLinksPersistError;
@@ -4687,6 +4698,16 @@ class BodockModuleManager extends ChangeNotifier {
     if (!isStandalone) {
     // 1. sys-store
     syscalls.registerService('sys-store', (method, params) async {
+      // BDK-R60-02: `id` arrives over IPC. A non-String id (number/bool/map)
+      // used to hit a raw `as String?` cast and throw an uncaught TypeError
+      // out of the handler; normalize it to a stable invalid_params envelope.
+      String? readModuleId() {
+        final raw = params['id'];
+        if (raw is! String) return null;
+        final trimmed = raw.trim();
+        return trimmed.isEmpty ? null : trimmed;
+      }
+
       switch (method) {
         case 'listCatalog':
           final reg = await fetchRegistry(force: params['force'] == true);
@@ -4706,13 +4727,13 @@ class BodockModuleManager extends ChangeNotifier {
             'updates': updates.map((m) => m.toJson()).toList(),
           };
         case 'installModule':
-          final id = params['id'] as String?;
-          if (id == null || id.isEmpty) throw ArgumentError('id is required');
+          final id = readModuleId();
+          if (id == null) return {'ok': false, 'error': 'invalid_params'};
           final installed = await installById(id);
           return {'ok': true, 'id': installed.id, 'version': installed.version};
         case 'updateModule':
-          final id = params['id'] as String?;
-          if (id == null || id.isEmpty) throw ArgumentError('id is required');
+          final id = readModuleId();
+          if (id == null) return {'ok': false, 'error': 'invalid_params'};
           final target = _availableUpdates[id] ??
               allCatalogModules.where((m) => m.id == id).firstOrNull;
           if (target == null) {
@@ -4724,8 +4745,8 @@ class BodockModuleManager extends ChangeNotifier {
           final count = await updateAllModules();
           return {'ok': true, 'updatedCount': count};
         case 'uninstallModule':
-          final id = params['id'] as String?;
-          if (id == null || id.isEmpty) throw ArgumentError('id is required');
+          final id = readModuleId();
+          if (id == null) return {'ok': false, 'error': 'invalid_params'};
           await uninstallModule(id);
           return {'ok': true, 'id': id};
         case 'listInstalled':
@@ -5086,7 +5107,17 @@ class BodockModuleManager extends ChangeNotifier {
             }
             connectivity.reportFailure(source: 'rtdb', error: e);
             _enqueuePendingRtdbWrite(path, 'PUT', value);
-            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
+            // BDK-R60-04: contract §1.4 offline write ack — `ok:true` must not
+            // carry an `error` field or raw exception text; use `reason`.
+            debugPrint(
+              '[BodockModuleManager] sys-rtdb set queued offline: ${BodockErrorSanitizer.sanitize(e)}',
+            );
+            return const <String, dynamic>{
+              'ok': true,
+              'offlineCached': true,
+              'queued': true,
+              'reason': 'network',
+            };
           }
         case 'patch':
           final patchAuthGen = _classroomAuthGeneration;
@@ -5175,7 +5206,16 @@ class BodockModuleManager extends ChangeNotifier {
             }
             connectivity.reportFailure(source: 'rtdb', error: e);
             _enqueuePendingRtdbWrite(path, 'PATCH', value);
-            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
+            // BDK-R60-04: offline write ack carries `reason`, never `error`.
+            debugPrint(
+              '[BodockModuleManager] sys-rtdb patch queued offline: ${BodockErrorSanitizer.sanitize(e)}',
+            );
+            return const <String, dynamic>{
+              'ok': true,
+              'offlineCached': true,
+              'queued': true,
+              'reason': 'network',
+            };
           }
         case 'remove':
           final removeAuthGen = _classroomAuthGeneration;
@@ -5250,7 +5290,16 @@ class BodockModuleManager extends ChangeNotifier {
             }
             connectivity.reportFailure(source: 'rtdb', error: e);
             _enqueuePendingRtdbWrite(path, 'DELETE', null);
-            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
+            // BDK-R60-04: offline write ack carries `reason`, never `error`.
+            debugPrint(
+              '[BodockModuleManager] sys-rtdb remove queued offline: ${BodockErrorSanitizer.sanitize(e)}',
+            );
+            return const <String, dynamic>{
+              'ok': true,
+              'offlineCached': true,
+              'queued': true,
+              'reason': 'network',
+            };
           }
         case 'checkInClassroomOnce':
           final school = params['schoolCode']?.toString() ??
@@ -5600,7 +5649,11 @@ class BodockModuleManager extends ChangeNotifier {
                 'data': cached is Map ? cached['data'] : null,
               };
             } catch (e) {
-              debugPrint('[BodockModuleManager] getClassTasks error: $e');
+              // BDK-R60-05: never return or log the raw exception text (it can
+              // embed request URLs/tokens). Use the stable `offline` code.
+              debugPrint(
+                '[BodockModuleManager] getClassTasks error: ${BodockErrorSanitizer.sanitize(e)}',
+              );
               if (_disposed || gctAuthGen != _classroomAuthGeneration) {
                 return {'ok': false, 'staleSession': true, 'status': 0};
               }
@@ -5608,7 +5661,7 @@ class BodockModuleManager extends ChangeNotifier {
               return {
                 'ok': false,
                 'offlineCached': true,
-                'error': e.toString(),
+                'error': 'offline',
                 'path': taskPath,
                 'data': cached is Map ? cached['data'] : null,
               };
@@ -5743,7 +5796,7 @@ class BodockModuleManager extends ChangeNotifier {
           final rawLocalPath = (params['localPath'] ?? '').toString().trim();
           final rawPageTurnMode = (params['pageTurnMode'] ?? '').toString().trim();
           final link = BodockTbpLink(
-            id: 'tbp_${DateTime.now().millisecondsSinceEpoch}',
+            id: _nextTbpLinkId(),
             title: rawTitle.isEmpty ? '스마트 교과서' : rawTitle,
             url: rawUrl,
             createdAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -5994,9 +6047,7 @@ class BodockModuleManager extends ChangeNotifier {
                       hasPageTurnModeParam && updatePageTurnMode.isEmpty,
                 )
               : BodockTbpLink(
-                  id: updateId.isEmpty
-                      ? 'tbp_${DateTime.now().millisecondsSinceEpoch}'
-                      : updateId,
+                  id: updateId.isEmpty ? _nextTbpLinkId() : updateId,
                   title: updateTitle.isEmpty ? '스마트 교과서' : updateTitle,
                   url: updateUrl,
                   createdAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -6115,6 +6166,13 @@ class BodockModuleManager extends ChangeNotifier {
               };
             } catch (e) {
               final errStr = e.toString();
+              // BDK-R60-06: log only the sanitized error; never echo raw
+              // exception text (a FormatException carries a snippet of the
+              // Drive response body) into the UI-facing payload.
+              debugPrint(
+                '[BodockModuleManager] sys-drive $method Drive fetch failed '
+                '($folder): ${BodockErrorSanitizer.sanitize(e)}',
+              );
               if (errStr.contains('403')) {
                 driveFallbackError =
                     'Google Drive API 접근이 거부되었습니다 (HTTP 403 · API 비활성 또는 권한 부족).';
@@ -6123,7 +6181,8 @@ class BodockModuleManager extends ChangeNotifier {
                   errStr.contains('ClientException')) {
                 driveFallbackError = 'Google Drive 네트워크 연결에 실패했습니다.';
               } else {
-                driveFallbackError = 'Google Drive 조회에 실패했습니다 ($errStr).';
+                driveFallbackError =
+                    'Google Drive 조회에 실패했습니다. 잠시 후 다시 시도해 주세요.';
               }
             }
           }
@@ -6216,10 +6275,23 @@ class BodockModuleManager extends ChangeNotifier {
                   ? 'note_${DateTime.now().millisecondsSinceEpoch}.pen'
                   : 'file_${DateTime.now().millisecondsSinceEpoch}.bin');
           final rawContent = params['content']?.toString() ?? '';
-          final base64Data = params['base64']?.toString() ?? '';
-          final bytes = base64Data.isNotEmpty
-              ? base64Decode(base64Data)
-              : Uint8List.fromList(utf8.encode(rawContent));
+          final rawBase64 = params['base64'];
+          if (rawBase64 != null && rawBase64 is! String) {
+            return {'ok': false, 'error': 'invalid_params'};
+          }
+          final base64Data = rawBase64 is String ? rawBase64.trim() : '';
+          final Uint8List bytes;
+          if (base64Data.isNotEmpty) {
+            try {
+              bytes = base64Decode(base64Data);
+            } on FormatException {
+              // BDK-R60-03: malformed base64 used to throw an uncaught
+              // FormatException whose text echoes the raw payload.
+              return {'ok': false, 'error': 'invalid_params'};
+            }
+          } else {
+            bytes = Uint8List.fromList(utf8.encode(rawContent));
+          }
           final folder = params['folder']?.toString() ??
               (method == 'uploadPen'
                   ? 'bst-pen'
@@ -6612,6 +6684,16 @@ class BodockModuleManager extends ChangeNotifier {
     return dt;
   }
 
+  /// BDK-R60-01: bounds for NEIS/Comcigan calendar IPC inputs. Out-of-range
+  /// years used to reach `DateTime(...)` and throw an uncaught ArgumentError
+  /// (or wrap into a negative/garbage date range).
+  static const int _minNeisCalendarYear = 1900;
+  static const int _maxNeisCalendarYear = 2100;
+  static const int _maxMealOffsetDays = 3660;
+
+  static bool _isValidNeisYear(int year) =>
+      year >= _minNeisCalendarYear && year <= _maxNeisCalendarYear;
+
   static String _formatMonthDayWeekday(DateTime dt) {
     final m = dt.month.toString().padLeft(2, '0');
     final d = dt.day.toString().padLeft(2, '0');
@@ -6704,6 +6786,15 @@ class BodockModuleManager extends ChangeNotifier {
     final now = nowUtc.toUtc().add(const Duration(hours: 9));
     // BDK-R57B-03: getMeal offsetDays arrives over IPC.
     final offsetDays = _parseNullableIntValue(params['offsetDays']) ?? 0;
+    // BDK-R60-01: an absurd offsetDays overflowed into a 10-digit year ymd.
+    if (offsetDays < -_maxMealOffsetDays || offsetDays > _maxMealOffsetDays) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'invalid_params',
+        'offsetDays': offsetDays,
+        'dishes': const <String>[],
+      };
+    }
     final targetDate = now.add(Duration(days: offsetDays));
     final todayYmd = _formatYmd(now);
     final tomorrowYmd = _formatYmd(now.add(const Duration(days: 1)));
@@ -7168,6 +7259,17 @@ class BodockModuleManager extends ChangeNotifier {
     final nowKst = _nowUtc().toUtc().add(const Duration(hours: 9));
     final year = _parseOptionalInt(params['year']) ?? nowKst.year;
     final month = (_parseOptionalInt(params['month']) ?? nowKst.month).clamp(1, 12);
+    // BDK-R60-01: validate the year before DateTime(year, month + 1, 0).
+    if (!_isValidNeisYear(year)) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'invalid_params',
+        'year': year,
+        'month': month,
+        'meals': const <String, dynamic>{},
+        'days': const <Map<String, dynamic>>[],
+      };
+    }
     final forceRefresh = params['forceRefresh'] == true;
     final ym = '$year${month.toString().padLeft(2, '0')}';
     final lastDay = DateTime(year, month + 1, 0).day;
@@ -7399,24 +7501,38 @@ class BodockModuleManager extends ChangeNotifier {
     // BDK-R57B-04: getSchedule year/month arrive over IPC.
     final paramYear = _parseNullableIntValue(params['year']);
     final paramMonth = _parseNullableIntValue(params['month']);
+    // BDK-R60-01: only a real calendar date (YYYYMMDD) is accepted as an
+    // explicit range; 'abcdefgh' / '99999999' used to be sent to NEIS as-is.
+    final parsedFrom = _tryParseYmd(rawFrom);
+    final parsedTo = _tryParseYmd(rawTo);
     final String fromYmd;
     final String toYmd;
-    if (rawFrom.length == 8 && rawTo.length == 8) {
-      fromYmd = rawFrom;
-      toYmd = rawTo;
-    } else if (paramYear != null &&
-        paramMonth != null &&
-        paramMonth >= 1 &&
-        paramMonth <= 12) {
-      final firstDay = DateTime(paramYear, paramMonth, 1);
-      final lastDay = DateTime(paramYear, paramMonth + 1, 0);
-      fromYmd = _formatYmd(firstDay);
-      toYmd = _formatYmd(lastDay);
+    if (parsedFrom != null && parsedTo != null) {
+      fromYmd = _formatYmd(parsedFrom);
+      toYmd = _formatYmd(parsedTo);
+    } else if (paramYear != null && paramMonth != null) {
+      if (!_isValidNeisYear(paramYear)) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'invalid_params',
+          'year': paramYear,
+          'month': paramMonth,
+          'events': const <Map<String, dynamic>>[],
+          'origin': 'offline',
+        };
+      }
+      if (paramMonth >= 1 && paramMonth <= 12) {
+        final firstDay = DateTime(paramYear, paramMonth, 1);
+        final lastDay = DateTime(paramYear, paramMonth + 1, 0);
+        fromYmd = _formatYmd(firstDay);
+        toYmd = _formatYmd(lastDay);
+      } else {
+        fromYmd = _formatYmd(today);
+        toYmd = _formatYmd(today.add(const Duration(days: 30)));
+      }
     } else {
-      fromYmd = rawFrom.length == 8 ? rawFrom : _formatYmd(today);
-      toYmd = rawTo.length == 8
-          ? rawTo
-          : _formatYmd(today.add(const Duration(days: 30)));
+      fromYmd = _formatYmd(today);
+      toYmd = _formatYmd(today.add(const Duration(days: 30)));
     }
 
     var officeCode =
