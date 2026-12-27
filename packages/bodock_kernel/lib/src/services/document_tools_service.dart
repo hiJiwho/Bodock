@@ -7,6 +7,31 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Defensive numeric parsers for persisted `.file.pen` sidecar JSON (BDK-R55-02).
+/// Accept finite numbers and numeric strings; return `null` for anything else.
+double? _bodockPdfAsDouble(dynamic raw) {
+  if (raw is num) return raw.isFinite ? raw.toDouble() : null;
+  if (raw is String) {
+    final parsed = double.tryParse(raw.trim());
+    return (parsed != null && parsed.isFinite) ? parsed : null;
+  }
+  return null;
+}
+
+int? _bodockPdfAsInt(dynamic raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.isFinite ? raw.toInt() : null;
+  if (raw is String) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final asInt = int.tryParse(trimmed);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(trimmed);
+    return (asDouble != null && asDouble.isFinite) ? asDouble.toInt() : null;
+  }
+  return null;
+}
+
 /// Represents a single normalized stroke on a PDF document page (`.file.pen` compatible).
 class BodockPdfStroke {
   const BodockPdfStroke({
@@ -29,25 +54,28 @@ class BodockPdfStroke {
       };
 
   factory BodockPdfStroke.fromJson(Map<String, dynamic> json) {
-    final rawPts = json['points'] as List<dynamic>? ?? const [];
+    final rawPts = json['points'];
     final pts = <List<double>>[];
-    for (final p in rawPts) {
-      if (p is List && p.length >= 2) {
-        pts.add([
-          (p[0] as num).toDouble(),
-          (p[1] as num).toDouble(),
-        ]);
-      } else if (p is Map) {
-        pts.add([
-          ((p['x'] ?? 0) as num).toDouble(),
-          ((p['y'] ?? 0) as num).toDouble(),
-        ]);
+    if (rawPts is List) {
+      for (final p in rawPts) {
+        double? dx;
+        double? dy;
+        if (p is List && p.length >= 2) {
+          dx = _bodockPdfAsDouble(p[0]);
+          dy = _bodockPdfAsDouble(p[1]);
+        } else if (p is Map) {
+          dx = _bodockPdfAsDouble(p['x'] ?? 0);
+          dy = _bodockPdfAsDouble(p['y'] ?? 0);
+        }
+        if (dx != null && dy != null) {
+          pts.add(<double>[dx, dy]);
+        }
       }
     }
     return BodockPdfStroke(
       points: pts,
-      colorArgb: (json['color'] as num?)?.toInt() ?? 0xFFEF4444,
-      strokeWidth: (json['width'] as num?)?.toDouble() ?? 3.5,
+      colorArgb: _bodockPdfAsInt(json['color']) ?? 0xFFEF4444,
+      strokeWidth: _bodockPdfAsDouble(json['width']) ?? 3.5,
       isHighlighter: json['highlighter'] == true,
     );
   }
@@ -88,18 +116,36 @@ class BodockPdfAnnotatorService {
   /// Parses `.file.pen` JSON string back into page-indexed strokes.
   static Map<int, List<BodockPdfStroke>> decodeFilePen(String rawJson) {
     final decoded = jsonDecode(rawJson);
-    if (decoded is! Map<String, dynamic>) return {};
+    if (decoded is! Map) return {};
     final pages = decoded['pages'];
     if (pages is! Map) return {};
     final result = <int, List<BodockPdfStroke>>{};
     for (final entry in pages.entries) {
       final pageIndex = int.tryParse(entry.key.toString());
       if (pageIndex == null) continue;
-      final list = entry.value as List<dynamic>? ?? const [];
-      result[pageIndex] = list
-          .whereType<Map>()
-          .map((m) => BodockPdfStroke.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
+      final rawPage = entry.value;
+      if (rawPage != null && rawPage is! List) {
+        debugPrint(
+          '[BodockPdfAnnotation] Skipping malformed page $pageIndex entry: ${rawPage.runtimeType}',
+        );
+        continue;
+      }
+      final strokes = <BodockPdfStroke>[];
+      if (rawPage is List) {
+        for (final m in rawPage) {
+          if (m is! Map) continue;
+          try {
+            strokes.add(
+              BodockPdfStroke.fromJson(Map<String, dynamic>.from(m)),
+            );
+          } catch (err) {
+            debugPrint(
+              '[BodockPdfAnnotation] Skipping malformed stroke on page $pageIndex: ${BodockErrorSanitizer.sanitize(err)}',
+            );
+          }
+        }
+      }
+      result[pageIndex] = strokes;
     }
     return result;
   }
@@ -206,10 +252,10 @@ class BodockPptSlideState {
     return BodockPptSlideState(
       isRunning: json['isRunning'] == true,
       presentationName: json['presentationName']?.toString() ?? '',
-      currentSlide: (json['currentSlide'] as num?)?.toInt() ?? 0,
-      totalSlides: (json['totalSlides'] as num?)?.toInt() ?? 0,
-      animationClickIndex: (json['animationClickIndex'] as num?)?.toInt() ?? 0,
-      animationClickCount: (json['animationClickCount'] as num?)?.toInt() ?? 0,
+      currentSlide: _bodockPdfAsInt(json['currentSlide']) ?? 0,
+      totalSlides: _bodockPdfAsInt(json['totalSlides']) ?? 0,
+      animationClickIndex: _bodockPdfAsInt(json['animationClickIndex']) ?? 0,
+      animationClickCount: _bodockPdfAsInt(json['animationClickCount']) ?? 0,
       error: json['error']?.toString(),
     );
   }

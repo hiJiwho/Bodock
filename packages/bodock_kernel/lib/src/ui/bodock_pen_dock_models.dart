@@ -26,6 +26,22 @@ const String kBodockPenDockDefaultSlotName = '기본 판서';
 /// Maximum number of independent panes supported by PenDock split-screen mode.
 const int kBodockPenDockMaxPanes = 4;
 
+/// Defensive numeric parser for persisted PenDock JSON fields (BDK-R55-01).
+/// Accepts finite numbers and numeric strings; returns `null` for anything else.
+int? _bodockPenAsInt(dynamic raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.isFinite ? raw.toInt() : null;
+  if (raw is String) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final asInt = int.tryParse(trimmed);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(trimmed);
+    return (asDouble != null && asDouble.isFinite) ? asDouble.toInt() : null;
+  }
+  return null;
+}
+
 /// Canvas background presets for PenDock.
 enum BodockPenBackground {
   white,
@@ -221,12 +237,12 @@ class BodockPenDocument {
           }
           if (parsedPanes.isNotEmpty) {
             final split = BodockPenSplitMode.fromPaneCount(
-              (map['split'] as num?)?.toInt() ?? 1,
+              _bodockPenAsInt(map['split']) ?? 1,
             );
-            final active = ((map['activePane'] as num?)?.toInt() ?? 0)
+            final active = (_bodockPenAsInt(map['activePane']) ?? 0)
                 .clamp(0, split.paneCount - 1);
             return BodockPenDocument(
-              version: (map['v'] as num?)?.toInt() ?? 2,
+              version: _bodockPenAsInt(map['v']) ?? 2,
               splitMode: split,
               activePane: active,
               panes: parsedPanes,
@@ -309,11 +325,11 @@ class BodockPenSlotMeta {
 
   factory BodockPenSlotMeta.fromJson(Map<String, dynamic> json) {
     return BodockPenSlotMeta(
-      id: (json['id'] as String?) ?? '',
-      name: (json['name'] as String?) ?? kBodockPenDockDefaultSlotName,
-      updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
-      pageCount: math.max(1, (json['pageCount'] as num?)?.toInt() ?? 1),
-      splitCount: (json['splitCount'] as num?)?.toInt() ?? 1,
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? kBodockPenDockDefaultSlotName,
+      updatedAtMs: _bodockPenAsInt(json['updatedAtMs']) ?? 0,
+      pageCount: math.max(1, _bodockPenAsInt(json['pageCount']) ?? 1),
+      splitCount: _bodockPenAsInt(json['splitCount']) ?? 1,
     );
   }
 }
