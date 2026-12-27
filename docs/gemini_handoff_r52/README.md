@@ -52,6 +52,10 @@ Gemini 쪽 GitHub 권한으로 진행해 주세요. **실패/오류 시 즉시 �
 - `docs/gemini_handoff_r52/sdk-pages/manifest.json` · `bodock-sdk.zip` · `bodock-sdk.js`/`.mjs`/`.d.ts` · `bodock-cli.mjs` — 코독에 SDK 링크를 넣었을 때만 받아가는 실제 SDK 엔드포인트(루트 접속은 소개 페이지만). 저장소 루트에 함께 두면 `https://sdk.bodock.753210.xyz/manifest.json`, `/bodock-sdk.zip` 등으로 서빙됨.
 - `docs/gemini_handoff_r52/bodock_sdk_publish_prep_2026-12-27.md`, `bodock_sdk_urls_for_slot2_2026-12-27.md` — 게시 준비·URL 문서.
 
+### 규격 메모 (2026-12-27 08:58 KST 사용자 확정)
+- `sdk.bodock.753210.xyz`의 최종 패키지 규격(manifest·번들·블록/출력물 정의)은 **코독 공식 SDK 규격 확정본에 맞춰 재정렬 예정**이다. 현재 `sdk-pages/`의 `manifest.json`·구조는 잠정(v2.0.0 번들 기준)이며, 코독 SDK 규격·샘플 확정 후 맞춰 갱신한다.
+- 차기 공식 SDK 후보: micro:bit · Spike Prime · Arduino.
+
 ### 2.1 단계
 1. 공개 리포 **`hiJiwho/bodock-sdk`** 생성 (public, 기본 브랜치 `main`, MIT). 설명 예: `Bodock Third-Party Module SDK & CLI (bodock-sdk v2.0.0) — HTML5/web module authoring, validation, packaging (.web.BDM) for Bodock Launcher`.
 2. 리포 루트에 `docs/gemini_handoff_r52/bodock-sdk/*` 내용 + `docs/gemini_handoff_r52/sdk-pages/CNAME` + `docs/gemini_handoff_r52/sdk-pages/index.html` 을 push.
