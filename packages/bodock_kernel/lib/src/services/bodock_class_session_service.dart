@@ -639,8 +639,10 @@ class BodockClassSessionService {
       joinCode: sanitizeJoinCode((meta['joinCode'] ?? '').toString()),
       title: (meta['title'] ?? '실시간 학급 참여').toString(),
       status: status,
-      createdAt: (meta['createdAt'] as num?)?.toInt() ?? 0,
-      updatedAt: (meta['updatedAt'] as num?)?.toInt() ?? 0,
+      // BDK-R56-03: remote RTDB meta timestamps may be numeric strings; parse
+      // defensively like fetchSession (avoid throwing the whole session fetch).
+      createdAt: _parseInt(meta['createdAt']),
+      updatedAt: _parseInt(meta['updatedAt']),
       expiresAt: _parseInt(meta['expiresAt']),
       prompt: prompt,
       participants: const <BodockClassSessionParticipant>[],

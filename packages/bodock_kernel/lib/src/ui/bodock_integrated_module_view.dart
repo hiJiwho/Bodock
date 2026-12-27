@@ -783,11 +783,13 @@ class _BodockIntegratedModuleViewState
       );
       if (!mounted || gen != _mealCallLoadGen) return;
       if (savedRange is Map) {
-        final rawMin = (savedRange['minGrade'] as num?)?.toInt() ??
+        // BDK-R56-02: numeric-string / corrupt KV values must not throw away
+        // the saved meal call range (and the message/history load after it).
+        final rawMin = _bodockMealRangeAsInt(savedRange['minGrade']) ??
             _defaultMealCallMinGrade;
-        final rawMax = (savedRange['maxGrade'] as num?)?.toInt() ??
+        final rawMax = _bodockMealRangeAsInt(savedRange['maxGrade']) ??
             _defaultMealCallMaxGrade;
-        final rawMaxClass = (savedRange['maxClass'] as num?)?.toInt() ??
+        final rawMaxClass = _bodockMealRangeAsInt(savedRange['maxClass']) ??
             _defaultMealCallMaxClass;
         final minG = rawMin.clamp(1, 6);
         final maxG = rawMax.clamp(minG, 6);
@@ -9449,4 +9451,21 @@ class _BodockRenameDriveFileDialogState
       ],
     );
   }
+}
+
+/// Defensive nullable int reader for the persisted `meal_call_range_settings`
+/// KV payload (BDK-R56-02): accepts int, finite num and numeric strings
+/// (e.g. `"10"`); returns null for anything else instead of throwing.
+int? _bodockMealRangeAsInt(dynamic raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.isFinite ? raw.toInt() : null;
+  if (raw is String) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final asInt = int.tryParse(trimmed);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(trimmed);
+    return (asDouble != null && asDouble.isFinite) ? asDouble.toInt() : null;
+  }
+  return null;
 }
