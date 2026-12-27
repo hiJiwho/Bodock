@@ -1074,8 +1074,8 @@ class _BodockIntegratedModuleViewState
         updatedHistory[historyIndex]['cancelSynced'] = syncedRtdb;
       } else {
         for (final item in updatedHistory) {
-          final g = (item['grade'] as num?)?.toInt();
-          final c = (item['classNo'] as num?)?.toInt();
+          final g = _bodockMealCallAsInt(item['grade']);
+          final c = _bodockMealCallAsInt(item['classNo']);
           if (g == grade && c == classNo && item['cancelled'] != true) {
             item['cancelled'] = true;
             item['cancelledAt'] = now.toIso8601String();
@@ -5374,8 +5374,10 @@ class _BodockIntegratedModuleViewState
                   onPressed: _cancellingMealCall
                       ? null
                       : () {
-                          final g = (latestCall['grade'] as num?)?.toInt();
-                          final c = (latestCall['classNo'] as num?)?.toInt();
+                          final g =
+                              _bodockMealCallAsInt(latestCall['grade']);
+                          final c =
+                              _bodockMealCallAsInt(latestCall['classNo']);
                           if (g != null && c != null) {
                             unawaited(
                               _cancelMealCall(
@@ -5710,10 +5712,12 @@ class _BodockIntegratedModuleViewState
                                     onPressed: _cancellingMealCall
                                         ? null
                                         : () {
-                                            final g = (item['grade'] as num?)
-                                                ?.toInt();
-                                            final c = (item['classNo'] as num?)
-                                                ?.toInt();
+                                            final g = _bodockMealCallAsInt(
+                                              item['grade'],
+                                            );
+                                            final c = _bodockMealCallAsInt(
+                                              item['classNo'],
+                                            );
                                             if (g != null && c != null) {
                                               unawaited(
                                                 _cancelMealCall(
@@ -5739,9 +5743,9 @@ class _BodockIntegratedModuleViewState
                                 ],
                                 OutlinedButton(
                                   onPressed: () {
-                                    final g = (item['grade'] as num?)?.toInt();
+                                    final g = _bodockMealCallAsInt(item['grade']);
                                     final c =
-                                        (item['classNo'] as num?)?.toInt();
+                                        _bodockMealCallAsInt(item['classNo']);
                                     if (g != null && c != null) {
                                       setState(() {
                                         _selectedCallGrade = g.clamp(
@@ -9468,4 +9472,20 @@ int? _bodockMealRangeAsInt(dynamic raw) {
     return (asDouble != null && asDouble.isFinite) ? asDouble.toInt() : null;
   }
   return null;
+}
+
+/// Defensive nullable int reader for meal-call history / latest-call
+/// `grade`·`classNo` fields (BDK-R57A-02). Same contract as
+/// `_bodockMealRangeAsInt` and `BodockModuleManager._parseNullableIntValue`:
+/// int, finite num and numeric strings (e.g. `"3"`) parse; anything else
+/// returns null (with a single debug line) instead of throwing during
+/// build or a button press.
+int? _bodockMealCallAsInt(dynamic raw) {
+  final parsed = _bodockMealRangeAsInt(raw);
+  if (parsed == null && raw != null) {
+    debugPrint(
+      '[BodockIntegratedModuleView] ignored non-numeric meal call field (${raw.runtimeType})',
+    );
+  }
+  return parsed;
 }

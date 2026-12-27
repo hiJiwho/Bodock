@@ -4691,7 +4691,10 @@ class BodockModuleManager extends ChangeNotifier {
         case 'getSession':
           final session = await _getAuthSessionKv();
           final sessionMap = session is Map ? session : null;
-          final expiresAt = (sessionMap?['expiresAt'] as num?)?.toInt() ?? 0;
+          // BDK-R57A-01: the persisted sys-auth session may carry a numeric-string
+          // or corrupt expiresAt; a raw cast threw here and broke every auth check.
+          final expiresAt =
+              _parseNullableIntValue(sessionMap?['expiresAt']) ?? 0;
           final isExpired =
               expiresAt > 0 && DateTime.now().millisecondsSinceEpoch >= expiresAt;
           if (isExpired) {
@@ -5152,17 +5155,19 @@ class BodockModuleManager extends ChangeNotifier {
           const ttlMs = 24 * 60 * 60 * 1000;
           final online = <Map<String, dynamic>>[];
           if (raw is Map) {
-            raw.forEach((k, v) {
-              if (v is Map) {
-                final ts = (v['registeredAt'] as num?)?.toInt() ?? 0;
-                if (nowMs - ts <= ttlMs) {
-                  online.add({
-                    'classId': k.toString(),
-                    ...v.map((ek, ev) => MapEntry(ek.toString(), ev)),
-                  });
-                }
+            for (final entry in raw.entries) {
+              final v = entry.value;
+              if (v is! Map) continue;
+              // BDK-R57A-03: one classroom's corrupt registeredAt must not abort
+              // the whole school's online classroom listing.
+              final ts = _parseNullableIntValue(v['registeredAt']) ?? 0;
+              if (nowMs - ts <= ttlMs) {
+                online.add({
+                  'classId': entry.key.toString(),
+                  ...v.map((ek, ev) => MapEntry(ek.toString(), ev)),
+                });
               }
-            });
+            }
           }
           return {'schoolCode': school, 'online': online};
         case 'sendMealCall':
@@ -6536,6 +6541,9 @@ class BodockModuleManager extends ChangeNotifier {
         (map['resultCode'] ?? '').toString().trim().toUpperCase();
     if (dishes is! List) return false;
     if (dishes.isEmpty && resultCode != 'INFO-200') return false;
+    // BDK-R57A-04: a corrupt updatedAt (object/bool/non-numeric string) would
+    // throw in the TTL age check; reject the cache entry instead.
+    if (_parseNullableIntValue(map['updatedAt']) == null) return false;
     return true;
   }
 
@@ -6691,7 +6699,8 @@ class BodockModuleManager extends ChangeNotifier {
         await syscalls.kvRemove('sys-neis', cacheKey);
       } else if (!forceRefresh) {
         final cachedMap = Map<String, dynamic>.from(preCached as Map);
-        final updatedAt = (cachedMap['updatedAt'] as num?)?.toInt() ?? 0;
+        // BDK-R57A-04: updatedAt may be a numeric string in persisted KV.
+        final updatedAt = _parseNullableIntValue(cachedMap['updatedAt']) ?? 0;
         final ageMs = nowUtc.millisecondsSinceEpoch - updatedAt;
         if (updatedAt > 0 &&
             ageMs >= 0 &&
