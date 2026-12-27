@@ -17,7 +17,9 @@ import '../services/remote_wallpaper_service.dart';
 import '../services/wallpaper_luminance_service.dart';
 import '../services/windows_desktop_shell_service.dart';
 import '../widgets/all_apps_drawer.dart';
+import '../features/common/class_session_banner.dart';
 import '../features/student/student_home.dart';
+import '../features/teacher/class_session_panel.dart';
 import '../features/teacher/teacher_home.dart';
 import '../theme/boardest_theme.dart';
 import '../utils/responsive.dart';
@@ -3147,6 +3149,13 @@ class _BodockClassShellState extends State<BodockClassShell>
                           ),
                           const SizedBox(width: 6),
                           _buildTeacherQuickAction(
+                            icon: Icons.how_to_reg_rounded,
+                            label: '학생 참여',
+                            color: const Color(0xFF22D3EE),
+                            onTap: _openClassSessionPanel,
+                          ),
+                          const SizedBox(width: 6),
+                          _buildTeacherQuickAction(
                             icon: Icons.assignment_turned_in_rounded,
                             label: '수행평가',
                             color: const Color(0xFFFBBF24),
@@ -3236,6 +3245,27 @@ class _BodockClassShellState extends State<BodockClassShell>
             _openBodockSettings();
           },
           onOpenClassScreen: () => Navigator.of(ctx).pop(),
+        ),
+      ),
+    ));
+  }
+
+  /// R62: 교사 빠른 실행 바 `'학생 참여'` — 실시간 학급 참여 세션 콘솔.
+  /// R61 `teacherAuthIdToken` / `teacherAuthUid` 게터가 있으면 패널이 자동으로
+  /// 읽고, 없으면(R60) "교사 Google 로그인 필요" 안내를 띄운다.
+  void _openClassSessionPanel() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (ctx) => Theme(
+        data: BoardestTokens.darkFor(
+          highContrast: bodockHighContrastOf(context),
+          boldText: bodockBoldTextOf(context),
+        ),
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('학생 무가입 실시간 참여'),
+            backgroundColor: BoardestTokens.navBg,
+          ),
+          body: ClassSessionPanel(manager: _manager),
         ),
       ),
     ));
@@ -3452,6 +3482,8 @@ class _BodockClassShellState extends State<BodockClassShell>
                           _buildGlobalOfflineBadge(),
                         if (!_isAllAppsOpen && isTeacherMode)
                           _buildTeacherQuickBar(),
+                        if (!_isAllAppsOpen && _manager.userRole == 'class')
+                          ClassSessionBanner(manager: _manager),
                         if (activeAlert != null)
                           _buildClassroomAlertBanner(activeAlert),
                       ],

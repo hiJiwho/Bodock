@@ -601,6 +601,15 @@ class BodockClassSessionService {
     return snapshot;
   }
 
+  /// Reads only the public nodes (`meta` and `active_question`) without any
+  /// auth token (R62 classroom `ClassSessionBanner` live code/QR display).
+  /// Returns `null` when the session is missing, ended, or expired.
+  Future<BodockClassSessionSnapshot?> fetchPublicSession(
+    String schoolCode,
+    String classKey,
+  ) =>
+      _fetchPublicSession(schoolCode, classKey);
+
   /// Reads only the public nodes (`meta` and `active_question`) allowed by
   /// `database.rules.json` for unauthenticated student clients.
   Future<BodockClassSessionSnapshot?> _fetchPublicSession(
