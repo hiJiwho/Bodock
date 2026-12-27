@@ -10,6 +10,21 @@ import '../runtime/bodock_web_platform_stub.dart'
 import 'bodock_bdm_spec.dart';
 import 'bodock_module_crypto.dart';
 
+/// Defensive numeric parser for persisted A/B slot index records (BDK-R55-03).
+/// Accepts finite numbers and numeric strings; returns 0 for anything else.
+int _bodockAbAsInt(dynamic raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.isFinite ? raw.toInt() : 0;
+  if (raw is String) {
+    final trimmed = raw.trim();
+    final asInt = int.tryParse(trimmed);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(trimmed);
+    if (asDouble != null && asDouble.isFinite) return asDouble.toInt();
+  }
+  return 0;
+}
+
 /// Metadata for an installed Bo-dock `.evc` / `.bdec` module managed in A/B slots.
 class BodockAbModuleRecord {
   final String id;
@@ -92,7 +107,7 @@ class BodockAbModuleRecord {
       slotBVersion: json['slotBVersion']?.toString(),
       slotBSha256: json['slotBSha256']?.toString(),
       enabled: json['enabled'] != false,
-      updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
+      updatedAtMs: _bodockAbAsInt(json['updatedAtMs']),
     );
   }
 }
