@@ -199,7 +199,16 @@ class BodockSyscalls {
     'stub',
     'isStub',
     'placeholder',
+    // BDK-R57D-01: the store `neis`/`timetable` stubs append Korean-date
+    // metadata to their echo envelope (`kstDate`/`kstWeekday`).
+    'kstDate',
+    'kstWeekday',
   };
+
+  /// BDK-R57D-02: a payload key that, when its value is `null`, carries no
+  /// domain data (`{ok: true, value: null}` empty placeholder from KV-backed
+  /// store stubs).
+  static const String _emptyPlaceholderValueKey = 'value';
 
   static bool _isFalsyOk(dynamic okValue) {
     if (okValue == false || okValue == 0) return true;
@@ -242,9 +251,16 @@ class BodockSyscalls {
       // Reject generic echo stubs like `{ok: true, service: 'sys-cloud', method: '...'}`
       // or the store `cloud-core.sys.BDM` stub `{ok: true, module: 'cloud-core', method: '...'}`
       // (BDK-R57C-02) that carry no domain payload keys so built-in L0 handlers still execute.
+      // BDK-R57D-01: store `neis.sys.BDM` echoes add `kstDate` (and `timetable`
+      // adds `kstWeekday`), so those metadata keys stay inside the generic set.
+      // BDK-R57D-02: KV-backed store stubs answer with an empty placeholder
+      // `{ok: true, value: null}`; treat a null `value` as non-domain metadata.
       if (decoded.isNotEmpty &&
           decoded.keys.every(
-            (k) => _genericStubEnvelopeKeys.contains(k.toString()),
+            (k) =>
+                _genericStubEnvelopeKeys.contains(k.toString()) ||
+                (k.toString() == _emptyPlaceholderValueKey &&
+                    decoded[k] == null),
           )) {
         return true;
       }
@@ -325,11 +341,28 @@ class BodockSyscalls {
           return true;
         }
       }
+
+      // BDK-R57D-03: `neis.sys.BDM` v2.0.0 answers `getTimetable` with its echo
+      // envelope (no `periods`/`days` list). Fall back to the built-in L0
+      // Comcigan timetable handler for the same reason as `getSchedule`.
+      if (isNeis && method == 'getTimetable') {
+        if (decoded['ok'] == false) return true;
+        final hasPeriods = decoded['periods'] is List;
+        final hasDays = decoded['days'] is List;
+        if (!hasPeriods && !hasDays) return true;
+        if (origin == 'offline' ||
+            origin == 'error' ||
+            origin == 'fallback' ||
+            origin.isEmpty) {
+          return true;
+        }
+      }
     } else if (isNeis &&
         (method == 'getMonthMeals' ||
             method == 'getMeal' ||
             method == 'getNutrition' ||
-            method == 'getSchedule')) {
+            method == 'getSchedule' ||
+            method == 'getTimetable')) {
       return true;
     }
     return false;
