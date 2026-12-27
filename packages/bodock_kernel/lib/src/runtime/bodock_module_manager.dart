@@ -2721,16 +2721,25 @@ class BodockModuleManager extends ChangeNotifier {
     final isWeekend =
         kstNow.weekday == DateTime.saturday || kstNow.weekday == DateTime.sunday;
     final expectedWeekday = isWeekend ? 1 : kstNow.weekday.clamp(1, 5);
-    final cachedWeekday = (cached['weekday'] as num?)?.toInt();
-    final cachedIsWeekend = cached['isWeekend'] is bool
-        ? cached['isWeekend'] as bool
-        : null;
+    // BDK-R56-01: persisted timetable cache fields may be numeric strings or
+    // corrupt values; never raw-cast them (loadLocalState / getter would throw).
+    final cachedWeekday = _parseNullableIntValue(cached['weekday']);
+    final rawIsWeekend = cached['isWeekend'];
+    final cachedIsWeekend = rawIsWeekend is bool ? rawIsWeekend : null;
+    final rawDays = cached['days'];
+    final hasDaysMatrix = rawDays is List && rawDays.length >= 5;
+    final hasCorruptWeekday = cached.containsKey('weekday') &&
+        cached['weekday'] != null &&
+        cachedWeekday == null;
+    final hasCorruptIsWeekend = cached.containsKey('isWeekend') &&
+        cached['isWeekend'] != null &&
+        cachedIsWeekend == null;
     final needsDaySync =
         (cachedWeekday != null && cachedWeekday != expectedWeekday) ||
-            (cachedIsWeekend != null && cachedIsWeekend != isWeekend);
+            (cachedIsWeekend != null && cachedIsWeekend != isWeekend) ||
+            (hasDaysMatrix && (hasCorruptWeekday || hasCorruptIsWeekend));
     if (!needsDaySync) return cached;
 
-    final rawDays = cached['days'];
     if (rawDays is List && rawDays.length >= 5) {
       final parsedDays = List<List<Map<String, dynamic>>>.generate(5, (i) {
         final day = rawDays[i];
@@ -7841,8 +7850,8 @@ class BodockModuleManager extends ChangeNotifier {
       final reconciledMem =
           _reconcileTimetableCacheForDate(_cachedTodayTimetable, now);
       if (reconciledMem != null) {
-        final memGrade = (reconciledMem['grade'] as num?)?.toInt();
-        final memClass = (reconciledMem['classNo'] as num?)?.toInt();
+        final memGrade = _parseNullableIntValue(reconciledMem['grade']);
+        final memClass = _parseNullableIntValue(reconciledMem['classNo']);
         final memSchool = (reconciledMem['schoolName'] ?? '').toString().trim();
         final identityMatches = (memGrade == null || memGrade == grade) &&
             (memClass == null || memClass == classNo) &&
@@ -8626,6 +8635,23 @@ class BodockModuleManager extends ChangeNotifier {
     if (value is num) return value.toInt();
     if (value is String) return int.tryParse(value.trim()) ?? 0;
     return 0;
+  }
+
+  /// Defensive nullable int reader for persisted cache fields (BDK-R56-01):
+  /// accepts int, finite num and numeric strings (e.g. `"4"`); returns null
+  /// for anything else instead of throwing on a raw cast.
+  static int? _parseNullableIntValue(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.isFinite ? value.toInt() : null;
+    if (value is String) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) return null;
+      final asInt = int.tryParse(trimmed);
+      if (asInt != null) return asInt;
+      final asDouble = double.tryParse(trimmed);
+      return (asDouble != null && asDouble.isFinite) ? asDouble.toInt() : null;
+    }
+    return null;
   }
 
   static String _formatYmd(DateTime dt) =>

@@ -719,7 +719,9 @@ class BodockRegistry {
           : BodockDomains.modulesCdnBaseUrl,
       presets: presets,
       modules: modules,
-      schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 2,
+      // BDK-R56-03: registry metadata may carry a numeric-string schemaVersion;
+      // parse defensively so one metadata field cannot abort the whole parse.
+      schemaVersion: _bodockRegistryAsInt(json['schemaVersion']) ?? 2,
     );
   }
 }
@@ -763,4 +765,21 @@ String parseBodockDeveloperName(dynamic raw) {
     return '';
   }
   return '';
+}
+
+/// Defensive nullable int reader for registry metadata such as `schemaVersion`
+/// (BDK-R56-03): accepts int, finite num and numeric strings (e.g. `"3"`);
+/// returns null for anything else instead of throwing on a raw cast.
+int? _bodockRegistryAsInt(dynamic raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.isFinite ? raw.toInt() : null;
+  if (raw is String) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final asInt = int.tryParse(trimmed);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(trimmed);
+    return (asDouble != null && asDouble.isFinite) ? asDouble.toInt() : null;
+  }
+  return null;
 }
