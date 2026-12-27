@@ -30,8 +30,24 @@ void main() {
     });
 
     test('lastSyncAt exposes latest cached timestamp from timetable and meal caches', () async {
-      final ttTs = DateTime(2026, 12, 21, 8, 15).millisecondsSinceEpoch;
-      final mealTs = DateTime(2026, 12, 21, 8, 45).millisecondsSinceEpoch;
+      // Seed timestamps relative to the KST Monday of the pinned "now" so the
+      // cache never rolls into last week after a Sunday→Monday boundary.
+      final nowUtc = DateTime.now().toUtc();
+      final kstNow = nowUtc.add(const Duration(hours: 9));
+      final mondayKst = DateTime.utc(
+        kstNow.year,
+        kstNow.month,
+        kstNow.day - (kstNow.weekday - 1),
+      );
+      int kstMsOnMonday(int hour, int minute) => DateTime.utc(
+            mondayKst.year,
+            mondayKst.month,
+            mondayKst.day,
+            hour,
+            minute,
+          ).subtract(const Duration(hours: 9)).millisecondsSinceEpoch;
+      final ttTs = kstMsOnMonday(8, 15);
+      final mealTs = kstMsOnMonday(8, 45);
       SharedPreferences.setMockInitialValues(<String, Object>{
         'bodock_cache_today_timetable_v1': jsonEncode(<String, dynamic>{
           'updatedAt': ttTs,
@@ -43,7 +59,7 @@ void main() {
         }),
       });
 
-      final manager = BodockModuleManager();
+      final manager = BodockModuleManager()..nowOverride = () => nowUtc;
       addTearDown(manager.dispose);
       await manager.loadLocalState();
 
