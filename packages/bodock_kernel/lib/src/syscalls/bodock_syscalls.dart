@@ -28,6 +28,120 @@ class BodockKvChange {
   final bool removed;
 }
 
+/// BDK-R58-01: fixed, PII-free reason codes recorded when
+/// [BodockSyscalls.ipcCall] rejects a Root-Bridge / `.sys.BDM` IPC result and
+/// falls back to the built-in L0 handler.
+///
+/// A diagnostic row stores only the module id, the method name, and one of
+/// these codes — never the response body, tokens, or user data.
+class BodockSysBdmFallbackReason {
+  BodockSysBdmFallbackReason._();
+
+  /// Root-Bridge IPC handler threw before returning a result.
+  static const String bridgeException = 'bridge_exception';
+
+  /// `.sys.BDM` `handleIpc` execution threw (eval error, missing entry point).
+  static const String moduleException = 'module_exception';
+
+  /// `.sys.BDM` execution reported `ok:false` (e.g. load/decrypt failure, rollback).
+  static const String moduleExecError = 'module_exec_error';
+
+  /// `.sys.BDM` returned no value at all.
+  static const String nullResult = 'null_result';
+
+  /// `.sys.BDM` returned an unresolved `Future` (never awaited).
+  static const String unawaitedFuture = 'unawaited_future';
+
+  /// `.sys.BDM` returned an empty string.
+  static const String emptyString = 'empty_string';
+
+  /// `ok:false` / `ok:0` / `ok:"false"` envelope.
+  static const String okFalse = 'ok_false';
+
+  /// Explicit `stub:true` / `isStub:true` / `placeholder:true` flag.
+  static const String stubFlag = 'stub_flag';
+
+  /// Non-empty `error` field in an otherwise positive envelope.
+  static const String errorEnvelope = 'error_envelope';
+
+  /// `origin` is stub/mock/placeholder/demo.
+  static const String stubOrigin = 'stub_origin';
+
+  /// NEIS `resultCode` starting with `ERROR-`.
+  static const String errorResultCode = 'error_result_code';
+
+  /// Echo envelope whose keys are all generic (`ok`/`module`/`method`/...).
+  static const String genericEcho = 'generic_echo';
+
+  /// Bare `{ok:true, value:null}` empty placeholder.
+  static const String nullPlaceholder = 'null_placeholder';
+
+  /// Cloud-core response missing the domain field the method promises
+  /// (`file` for saveTbpLink/updateTbpLink, `deletedId`/`removed` for deleteTbpLink).
+  static const String missingDomainField = 'missing_domain_field';
+
+  /// NEIS response marked `origin: offline|error|fallback` or with no origin —
+  /// not a live NEIS/Comcigan answer.
+  static const String neisOriginUntrusted = 'neis_origin_untrusted';
+
+  /// NEIS response shape is valid but carries no meal/schedule payload
+  /// (and is not an explicit `INFO-200` empty answer).
+  static const String neisEmptyPayload = 'neis_empty_payload';
+
+  /// NEIS response missing the required list/map fields for the method.
+  static const String neisShapeInvalid = 'neis_shape_invalid';
+
+  /// NEIS response was not a JSON object.
+  static const String neisNonMap = 'neis_non_map';
+}
+
+/// BDK-R58-01: one aggregated row of `.sys.BDM` fallback diagnostics.
+///
+/// Deduplicated by (moduleId, method, reason); [count] accumulates repeats.
+/// Contains no payload, token, email, or user data.
+class BodockSysBdmFallbackEntry {
+  const BodockSysBdmFallbackEntry({
+    required this.moduleId,
+    required this.method,
+    required this.reason,
+    required this.count,
+    required this.firstSeenUtc,
+    required this.lastSeenUtc,
+  });
+
+  final String moduleId;
+  final String method;
+  final String reason;
+  final int count;
+  final String firstSeenUtc;
+  final String lastSeenUtc;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'moduleId': moduleId,
+        'method': method,
+        'reason': reason,
+        'count': count,
+        'firstSeenUtc': firstSeenUtc,
+        'lastSeenUtc': lastSeenUtc,
+      };
+}
+
+class _BodockSysBdmFallbackAccumulator {
+  _BodockSysBdmFallbackAccumulator({
+    required this.moduleId,
+    required this.method,
+    required this.reason,
+    required this.firstSeenUtc,
+  }) : lastSeenUtc = firstSeenUtc;
+
+  final String moduleId;
+  final String method;
+  final String reason;
+  final String firstSeenUtc;
+  String lastSeenUtc;
+  int count = 1;
+}
+
 /// Bodock Layer 0 Primitive Syscalls:
 ///   1. sys.net (CORS-free HTTP fetch)
 ///   2. sys.fs  (Sandboxed KV storage)
@@ -39,7 +153,16 @@ class BodockSyscalls {
     this.onOpenModule,
     this.onOpenDeepLink,
     BodockEvcRuntime? evcRuntime,
-  }) : _evcRuntime = evcRuntime;
+    DateTime Function()? utcNow,
+  })  : _evcRuntime = evcRuntime,
+        _utcNow = utcNow ?? _systemUtcNow;
+
+  static DateTime _systemUtcNow() => DateTime.now().toUtc();
+
+  /// BDK-R58-01: upper bound on distinct (moduleId, method, reason) diagnostic
+  /// rows kept in memory so a misbehaving module cannot grow the table without
+  /// limit. Events beyond the bound only increment [sysBdmFallbackDroppedCount].
+  static const int maxSysBdmFallbackDiagnosticRows = 64;
 
   final Future<void> Function(String moduleId, Map<String, dynamic> params)?
       onOpenModule;
@@ -47,6 +170,10 @@ class BodockSyscalls {
   final Map<String, BodockIpcHandler> _ipcServices = {};
   final StreamController<BodockKvChange> _kvChangesController =
       StreamController<BodockKvChange>.broadcast();
+  final Map<String, _BodockSysBdmFallbackAccumulator> _sysBdmFallbackDiag = {};
+  int _sysBdmFallbackTotalCount = 0;
+  int _sysBdmFallbackDroppedCount = 0;
+  final DateTime Function() _utcNow;
   BodockEvcRuntime? _evcRuntime;
 
   BodockEvcRuntime? get evcRuntime => _evcRuntime;
@@ -62,6 +189,120 @@ class BodockSyscalls {
     if (!_kvChangesController.isClosed) {
       _kvChangesController.add(
         BodockKvChange(namespace: namespace, key: key, removed: false),
+      );
+    }
+  }
+
+  // --- sys.ipc fallback diagnostics (BDK-R58-01) ---
+
+  /// Total number of Root-Bridge / `.sys.BDM` IPC results rejected in favour of
+  /// the built-in L0 handler since creation or the last
+  /// [resetSysBdmFallbackDiagnostics].
+  int get sysBdmFallbackTotalCount => _sysBdmFallbackTotalCount;
+
+  /// Number of fallback events that were counted but not added as a new row
+  /// because [maxSysBdmFallbackDiagnosticRows] was already reached.
+  int get sysBdmFallbackDroppedCount => _sysBdmFallbackDroppedCount;
+
+  /// Deduplicated fallback diagnostics: one row per unique
+  /// (moduleId, method, reason) with an aggregated [BodockSysBdmFallbackEntry.count].
+  /// Rows carry no response body, token, or user data.
+  List<BodockSysBdmFallbackEntry> get sysBdmFallbackDiagnostics {
+    final rows = _sysBdmFallbackDiag.values
+        .map(
+          (a) => BodockSysBdmFallbackEntry(
+            moduleId: a.moduleId,
+            method: a.method,
+            reason: a.reason,
+            count: a.count,
+            firstSeenUtc: a.firstSeenUtc,
+            lastSeenUtc: a.lastSeenUtc,
+          ),
+        )
+        .toList(growable: false);
+    rows.sort((a, b) {
+      final byCount = b.count.compareTo(a.count);
+      if (byCount != 0) return byCount;
+      final byModule = a.moduleId.compareTo(b.moduleId);
+      if (byModule != 0) return byModule;
+      final byMethod = a.method.compareTo(b.method);
+      if (byMethod != 0) return byMethod;
+      return a.reason.compareTo(b.reason);
+    });
+    return rows;
+  }
+
+  /// JSON-friendly snapshot of the fallback diagnostics table, safe to attach
+  /// to a support report (module id, method, reason, count, UTC timestamps).
+  Map<String, dynamic> sysBdmFallbackDiagnosticsSnapshot() => <String, dynamic>{
+        'total': _sysBdmFallbackTotalCount,
+        'dropped': _sysBdmFallbackDroppedCount,
+        'rows': [for (final row in sysBdmFallbackDiagnostics) row.toJson()],
+      };
+
+  /// Clears the fallback diagnostics table (counters included).
+  void resetSysBdmFallbackDiagnostics() {
+    _sysBdmFallbackDiag.clear();
+    _sysBdmFallbackTotalCount = 0;
+    _sysBdmFallbackDroppedCount = 0;
+  }
+
+  static String _diagToken(String raw, {int maxLength = 64}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'unknown';
+    return trimmed.length <= maxLength
+        ? trimmed
+        : trimmed.substring(0, maxLength);
+  }
+
+  /// BDK-R58-01: records one rejected `.sys.BDM` / Bridge result. Returns `true`
+  /// only the first time this (moduleId, method, reason) row is seen, so the
+  /// caller can emit a single debug line instead of one per repeated call.
+  bool _recordSysBdmFallback({
+    required String moduleId,
+    required String method,
+    required String reason,
+  }) {
+    _sysBdmFallbackTotalCount++;
+    final cleanModule = _diagToken(moduleId);
+    final cleanMethod = _diagToken(method);
+    final cleanReason = _diagToken(reason);
+    final key = '$cleanModule\u0000$cleanMethod\u0000$cleanReason';
+    final nowIso = _utcNow().toUtc().toIso8601String();
+    final existing = _sysBdmFallbackDiag[key];
+    if (existing != null) {
+      existing.count++;
+      existing.lastSeenUtc = nowIso;
+      return false;
+    }
+    if (_sysBdmFallbackDiag.length >= maxSysBdmFallbackDiagnosticRows) {
+      _sysBdmFallbackDroppedCount++;
+      return false;
+    }
+    _sysBdmFallbackDiag[key] = _BodockSysBdmFallbackAccumulator(
+      moduleId: cleanModule,
+      method: cleanMethod,
+      reason: cleanReason,
+      firstSeenUtc: nowIso,
+    );
+    return true;
+  }
+
+  void _logSysBdmFallback({
+    required String source,
+    required String moduleId,
+    required String method,
+    required String reason,
+  }) {
+    final isFirst = _recordSysBdmFallback(
+      moduleId: moduleId,
+      method: method,
+      reason: reason,
+    );
+    if (isFirst) {
+      debugPrint(
+        '[BodockSyscalls] $source rejected ($reason), falling back to built-in L0 '
+        '[module=$moduleId method=$method].',
       );
     }
   }
@@ -98,26 +339,36 @@ class BodockSyscalls {
           .replaceAll(RegExp(r'^[/\.]+|[/\.]+$'), '')
           .replaceAll(RegExp(r'/+'), '.');
       if (cleanService.isNotEmpty && cleanMethod.isNotEmpty) {
-      for (final alias in BodockModuleIds.aliasesFor(cleanService)) {
-        final channel = '$alias.$cleanMethod';
-        if (rt.bridge.hasIpc(channel)) {
-          try {
-            final raw = await rt.bridge.callIpc(channel, jsonEncode(params));
-            final decoded = _tryDecodeJson(raw);
-            if (_shouldFallbackFromSysBdmResult(cleanService, cleanMethod, decoded)) {
-              debugPrint(
-                '[BodockSyscalls] Bridge IPC "$channel" returned error/incomplete payload, falling back.',
+        for (final alias in BodockModuleIds.aliasesFor(cleanService)) {
+          final channel = '$alias.$cleanMethod';
+          if (rt.bridge.hasIpc(channel)) {
+            try {
+              final raw = await rt.bridge.callIpc(channel, jsonEncode(params));
+              final decoded = _tryDecodeJson(raw);
+              final reason =
+                  _sysBdmFallbackReason(cleanService, cleanMethod, decoded);
+              if (reason != null) {
+                _logSysBdmFallback(
+                  source: 'Bridge IPC "$channel"',
+                  moduleId: alias,
+                  method: cleanMethod,
+                  reason: reason,
+                );
+              } else {
+                return decoded;
+              }
+            } catch (_) {
+              // BDK-R58-01: never record or print the exception text — it may
+              // echo request payloads or tokens. The reason code is enough.
+              _logSysBdmFallback(
+                source: 'Bridge IPC "$channel"',
+                moduleId: alias,
+                method: cleanMethod,
+                reason: BodockSysBdmFallbackReason.bridgeException,
               );
-            } else {
-              return decoded;
             }
-          } catch (e) {
-            debugPrint(
-              '[BodockSyscalls] Bridge IPC "$channel" threw, falling back: $e',
-            );
           }
         }
-      }
       }
 
       // Priority 2: Installed .sys.BDM module `handleIpc(method, payloadJson)`
@@ -127,40 +378,52 @@ class BodockSyscalls {
         final rec = rt.abStore.getRecord(installedSysId);
         if (rec != null &&
             BodockTier.fromString(rec.tier) == BodockTier.system) {
+          final invokeMethod = cleanMethod.isNotEmpty ? cleanMethod : method;
+          final source = '.sys.BDM "$installedSysId.$invokeMethod"';
           try {
-            final invokeMethod = cleanMethod.isNotEmpty ? cleanMethod : method;
             final res = await rt.invokeModuleIpc(
               installedSysId,
               invokeMethod,
               params,
             );
-            if (res.ok && res.value != null) {
+            if (!res.ok) {
+              _logSysBdmFallback(
+                source: '$source${res.rolledBack ? ' (rolledBack)' : ''}',
+                moduleId: installedSysId,
+                method: invokeMethod,
+                reason: BodockSysBdmFallbackReason.moduleExecError,
+              );
+            } else if (res.value == null) {
+              _logSysBdmFallback(
+                source: source,
+                moduleId: installedSysId,
+                method: invokeMethod,
+                reason: BodockSysBdmFallbackReason.nullResult,
+              );
+            } else {
               final val = res.value is String
                   ? _tryDecodeJson(res.value as String)
                   : res.value;
-              if (_shouldFallbackFromSysBdmResult(
-                cleanService,
-                cleanMethod,
-                val,
-              )) {
-                debugPrint(
-                  '[BodockSyscalls] .sys.BDM "$installedSysId.$invokeMethod" returned '
-                  'error/incomplete payload. Falling back to built-in.',
+              final reason =
+                  _sysBdmFallbackReason(cleanService, cleanMethod, val);
+              if (reason != null) {
+                _logSysBdmFallback(
+                  source: source,
+                  moduleId: installedSysId,
+                  method: invokeMethod,
+                  reason: reason,
                 );
               } else {
                 return val;
               }
             }
-            if (!res.ok) {
-              debugPrint(
-                '[BodockSyscalls] .sys.BDM "$installedSysId.$invokeMethod" failed '
-                '(rolledBack=${res.rolledBack}): ${res.error}. Falling back to built-in.',
-              );
-            }
-          } catch (e) {
-            debugPrint(
-              '[BodockSyscalls] .sys.BDM "$installedSysId.$method" threw, '
-              'falling back to built-in: $e',
+          } catch (_) {
+            // BDK-R58-01: exception text can embed payload data; log the code only.
+            _logSysBdmFallback(
+              source: source,
+              moduleId: installedSysId,
+              method: invokeMethod,
+              reason: BodockSysBdmFallbackReason.moduleException,
             );
           }
         }
@@ -178,9 +441,184 @@ class BodockSyscalls {
     throw StateError('Bodock IPC service not registered: $serviceId');
   }
 
-  /// Returns `true` when a `.sys.BDM` IPC result represents an error envelope,
-  /// empty/unusable response, or unsupported method stub so `ipcCall` can fall
-  /// back to the built-in L0 kernel handler.
+  /// Classifies a `.sys.BDM` / Root-Bridge IPC result.
+  ///
+  /// Returns `null` when a real domain answer should be adopted; otherwise a
+  /// [BodockSysBdmFallbackReason] code so `ipcCall` can record *why* it fell
+  /// back to the built-in L0 kernel handler (BDK-R58-01).
+  static String? _sysBdmFallbackReason(
+    String serviceId,
+    String method,
+    dynamic decoded,
+  ) {
+    if (decoded == null) return BodockSysBdmFallbackReason.nullResult;
+    // BDK-R57C-01: an unawaited async result is never an authoritative answer.
+    if (decoded is Future) return BodockSysBdmFallbackReason.unawaitedFuture;
+    if (decoded is String && decoded.trim().isEmpty) {
+      return BodockSysBdmFallbackReason.emptyString;
+    }
+    final isNeis = BodockModuleIds.aliasesFor(serviceId).contains('neis');
+
+    if (decoded is Map) {
+      if (_isFalsyOk(decoded['ok'])) return BodockSysBdmFallbackReason.okFalse;
+      if (decoded['stub'] == true ||
+          decoded['isStub'] == true ||
+          decoded['placeholder'] == true) {
+        return BodockSysBdmFallbackReason.stubFlag;
+      }
+      final err = decoded['error'];
+      if (err != null && err.toString().trim().isNotEmpty) {
+        return BodockSysBdmFallbackReason.errorEnvelope;
+      }
+
+      final origin = (decoded['origin'] ?? '').toString().trim().toLowerCase();
+      if (_stubOrigins.contains(origin)) {
+        return BodockSysBdmFallbackReason.stubOrigin;
+      }
+
+      final resultCode = (decoded['resultCode'] ?? decoded['code'] ?? '')
+          .toString()
+          .trim()
+          .toUpperCase();
+      if (resultCode.startsWith('ERROR-')) {
+        return BodockSysBdmFallbackReason.errorResultCode;
+      }
+
+      // Reject generic echo stubs like `{ok: true, service: 'sys-cloud', method: '...'}`
+      // or the store `cloud-core.sys.BDM` stub `{ok: true, module: 'cloud-core', method: '...'}`
+      // (BDK-R57C-02) that carry no domain payload keys so built-in L0 handlers still execute.
+      // BDK-R57D-01: store `neis.sys.BDM` echoes add `kstDate` (and `timetable`
+      // adds `kstWeekday`), so those metadata keys stay inside the generic set.
+      // BDK-R57D-02: KV-backed store stubs answer with an empty placeholder
+      // `{ok: true, value: null}`; treat a null `value` as non-domain metadata.
+      if (decoded.isNotEmpty &&
+          decoded.keys.every(
+            (k) =>
+                _genericStubEnvelopeKeys.contains(k.toString()) ||
+                (k.toString() == _emptyPlaceholderValueKey &&
+                    decoded[k] == null),
+          )) {
+        final hasNullValuePlaceholder = decoded.keys.any(
+          (k) =>
+              k.toString() == _emptyPlaceholderValueKey && decoded[k] == null,
+        );
+        return hasNullValuePlaceholder
+            ? BodockSysBdmFallbackReason.nullPlaceholder
+            : BodockSysBdmFallbackReason.genericEcho;
+      }
+
+      final aliases = BodockModuleIds.aliasesFor(serviceId);
+      final isCloud = aliases.contains('sys-drive') ||
+          aliases.contains('sys-cloud') ||
+          aliases.contains('cloud-core');
+      if (isCloud &&
+          (method == 'saveTbpLink' || method == 'updateTbpLink') &&
+          decoded['file'] is! Map) {
+        return BodockSysBdmFallbackReason.missingDomainField;
+      }
+      if (isCloud &&
+          method == 'deleteTbpLink' &&
+          decoded['deletedId'] == null &&
+          decoded['removed'] != true) {
+        return BodockSysBdmFallbackReason.missingDomainField;
+      }
+
+      if (isNeis && method == 'getMeal') {
+        if (decoded.isEmpty) return BodockSysBdmFallbackReason.neisEmptyPayload;
+        if (origin == 'offline' ||
+            origin == 'error' ||
+            origin == 'fallback' ||
+            origin.isEmpty) {
+          return BodockSysBdmFallbackReason.neisOriginUntrusted;
+        }
+        final rawDishes = decoded['dishes'];
+        final hasDishesList = rawDishes is List;
+        final dishesEmpty = !hasDishesList || rawDishes.isEmpty;
+        if (dishesEmpty && !(origin == 'neis' && resultCode == 'INFO-200')) {
+          return BodockSysBdmFallbackReason.neisEmptyPayload;
+        }
+        if (decoded.containsKey('nutritionItems') &&
+            decoded['nutritionItems'] != null &&
+            decoded['nutritionItems'] is! List) {
+          return BodockSysBdmFallbackReason.neisShapeInvalid;
+        }
+      }
+
+      // Older `neis.sys.BDM` builds (including v2.0.0 stubs) may not implement
+      // `getMonthMeals` or may return a stub/empty offline payload. Fall back
+      // to the built-in L0 NEIS client so desktop monthly meal calendar
+      // fetches real NEIS data.
+      if (isNeis && method == 'getMonthMeals') {
+        final hasMeals = decoded['meals'] is Map;
+        final hasDays = decoded['days'] is List;
+        if (!hasMeals && !hasDays) {
+          return BodockSysBdmFallbackReason.neisShapeInvalid;
+        }
+        final mealsMap = hasMeals ? (decoded['meals'] as Map) : const {};
+        final daysList = hasDays ? (decoded['days'] as List) : const [];
+        final mealsEmpty = mealsMap.isEmpty;
+        final daysEmpty = daysList.isEmpty;
+        if (mealsEmpty && daysEmpty) {
+          // Only accept an empty month if explicitly marked as NEIS INFO-200.
+          if (!(origin == 'neis' && resultCode == 'INFO-200')) {
+            return BodockSysBdmFallbackReason.neisEmptyPayload;
+          }
+        } else {
+          final hasValidMealEntry =
+              mealsMap.values.any((v) => v is Map && v.isNotEmpty) ||
+              daysList.any((v) => v is Map && v.isNotEmpty);
+          if (!hasValidMealEntry) {
+            return BodockSysBdmFallbackReason.neisEmptyPayload;
+          }
+        }
+      }
+
+      if (isNeis && method == 'getSchedule') {
+        if (decoded['ok'] == false) return BodockSysBdmFallbackReason.okFalse;
+        final rawEvents = decoded['events'];
+        if (rawEvents is! List) {
+          return BodockSysBdmFallbackReason.neisShapeInvalid;
+        }
+        if (origin == 'offline' ||
+            origin == 'error' ||
+            origin == 'fallback' ||
+            origin.isEmpty) {
+          return BodockSysBdmFallbackReason.neisOriginUntrusted;
+        }
+        if (rawEvents.isEmpty && !(origin == 'neis' && resultCode == 'INFO-200')) {
+          return BodockSysBdmFallbackReason.neisEmptyPayload;
+        }
+      }
+
+      // BDK-R57D-03: `neis.sys.BDM` v2.0.0 answers `getTimetable` with its echo
+      // envelope (no `periods`/`days` list). Fall back to the built-in L0
+      // Comcigan timetable handler for the same reason as `getSchedule`.
+      if (isNeis && method == 'getTimetable') {
+        if (decoded['ok'] == false) return BodockSysBdmFallbackReason.okFalse;
+        final hasPeriods = decoded['periods'] is List;
+        final hasDays = decoded['days'] is List;
+        if (!hasPeriods && !hasDays) {
+          return BodockSysBdmFallbackReason.neisShapeInvalid;
+        }
+        if (origin == 'offline' ||
+            origin == 'error' ||
+            origin == 'fallback' ||
+            origin.isEmpty) {
+          return BodockSysBdmFallbackReason.neisOriginUntrusted;
+        }
+      }
+    } else if (isNeis &&
+        (method == 'getMonthMeals' ||
+            method == 'getMeal' ||
+            method == 'getNutrition' ||
+            method == 'getSchedule' ||
+            method == 'getTimetable')) {
+      return BodockSysBdmFallbackReason.neisNonMap;
+    }
+    return null;
+  }
+
+  /// `origin` values that mark a response as a stub/mock payload.
   static const Set<String> _stubOrigins = <String>{
     'stub',
     'mock',
@@ -213,156 +651,6 @@ class BodockSyscalls {
   static bool _isFalsyOk(dynamic okValue) {
     if (okValue == false || okValue == 0) return true;
     if (okValue is String && okValue.trim().toLowerCase() == 'false') {
-      return true;
-    }
-    return false;
-  }
-
-  static bool _shouldFallbackFromSysBdmResult(
-    String serviceId,
-    String method,
-    dynamic decoded,
-  ) {
-    if (decoded == null) return true;
-    // BDK-R57C-01: an unawaited async result is never an authoritative answer.
-    if (decoded is Future) return true;
-    if (decoded is String && decoded.trim().isEmpty) return true;
-    final isNeis = BodockModuleIds.aliasesFor(serviceId).contains('neis');
-
-    if (decoded is Map) {
-      if (_isFalsyOk(decoded['ok'])) return true;
-      if (decoded['stub'] == true ||
-          decoded['isStub'] == true ||
-          decoded['placeholder'] == true) {
-        return true;
-      }
-      final err = decoded['error'];
-      if (err != null && err.toString().trim().isNotEmpty) return true;
-
-      final origin = (decoded['origin'] ?? '').toString().trim().toLowerCase();
-      if (_stubOrigins.contains(origin)) return true;
-
-      final resultCode = (decoded['resultCode'] ?? decoded['code'] ?? '')
-          .toString()
-          .trim()
-          .toUpperCase();
-      if (resultCode.startsWith('ERROR-')) return true;
-
-      // Reject generic echo stubs like `{ok: true, service: 'sys-cloud', method: '...'}`
-      // or the store `cloud-core.sys.BDM` stub `{ok: true, module: 'cloud-core', method: '...'}`
-      // (BDK-R57C-02) that carry no domain payload keys so built-in L0 handlers still execute.
-      // BDK-R57D-01: store `neis.sys.BDM` echoes add `kstDate` (and `timetable`
-      // adds `kstWeekday`), so those metadata keys stay inside the generic set.
-      // BDK-R57D-02: KV-backed store stubs answer with an empty placeholder
-      // `{ok: true, value: null}`; treat a null `value` as non-domain metadata.
-      if (decoded.isNotEmpty &&
-          decoded.keys.every(
-            (k) =>
-                _genericStubEnvelopeKeys.contains(k.toString()) ||
-                (k.toString() == _emptyPlaceholderValueKey &&
-                    decoded[k] == null),
-          )) {
-        return true;
-      }
-
-      final aliases = BodockModuleIds.aliasesFor(serviceId);
-      final isCloud = aliases.contains('sys-drive') ||
-          aliases.contains('sys-cloud') ||
-          aliases.contains('cloud-core');
-      if (isCloud &&
-          (method == 'saveTbpLink' || method == 'updateTbpLink') &&
-          decoded['file'] is! Map) {
-        return true;
-      }
-      if (isCloud &&
-          method == 'deleteTbpLink' &&
-          decoded['deletedId'] == null &&
-          decoded['removed'] != true) {
-        return true;
-      }
-
-      if (isNeis && method == 'getMeal') {
-        if (decoded.isEmpty) return true;
-        if (origin == 'offline' ||
-            origin == 'error' ||
-            origin == 'fallback' ||
-            origin.isEmpty) {
-          return true;
-        }
-        final rawDishes = decoded['dishes'];
-        final hasDishesList = rawDishes is List;
-        final dishesEmpty = !hasDishesList || rawDishes.isEmpty;
-        if (dishesEmpty && !(origin == 'neis' && resultCode == 'INFO-200')) {
-          return true;
-        }
-        if (decoded.containsKey('nutritionItems') &&
-            decoded['nutritionItems'] != null &&
-            decoded['nutritionItems'] is! List) {
-          return true;
-        }
-      }
-
-      // Older `neis.sys.BDM` builds (including v2.0.0 stubs) may not implement
-      // `getMonthMeals` or may return a stub/empty offline payload. Fall back
-      // to the built-in L0 NEIS client so desktop monthly meal calendar
-      // fetches real NEIS data.
-      if (isNeis && method == 'getMonthMeals') {
-        final hasMeals = decoded['meals'] is Map;
-        final hasDays = decoded['days'] is List;
-        if (!hasMeals && !hasDays) return true;
-        final mealsMap = hasMeals ? (decoded['meals'] as Map) : const {};
-        final daysList = hasDays ? (decoded['days'] as List) : const [];
-        final mealsEmpty = mealsMap.isEmpty;
-        final daysEmpty = daysList.isEmpty;
-        if (mealsEmpty && daysEmpty) {
-          // Only accept an empty month if explicitly marked as NEIS INFO-200.
-          if (!(origin == 'neis' && resultCode == 'INFO-200')) {
-            return true;
-          }
-        } else {
-          final hasValidMealEntry =
-              mealsMap.values.any((v) => v is Map && v.isNotEmpty) ||
-              daysList.any((v) => v is Map && v.isNotEmpty);
-          if (!hasValidMealEntry) return true;
-        }
-      }
-
-      if (isNeis && method == 'getSchedule') {
-        if (decoded['ok'] == false) return true;
-        final rawEvents = decoded['events'];
-        if (rawEvents is! List) return true;
-        if (origin == 'offline' ||
-            origin == 'error' ||
-            origin == 'fallback' ||
-            origin.isEmpty) {
-          return true;
-        }
-        if (rawEvents.isEmpty && !(origin == 'neis' && resultCode == 'INFO-200')) {
-          return true;
-        }
-      }
-
-      // BDK-R57D-03: `neis.sys.BDM` v2.0.0 answers `getTimetable` with its echo
-      // envelope (no `periods`/`days` list). Fall back to the built-in L0
-      // Comcigan timetable handler for the same reason as `getSchedule`.
-      if (isNeis && method == 'getTimetable') {
-        if (decoded['ok'] == false) return true;
-        final hasPeriods = decoded['periods'] is List;
-        final hasDays = decoded['days'] is List;
-        if (!hasPeriods && !hasDays) return true;
-        if (origin == 'offline' ||
-            origin == 'error' ||
-            origin == 'fallback' ||
-            origin.isEmpty) {
-          return true;
-        }
-      }
-    } else if (isNeis &&
-        (method == 'getMonthMeals' ||
-            method == 'getMeal' ||
-            method == 'getNutrition' ||
-            method == 'getSchedule' ||
-            method == 'getTimetable')) {
       return true;
     }
     return false;
