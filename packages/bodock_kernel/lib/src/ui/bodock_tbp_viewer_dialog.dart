@@ -238,10 +238,11 @@ class BodockTbpBookmark {
       };
 
   static BodockTbpBookmark? fromJson(Map<String, dynamic> json) {
-    final page = (json['page'] as num?)?.toInt() ?? 0;
+    final page = BodockTbpViewerStateData._stateIntValue(json['page']);
     if (page < 1) return null;
     final label = (json['label'] ?? '$page 쪽').toString().trim();
-    final createdAtMs = (json['createdAtMs'] as num?)?.toInt() ?? 0;
+    final createdAtMs =
+        BodockTbpViewerStateData._stateIntValue(json['createdAtMs']);
     return BodockTbpBookmark(
       page: page,
       label: label.isEmpty ? '$page 쪽' : label,
@@ -340,20 +341,21 @@ class BodockTbpHotspot {
 
   static BodockTbpHotspot? fromJson(Map<String, dynamic> json) {
     final id = (json['id'] ?? '').toString().trim();
-    final page = (json['page'] as num?)?.toInt() ?? 1;
+    final page = BodockTbpViewerStateData._stateIntValue(json['page'], fallback: 1);
     final title = (json['title'] ?? json['name'] ?? '').toString().trim();
     final url = (json['url'] ?? json['value'] ?? '').toString().trim();
     if (url.isEmpty) return null;
     final hash = json['pageHash']?.toString().trim();
     final dhash = json['dhash']?.toString().trim();
     final pageDhash64 = json['pageDhash64']?.toString().trim();
-    final rx = (json['rx'] as num?)?.toDouble() ??
-        (json['x'] as num?)?.toDouble();
-    final ry = (json['ry'] as num?)?.toDouble() ??
-        (json['y'] as num?)?.toDouble();
+    final rx = BodockTbpViewerStateData._stateDoubleValue(json['rx']) ??
+        BodockTbpViewerStateData._stateDoubleValue(json['x']);
+    final ry = BodockTbpViewerStateData._stateDoubleValue(json['ry']) ??
+        BodockTbpViewerStateData._stateDoubleValue(json['y']);
     final type = json['type']?.toString().trim();
     final icon = json['icon']?.toString().trim();
-    final createdAtMs = (json['createdAtMs'] as num?)?.toInt() ?? 0;
+    final createdAtMs =
+        BodockTbpViewerStateData._stateIntValue(json['createdAtMs']);
     final safePage = page < 1 ? 1 : page;
     final resolvedTitle = title.isEmpty ? '수업 자료' : title;
     final fallbackId = 'hs_${createdAtMs}_'
@@ -371,7 +373,7 @@ class BodockTbpHotspot {
       icon: (icon != null && icon.isNotEmpty) ? icon : null,
       title: title.isEmpty ? '수업 자료' : title,
       url: url,
-      createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
+      createdAtMs: createdAtMs,
     );
   }
 }
@@ -502,8 +504,35 @@ class BodockTbpViewerStateData {
           'pageTurnMode': pageTurnMode,
       };
 
+  /// BDK-R54-02: persisted TBP annotation JSON can hold numeric strings or
+  /// corrupt values (legacy versions / manual edits). Parse defensively so a
+  /// single bad field never throws out of [fromJson] and makes
+  /// [BodockTbpAnnotationStore.load] discard the whole saved state.
+  static int _stateIntValue(dynamic raw, {int fallback = 0}) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.isFinite ? raw.toInt() : fallback;
+    if (raw is String) {
+      final trimmed = raw.trim();
+      final asInt = int.tryParse(trimmed);
+      if (asInt != null) return asInt;
+      final asDouble = double.tryParse(trimmed);
+      if (asDouble != null && asDouble.isFinite) return asDouble.toInt();
+    }
+    return fallback;
+  }
+
+  static double? _stateDoubleValue(dynamic raw) {
+    if (raw is num) return raw.isFinite ? raw.toDouble() : null;
+    if (raw is String) {
+      final parsed = double.tryParse(raw.trim());
+      return (parsed != null && parsed.isFinite) ? parsed : null;
+    }
+    return null;
+  }
+
   factory BodockTbpViewerStateData.fromJson(Map<String, dynamic> json) {
-    final page = ((json['currentPage'] as num?)?.toInt() ?? 1).clamp(1, 9999);
+    final page =
+        _stateIntValue(json['currentPage'], fallback: 1).clamp(1, 9999);
     final currentDhash = (json['currentDhash'] ?? '').toString().trim();
     final currentPageDhash64 =
         (json['currentPageDhash64'] ?? '').toString().trim();
@@ -717,7 +746,11 @@ class BodockTbpAnnotationStore {
           Map<String, dynamic>.from(decoded),
         );
       }
-    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
+    } catch (err) {
+      debugPrint(
+        '[BodockTbpViewer] state load failed: ${BodockErrorSanitizer.sanitize(err)}',
+      );
+    }
     return const BodockTbpViewerStateData();
   }
 
@@ -725,7 +758,11 @@ class BodockTbpAnnotationStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(storageKeyForUrl(url), jsonEncode(data.toJson()));
-    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
+    } catch (err) {
+      debugPrint(
+        '[BodockTbpViewer] state save failed: ${BodockErrorSanitizer.sanitize(err)}',
+      );
+    }
   }
 }
 

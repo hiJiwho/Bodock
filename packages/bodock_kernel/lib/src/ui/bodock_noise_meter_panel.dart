@@ -6,8 +6,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
+import '../services/bodock_error_sanitizer.dart';
 import 'bodock_noise_audio_stub.dart'
     if (dart.library.js_interop) 'bodock_noise_audio_web.dart';
+
+/// SharedPreferences key used to persist classroom noise meter state.
+const String kBodockNoiseMeterStateKey = 'bodock_noise_meter_state_v1';
 
 class _NoisePreset {
   const _NoisePreset({
@@ -37,7 +41,32 @@ class BodockNoiseMeterPanel extends StatefulWidget {
 }
 
 class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
-  static const String _prefsKey = 'bodock_noise_meter_state_v1';
+  static const String _prefsKey = kBodockNoiseMeterStateKey;
+
+  /// BDK-R54-01: persisted noise state may contain numeric strings or corrupt
+  /// values (legacy versions / manual edits). Parse defensively so one bad
+  /// field never throws out of the restore and drops every other field.
+  static double? _asDoubleValue(dynamic raw) {
+    if (raw is num) return raw.isFinite ? raw.toDouble() : null;
+    if (raw is String) {
+      final parsed = double.tryParse(raw.trim());
+      return (parsed != null && parsed.isFinite) ? parsed : null;
+    }
+    return null;
+  }
+
+  static int? _asIntValue(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.isFinite ? raw.toInt() : null;
+    if (raw is String) {
+      final trimmed = raw.trim();
+      final asInt = int.tryParse(trimmed);
+      if (asInt != null) return asInt;
+      final asDouble = double.tryParse(trimmed);
+      return (asDouble != null && asDouble.isFinite) ? asDouble.toInt() : null;
+    }
+    return null;
+  }
 
   static const List<_NoisePreset> _presets = <_NoisePreset>[
     _NoisePreset(
@@ -102,15 +131,15 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
       if (decoded is! Map) return;
       if (!mounted || _userInteracted) return;
       setState(() {
-        final savedThreshold = (decoded['thresholdDb'] as num?)?.toDouble();
+        final savedThreshold = _asDoubleValue(decoded['thresholdDb']);
         if (savedThreshold != null && savedThreshold.isFinite) {
           _thresholdDb = savedThreshold.clamp(30.0, 100.0);
         }
-        final savedPeak = (decoded['peakDb'] as num?)?.toDouble();
+        final savedPeak = _asDoubleValue(decoded['peakDb']);
         if (savedPeak != null && savedPeak.isFinite) {
           _peakDb = savedPeak.clamp(25.0, 110.0);
         }
-        final savedOver = (decoded['overLimitCount'] as num?)?.toInt();
+        final savedOver = _asIntValue(decoded['overLimitCount']);
         if (savedOver != null && savedOver >= 0) {
           _overLimitCount = savedOver;
         }
@@ -124,7 +153,9 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
         }
       });
     } catch (err) {
-      debugPrint('[BodockNoiseMeterPanel] suppressed error: $err');
+      debugPrint(
+        '[BodockNoiseMeterPanel] restore state failed: ${BodockErrorSanitizer.sanitize(err)}',
+      );
     }
   }
 
@@ -141,7 +172,9 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
         }),
       );
     } catch (err) {
-      debugPrint('[BodockNoiseMeterPanel] suppressed error: $err');
+      debugPrint(
+        '[BodockNoiseMeterPanel] save state failed: ${BodockErrorSanitizer.sanitize(err)}',
+      );
     }
   }
 
