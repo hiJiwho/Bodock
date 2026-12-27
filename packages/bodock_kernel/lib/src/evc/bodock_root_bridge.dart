@@ -1595,6 +1595,28 @@ class BodockRootBridge {
     return diff == 0;
   }
 
+  /// BDK-R57B-08: bridge params arrive as JSON from JS modules, so numeric
+  /// fields may be strings. Parse defensively instead of raw-casting.
+  static double? _parseNullableDoubleValue(dynamic value) {
+    if (value is num) return value.isFinite ? value.toDouble() : null;
+    if (value is String) {
+      final parsed = double.tryParse(value.trim());
+      return (parsed != null && parsed.isFinite) ? parsed : null;
+    }
+    return null;
+  }
+
+  static bool? _parseNullableBoolValue(dynamic value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final lower = value.trim().toLowerCase();
+      if (lower == 'true' || lower == '1') return true;
+      if (lower == 'false' || lower == '0') return false;
+    }
+    return null;
+  }
+
   /// Returns the active 128-bit hex nonce for a bound loopback [port].
   String? loopbackNonceForPort(int port) => _loopbackNonces[port];
 
@@ -2116,9 +2138,9 @@ class BodockRootBridge {
         case 'os.windowOverlay':
           final res = await osWindowOverlay(
             enabled: params['enabled'] == true,
-            opacity: (params['opacity'] as num?)?.toDouble(),
-            alwaysOnTop: params['alwaysOnTop'] as bool?,
-            passThrough: params['passThrough'] as bool?,
+            opacity: _parseNullableDoubleValue(params['opacity']),
+            alwaysOnTop: _parseNullableBoolValue(params['alwaysOnTop']),
+            passThrough: _parseNullableBoolValue(params['passThrough']),
             callerTier: callerTier,
             callerModuleId: callerModuleId,
           );
