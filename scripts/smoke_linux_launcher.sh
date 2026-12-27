@@ -434,7 +434,7 @@ if [ -n "$BUNDLE_SRC" ]; then
     fail "번들 디렉터리가 없습니다: $BUNDLE_SRC"
     finish_and_exit 2
   fi
-  BUNDLE_DIR="$BUNDLE_SRC"
+  BUNDLE_DIR="$(cd "$BUNDLE_SRC" && pwd)"
   pass "번들 디렉터리 사용(bundle 모드): $BUNDLE_DIR"
 else
   if [ -z "$ZIP_PATH" ]; then
