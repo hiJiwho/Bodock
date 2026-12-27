@@ -4778,7 +4778,8 @@ class BodockModuleManager extends ChangeNotifier {
           if (code.length != 6) {
             throw ArgumentError('OTP must be 6 digits');
           }
-          final offset = (params['minuteOffset'] as num?)?.toInt() ?? 0;
+          // BDK-R57B-01: IPC params may carry a numeric string; a raw cast threw.
+          final offset = _parseNullableIntValue(params['minuteOffset']) ?? 0;
           final targetTime = DateTime.now().add(Duration(minutes: offset));
           final m = ((targetTime.minute % 5) + 5) % 5;
           final order = shuffleMap[m];
@@ -5520,7 +5521,9 @@ class BodockModuleManager extends ChangeNotifier {
               BodockClassTaskSync.parseTombstones(params['tombstones']);
           final updatedBy =
               (params['updatedBy'] ?? _userRole).toString().trim();
-          final updatedAt = (params['updatedAt'] as num?)?.toInt();
+          // BDK-R57B-02: setClassTasks updatedAt arrives over IPC; keep a
+          // numeric-string or corrupt value from throwing out of the handler.
+          final updatedAt = _parseNullableIntValue(params['updatedAt']);
           final payload = BodockClassTaskSync.buildRtdbPayload(
             schoolCode: rawSchool,
             classId: rawClassId,
@@ -6578,7 +6581,8 @@ class BodockModuleManager extends ChangeNotifier {
   ) async {
     final nowUtc = _nowUtc();
     final now = nowUtc.toUtc().add(const Duration(hours: 9));
-    final offsetDays = (params['offsetDays'] as num?)?.toInt() ?? 0;
+    // BDK-R57B-03: getMeal offsetDays arrives over IPC.
+    final offsetDays = _parseNullableIntValue(params['offsetDays']) ?? 0;
     final targetDate = now.add(Duration(days: offsetDays));
     final todayYmd = _formatYmd(now);
     final tomorrowYmd = _formatYmd(now.add(const Duration(days: 1)));
@@ -7271,8 +7275,9 @@ class BodockModuleManager extends ChangeNotifier {
     final today = DateTime(now.year, now.month, now.day);
     final rawFrom = params['fromYmd']?.toString().trim() ?? '';
     final rawTo = params['toYmd']?.toString().trim() ?? '';
-    final paramYear = (params['year'] as num?)?.toInt();
-    final paramMonth = (params['month'] as num?)?.toInt();
+    // BDK-R57B-04: getSchedule year/month arrive over IPC.
+    final paramYear = _parseNullableIntValue(params['year']);
+    final paramMonth = _parseNullableIntValue(params['month']);
     final String fromYmd;
     final String toYmd;
     if (rawFrom.length == 8 && rawTo.length == 8) {
@@ -7457,8 +7462,10 @@ class BodockModuleManager extends ChangeNotifier {
   Future<Map<String, dynamic>> _handleGetTimetable(
     Map<String, dynamic> params,
   ) async {
-    final grade = (params['grade'] as num?)?.toInt() ?? _grade;
-    final classNo = (params['classNo'] as num?)?.toInt() ?? _classNo;
+    // BDK-R57B-05: getTimetable grade/classNo/offset/weekday/comciganCode
+    // arrive over IPC; parse before use instead of raw-casting.
+    final grade = _parseNullableIntValue(params['grade']) ?? _grade;
+    final classNo = _parseNullableIntValue(params['classNo']) ?? _classNo;
     if (grade < 1 || grade > 12 || classNo < 1 || classNo > 60) {
       return buildComciganFallbackPayload(
         warning: '올바르지 않은 학년/반 설정입니다 (학년 1~12, 반 1~60).',
@@ -7471,11 +7478,11 @@ class BodockModuleManager extends ChangeNotifier {
         },
       );
     }
-    final offset = (params['offset'] as num?)?.toInt() ?? 0;
+    final offset = _parseNullableIntValue(params['offset']) ?? 0;
     final now = _currentNow();
     final kstNow = _normalizeToKst(now);
     final forceRefresh = params['forceRefresh'] == true;
-    final rawWeekday = (params['weekday'] as num?)?.toInt() ?? kstNow.weekday;
+    final rawWeekday = _parseNullableIntValue(params['weekday']) ?? kstNow.weekday;
     final isWeekend =
         rawWeekday == DateTime.saturday || rawWeekday == DateTime.sunday;
     final weekday = isWeekend ? 1 : rawWeekday.clamp(1, 5);
@@ -7538,7 +7545,7 @@ class BodockModuleManager extends ChangeNotifier {
       };
     }
 
-    var code = (params['comciganCode'] as num?)?.toInt() ?? _comciganCode;
+    var code = _parseNullableIntValue(params['comciganCode']) ?? _comciganCode;
     if (code == 0 && _schoolName.isNotEmpty) {
       code = await _searchComciganSchoolCode(_schoolName);
       if (code > 0) {
@@ -13653,14 +13660,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       final rawList = rawWeekly[key];
       if (rawList is! List) return <Map<String, dynamic>>[];
       return rawList.whereType<Map>().map((item) {
-        final g = (item['grade'] as num?)?.toInt() ?? 0;
-        final c = (item['classNum'] ?? item['classNo']) is num
-            ? ((item['classNum'] ?? item['classNo']) as num).toInt()
-            : 0;
+        // BDK-R57B-06: worker-provided teacher timetable items are JSON;
+        // grade/period may arrive as numeric strings.
+        final g = _parseNullableIntValue(item['grade']) ?? 0;
+        final c = _parseNullableIntValue(item['classNum'] ?? item['classNo']) ?? 0;
         final rawTeacher = item['teacher']?.toString() ?? '';
         final cleanTeacher = _normalizeTeacherName(rawTeacher);
         return <String, dynamic>{
-          'period': (item['period'] as num?)?.toInt() ?? 0,
+          'period': _parseNullableIntValue(item['period']) ?? 0,
           'subject': item['subject']?.toString() ?? '',
           'grade': g,
           'classNum': c,
@@ -14686,7 +14693,8 @@ class _DirectComciganClient {
     required int classNo,
   }) {
     final data = _normalizeComciganMap(rawInput);
-    final bunri = (data['분리'] as num? ?? 100).toInt();
+    // BDK-R57B-07: Comcigan raw JSON may carry numeric strings.
+    final bunri = BodockModuleManager._parseNullableIntValue(data['분리']) ?? 100;
     final rawTeacherList =
         (data['자료446'] ?? data['자료131']) as List<dynamic>? ?? const [];
     final teacherList = rawTeacherList.map((t) => t.toString()).toList();
@@ -14711,7 +14719,8 @@ class _DirectComciganClient {
               ? rawHomeroom[grade] as List<dynamic>
               : const []);
       if (classNo - 1 >= 0 && classNo - 1 < gradeHr.length) {
-        final tIdx = (gradeHr[classNo - 1] as num?)?.toInt() ?? 0;
+        final tIdx =
+            BodockModuleManager._parseNullableIntValue(gradeHr[classNo - 1]) ?? 0;
         if (tIdx >= 0 && tIdx < teacherList.length) {
           homeroomTeacher = teacherList[tIdx].replaceAll('*', '').trim();
         }
