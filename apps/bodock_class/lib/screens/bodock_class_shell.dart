@@ -23,6 +23,7 @@ import '../features/teacher/class_session_panel.dart';
 import '../features/teacher/teacher_home.dart';
 import '../theme/boardest_theme.dart';
 import '../utils/responsive.dart';
+import '../widgets/sys_fallback_diag_card.dart';
 import 'home_screen.dart';
 
 /// Top-level Bodock Launcher shell:
@@ -2074,6 +2075,17 @@ class _BodockClassShellState extends State<BodockClassShell>
                                             Navigator.pop(ctx);
                                             _checkKernelUpdate(silent: false);
                                           },
+                                        ),
+                                      ]),
+
+                                      // 5. 진단 · 텔레메트리
+                                      _buildSettingsCategoryHeader(
+                                        '진단 · 텔레메트리',
+                                        Icons.monitor_heart_outlined,
+                                      ),
+                                      _buildSettingsSectionCard([
+                                        SysFallbackDiagCard(
+                                          syscalls: _manager.syscalls,
                                         ),
                                       ]),
                                     ],
