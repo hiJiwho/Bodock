@@ -93,6 +93,8 @@ class BodockTeacherAuthResult {
   const BodockTeacherAuthResult({
     required this.success,
     this.token = '',
+    this.idToken = '',
+    this.uid = '',
     this.email = '',
     this.teacherName = '',
     this.schoolId = '',
@@ -109,6 +111,13 @@ class BodockTeacherAuthResult {
 
   final bool success;
   final String token;
+
+  /// Firebase ID token of the teacher's real Google account (BDK-R61-01).
+  /// Distinct from [token], which is the Google Drive OAuth access token.
+  final String idToken;
+
+  /// Firebase Auth uid of the teacher's real Google account (BDK-R61-01).
+  final String uid;
   final String email;
   final String teacherName;
   final String schoolId;
@@ -125,6 +134,8 @@ class BodockTeacherAuthResult {
   Map<String, dynamic> toJson() => {
         'success': success,
         'token': token,
+        if (idToken.isNotEmpty) 'idToken': idToken,
+        if (uid.isNotEmpty) 'uid': uid,
         'email': email,
         'teacherName': teacherName,
         'schoolId': schoolId,
@@ -2061,6 +2072,16 @@ class BodockModuleManager extends ChangeNotifier {
   String _schoolCode = '';
   bool _oobeCompleted = false;
 
+  // BDK-R61-01 (G1 B-1): real-account Firebase credentials from the teacher
+  // Google login portal. Kept separate from _teacherDriveToken (Drive OAuth).
+  String _teacherAuthIdToken = '';
+  String _teacherAuthUid = '';
+
+  /// BDK-R61-01: lets tests intercept the external-browser launch and drive
+  /// the real loopback OAuth callback server.
+  @visibleForTesting
+  Future<bool> Function(String url)? teacherOAuthBrowserLauncherOverride;
+
   static const String _passkeyProofSalt = 'bst_passkey_v2_hmac_guard';
   static const List<String> _cloudStandardFolders = [
     'bst-save',
@@ -2201,6 +2222,34 @@ class BodockModuleManager extends ChangeNotifier {
     }
     return null;
   }
+
+  /// BDK-R61-01 (G1 B-1): normalizes a teacher Firebase credential field.
+  /// Only a non-empty trimmed String is accepted; empty/whitespace strings and
+  /// non-String values (Map/num/List/bool) are rejected as `''` instead of
+  /// being stringified into the stored auth session.
+  static String _cleanTeacherAuthCredential(dynamic raw) {
+    if (raw is! String) return '';
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? '' : trimmed;
+  }
+
+  /// BDK-R61-01: extracts `idToken` and `uid` from a teacher OAuth
+  /// callback/popup payload without touching the Drive OAuth `token`.
+  static ({String idToken, String uid}) _parseTeacherAuthCredentials(
+    Map<String, dynamic> payload,
+  ) {
+    return (
+      idToken: _cleanTeacherAuthCredential(payload['idToken']),
+      uid: _cleanTeacherAuthCredential(payload['uid']),
+    );
+  }
+
+  /// Exposed for unit tests (BDK-R61-01): same normalization as callback paths.
+  @visibleForTesting
+  static ({String idToken, String uid}) parseTeacherAuthCredentialsForTest(
+    Map<String, dynamic> payload,
+  ) =>
+      _parseTeacherAuthCredentials(payload);
 
   void setClassroomAuthIdToken(
     String? idToken, {
@@ -2720,6 +2769,15 @@ class BodockModuleManager extends ChangeNotifier {
   int get grade => _grade;
   int get classNo => _classNo;
   String get teacherDriveToken => _teacherDriveToken;
+
+  /// BDK-R61-01 (G1 B-1): Firebase ID token of the teacher's real Google
+  /// account. Use this for RTDB `class_sessions` `?auth=`; it is NOT the
+  /// Google Drive OAuth token ([teacherDriveToken]).
+  String get teacherAuthIdToken => _teacherAuthIdToken;
+
+  /// BDK-R61-01 (G1 B-1): Firebase Auth uid of the teacher's real Google
+  /// account (`teacherUid` in `class_sessions`).
+  String get teacherAuthUid => _teacherAuthUid;
   String get teacherEmail => _teacherEmail;
   String get teacherName => _teacherName;
   bool get dedicatedRoom => _dedicatedRoom;
@@ -3306,6 +3364,8 @@ class BodockModuleManager extends ChangeNotifier {
       'teacherEmail': _teacherEmail,
       'teacherName': _teacherName,
       'teacherId': _teacherId,
+      'teacherAuthIdToken': _teacherAuthIdToken,
+      'teacherAuthUid': _teacherAuthUid,
       'dedicatedRoom': _dedicatedRoom,
       'roomId': _roomId,
       'cafeteriaNum': _cafeteriaNum,
@@ -3670,6 +3730,7 @@ class BodockModuleManager extends ChangeNotifier {
       }
       final email = (payload['email'] ?? '').trim();
       final token = (payload['token'] ?? payload['access_token'] ?? '').trim();
+      final authCreds = _parseTeacherAuthCredentials(payload);
       if (email.isEmpty || token.isEmpty) {
         return const BodockTeacherAuthResult(
           success: false,
@@ -3679,6 +3740,8 @@ class BodockModuleManager extends ChangeNotifier {
       return _applyTeacherOAuthPayload(
         token: token,
         email: email,
+        idToken: authCreds.idToken,
+        uid: authCreds.uid,
         teacherName: (payload['name'] ?? payload['teacherName'] ?? '').trim(),
         schoolId: (payload['schoolId'] ?? '').trim().toLowerCase(),
         schoolName: (payload['schoolName'] ?? '').trim(),
@@ -3704,7 +3767,10 @@ class BodockModuleManager extends ChangeNotifier {
       final oauthState = _randomHex(16);
       final authUrl =
           '$oauthBaseUrl/?target=win&port=${server.port}&state=$oauthState';
-      final launched = await _launchExternalBrowser(authUrl);
+      final launcher = teacherOAuthBrowserLauncherOverride;
+      final launched = launcher != null
+          ? await launcher(authUrl)
+          : await _launchExternalBrowser(authUrl);
       if (!launched) {
         return const BodockTeacherAuthResult(
           success: false,
@@ -3775,6 +3841,7 @@ class BodockModuleManager extends ChangeNotifier {
         }
         final authStatus = (q['auth'] ?? '').trim().toLowerCase();
         final token = (q['token'] ?? q['access_token'] ?? '').trim();
+        final authCreds = _parseTeacherAuthCredentials(q);
         final email = (q['email'] ?? '').trim();
         final teacherName = (q['teacherName'] ?? q['name'] ?? '').trim();
         final schoolId = (q['schoolId'] ?? '').trim().toLowerCase();
@@ -3807,6 +3874,8 @@ class BodockModuleManager extends ChangeNotifier {
               BodockTeacherAuthResult(
                 success: true,
                 token: token,
+                idToken: authCreds.idToken,
+                uid: authCreds.uid,
                 email: email,
                 teacherName: teacherName,
                 schoolId: schoolId,
@@ -3849,6 +3918,8 @@ class BodockModuleManager extends ChangeNotifier {
       return await _applyTeacherOAuthPayload(
         token: result.token,
         email: result.email,
+        idToken: result.idToken,
+        uid: result.uid,
         teacherName: result.teacherName,
         schoolId: result.schoolId,
         schoolName: result.schoolName,
@@ -3876,6 +3947,8 @@ class BodockModuleManager extends ChangeNotifier {
   Future<BodockTeacherAuthResult> _applyTeacherOAuthPayload({
     required String token,
     required String email,
+    dynamic idToken = '',
+    dynamic uid = '',
     String teacherName = '',
     String schoolId = '',
     String schoolName = '',
@@ -3888,6 +3961,12 @@ class BodockModuleManager extends ChangeNotifier {
   }) async {
     _userRole = 'teacher';
     _teacherDriveToken = token;
+    final authCreds = _parseTeacherAuthCredentials(<String, dynamic>{
+      'idToken': idToken,
+      'uid': uid,
+    });
+    _teacherAuthIdToken = authCreds.idToken;
+    _teacherAuthUid = authCreds.uid;
     _teacherEmail = email;
     _teacherName = teacherName;
     // Propagate teacher Google OAuth credentials directly to Google Drive sync.
@@ -3916,6 +3995,8 @@ class BodockModuleManager extends ChangeNotifier {
 
     await _setAuthSessionKv({
       'accessToken': _teacherDriveToken,
+      'idToken': _teacherAuthIdToken,
+      'teacherUid': _teacherAuthUid,
       'email': _teacherEmail,
       'teacherName': _teacherName,
       'teacherId': _teacherId,
@@ -3944,6 +4025,8 @@ class BodockModuleManager extends ChangeNotifier {
     return BodockTeacherAuthResult(
       success: true,
       token: _teacherDriveToken,
+      idToken: _teacherAuthIdToken,
+      uid: _teacherAuthUid,
       email: _teacherEmail,
       teacherName: _teacherName,
       schoolId: _schoolId,
@@ -3957,6 +4040,22 @@ class BodockModuleManager extends ChangeNotifier {
       schoolLookup: lookup,
     );
   }
+
+  /// Test seam for BDK-R61-01: applies a teacher OAuth payload with the same
+  /// credential normalization as the loopback/web callback paths.
+  @visibleForTesting
+  Future<BodockTeacherAuthResult> applyTeacherOAuthPayloadForTest({
+    required String token,
+    required String email,
+    dynamic idToken = '',
+    dynamic uid = '',
+  }) =>
+      _applyTeacherOAuthPayload(
+        token: token,
+        email: email,
+        idToken: idToken,
+        uid: uid,
+      );
 
   /// Opens an external allowed URL in the OS default browser (Windows/Android/macOS/Linux).
   Future<bool> openExternalUrl(String url) => _launchExternalBrowser(url);
@@ -4296,6 +4395,8 @@ class BodockModuleManager extends ChangeNotifier {
     _teacherDriveToken = '';
     _teacherEmail = '';
     _teacherName = '';
+    _teacherAuthIdToken = '';
+    _teacherAuthUid = '';
     _dedicatedRoom = false;
     _roomId = '';
     _cafeteriaNum = '1';
@@ -4488,6 +4589,12 @@ class BodockModuleManager extends ChangeNotifier {
           _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
           _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
           _teacherName = decoded['teacherName']?.toString() ?? '';
+          _teacherAuthIdToken = _cleanTeacherAuthCredential(
+            decoded['teacherAuthIdToken'],
+          );
+          _teacherAuthUid = _cleanTeacherAuthCredential(
+            decoded['teacherAuthUid'],
+          );
           _dedicatedRoom = decoded['dedicatedRoom'] == true;
           _roomId = decoded['roomId']?.toString() ?? '';
           final savedCafeteria = decoded['cafeteriaNum']?.toString().trim() ?? '';
@@ -4601,6 +4708,12 @@ class BodockModuleManager extends ChangeNotifier {
           _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
           _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
           _teacherName = decoded['teacherName']?.toString() ?? '';
+          _teacherAuthIdToken = _cleanTeacherAuthCredential(
+            decoded['teacherAuthIdToken'],
+          );
+          _teacherAuthUid = _cleanTeacherAuthCredential(
+            decoded['teacherAuthUid'],
+          );
           _dedicatedRoom = decoded['dedicatedRoom'] == true;
           _roomId = decoded['roomId']?.toString() ?? '';
           final savedCafeteria = decoded['cafeteriaNum']?.toString().trim() ?? '';
@@ -4656,9 +4769,12 @@ class BodockModuleManager extends ChangeNotifier {
           .trim();
       final cbEmail = (oauthCb?['email'] ?? '').trim();
       if (oauthCb != null && cbEmail.isNotEmpty && cbToken.isNotEmpty) {
+        final cbCreds = _parseTeacherAuthCredentials(oauthCb);
         await _applyTeacherOAuthPayload(
           token: cbToken,
           email: cbEmail,
+          idToken: cbCreds.idToken,
+          uid: cbCreds.uid,
           teacherName: oauthCb['name'] ?? '',
           schoolId: (oauthCb['schoolId'] ?? '').toLowerCase(),
           schoolName: oauthCb['schoolName'] ?? '',
@@ -4809,6 +4925,8 @@ class BodockModuleManager extends ChangeNotifier {
                 (isTeacherSignedIn
                     ? {
                         'accessToken': _teacherDriveToken,
+                        'idToken': _teacherAuthIdToken,
+                        'teacherUid': _teacherAuthUid,
                         'email': _teacherEmail,
                         'teacherName': _teacherName,
                         'teacherId': _teacherId,
@@ -4828,6 +4946,8 @@ class BodockModuleManager extends ChangeNotifier {
           _teacherEmail = '';
           _teacherName = '';
           _teacherId = '';
+          _teacherAuthIdToken = '';
+          _teacherAuthUid = '';
           _cloudDriveToken = null;
           _cloudRefreshToken = null;
           _cloudConnected = false;

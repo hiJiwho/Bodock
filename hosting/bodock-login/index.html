@@ -633,6 +633,7 @@
         cb.searchParams.set('role', 'teacher');
         if (activeState) cb.searchParams.set('state', activeState);
         if (payload.idToken) cb.searchParams.set('idToken', payload.idToken);
+        if (payload.uid) cb.searchParams.set('uid', payload.uid);
         if (payload.teacherId) cb.searchParams.set('teacherId', payload.teacherId);
         if (payload.schoolId) cb.searchParams.set('schoolId', payload.schoolId);
         if (payload.schoolName) cb.searchParams.set('schoolName', payload.schoolName);
@@ -663,6 +664,7 @@
             accessToken: payload.token,
             access_token: payload.token,
             idToken: payload.idToken || '',
+            uid: payload.uid || '',
             role: 'teacher',
             name: payload.name,
             email: payload.email,
@@ -696,6 +698,7 @@
       hashParams.set('name', payload.name);
       hashParams.set('email', payload.email);
       if (payload.idToken) hashParams.set('idToken', payload.idToken);
+      if (payload.uid) hashParams.set('uid', payload.uid);
       if (payload.teacherId) hashParams.set('teacherId', payload.teacherId);
       if (payload.schoolId) hashParams.set('schoolId', payload.schoolId);
       if (payload.schoolName) hashParams.set('schoolName', payload.schoolName);
@@ -783,6 +786,7 @@
       await completeRedirect({
         token: accessToken,
         idToken,
+        uid,
         name,
         email,
         teacherId,
