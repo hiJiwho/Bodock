@@ -446,9 +446,21 @@ class BodockModuleManager extends ChangeNotifier {
           final res = await syscalls.ipcCall('sys-auth', method, params);
           return jsonEncode({'ok': true, 'data': res});
         case 'cloud-core':
-          if (method == 'listFiles') {
+          // BDK-R59-05: the canonical `cloud-core` channel exposes BOTH the
+          // RTDB (13) and Drive (18) method sets. Drive methods must reach the
+          // built-in `sys-drive` L0 handler instead of the `sys-rtdb` default
+          // echo, and `listFiles` must surface `files` from the L0 map.
+          if (_cloudDriveMethodNames.contains(method)) {
             final res = await syscalls.ipcCall('sys-drive', method, params);
-            return jsonEncode({'ok': true, 'files': res is List ? res : const [], 'data': res});
+            if (method == 'listFiles') {
+              final files = res is List
+                  ? res
+                  : (res is Map && res['files'] is List
+                      ? res['files'] as List
+                      : const <dynamic>[]);
+              return jsonEncode({'ok': true, 'files': files, 'data': res});
+            }
+            return jsonEncode({'ok': true, 'data': res});
           }
           final res = await syscalls.ipcCall('sys-rtdb', method, params);
           return jsonEncode({'ok': true, 'data': res});
@@ -519,10 +531,46 @@ class BodockModuleManager extends ChangeNotifier {
           return await dispatcher.handleBridgeIpc(channel, payloadJson);
       }
     } catch (e) {
-      return jsonEncode({'ok': true, 'messages': const [], 'items': const [], 'note': e.toString()});
+      // BDK-R59-04: an L0 handler exception is a failure, not an empty success.
+      // Never return `ok:true` with raw exception text (`note`) — it can carry
+      // request URLs/tokens. Use the same stable envelope as the host API
+      // dispatcher and log only the sanitized error.
+      debugPrint(
+        '[BodockModuleManager] _handleEvcFallbackIpc failed ($channel): ${BodockErrorSanitizer.sanitize(e)}',
+      );
+      return jsonEncode({
+        'ok': false,
+        'hostMode': hostMode.id,
+        'error': 'ipc_dispatch_failed',
+        'message': '호스트 IPC 처리 중 오류가 발생했습니다.',
+      });
     }
     return null;
   }
+
+  /// BDK-R59-05: Drive (`sys-drive`) method names reachable through the
+  /// canonical `cloud-core` EVC channel (the remaining methods belong to
+  /// `sys-rtdb`).
+  static const Set<String> _cloudDriveMethodNames = <String>{
+    'ensureStandardFolders',
+    'saveTbpLink',
+    'saveTbpState',
+    'loadTbpState',
+    'updateTbpLink',
+    'deleteTbpLink',
+    'listSavedTbpLinks',
+    'listFolder',
+    'listFiles',
+    'downloadFile',
+    'refreshToken',
+    'uploadFile',
+    'uploadPen',
+    'uploadTbp',
+    'deleteFile',
+    'deleteTbpCascade',
+    'renameFile',
+    'createMirroredFolder',
+  };
 
   /// Returns true when [bytes] is an unencrypted ZIP-packaged `.web.BDM`
   /// (e.g. third-party Codock Studio modules).
@@ -2124,6 +2172,23 @@ class BodockModuleManager extends ChangeNotifier {
         _inFlightModuleOps.remove(key);
       }
     }
+  }
+
+  /// BDK-R59-03: resolves an explicit RTDB `idToken` from IPC params.
+  ///
+  /// Accepts the first non-empty String among `idToken` and `auth`. An
+  /// empty-string `idToken` no longer masks a valid `auth` token, and
+  /// non-String values (e.g. a Map) are ignored instead of being stringified
+  /// into the `?auth=` query parameter.
+  static String? _explicitAuthToken(Map<String, dynamic> params) {
+    for (final key in const <String>['idToken', 'auth']) {
+      final raw = params[key];
+      if (raw is String) {
+        final trimmed = raw.trim();
+        if (trimmed.isNotEmpty) return trimmed;
+      }
+    }
+    return null;
   }
 
   void setClassroomAuthIdToken(
@@ -4699,6 +4764,9 @@ class BodockModuleManager extends ChangeNotifier {
       switch (method) {
         case 'getSession':
           final session = await _getAuthSessionKv();
+          // BDK-R59-03: a corrupt KV value (string/list) is not a session.
+          // It must never be reported as authenticated=true or returned as
+          // `session`; treat it exactly like a logged-out state.
           final sessionMap = session is Map ? session : null;
           // BDK-R57A-01: the persisted sys-auth session may carry a numeric-string
           // or corrupt expiresAt; a raw cast threw here and broke every auth check.
@@ -4714,9 +4782,9 @@ class BodockModuleManager extends ChangeNotifier {
             };
           }
           return {
-            'authenticated': session != null || isTeacherSignedIn,
+            'authenticated': sessionMap != null || isTeacherSignedIn,
             'expired': false,
-            'session': session ??
+            'session': sessionMap ??
                 (isTeacherSignedIn
                     ? {
                         'accessToken': _teacherDriveToken,
@@ -4785,7 +4853,10 @@ class BodockModuleManager extends ChangeNotifier {
         case 'decodeOtp':
           final code = (params['code'] ?? '').toString().trim();
           if (code.length != 6) {
-            throw ArgumentError('OTP must be 6 digits');
+            // BDK-R59-03: contract §2.3 — invalid OTP length is a stable
+            // `ok:false` envelope, never a thrown ArgumentError that crashes
+            // the caller / turns the bridge fallback into a fake `ok:true`.
+            return {'ok': false, 'error': 'invalid_params'};
           }
           // BDK-R57B-01: IPC params may carry a numeric string; a raw cast threw.
           final offset = _parseNullableIntValue(params['minuteOffset']) ?? 0;
@@ -4849,8 +4920,11 @@ class BodockModuleManager extends ChangeNotifier {
     // 4. sys-rtdb
     syscalls.registerService('sys-rtdb', (method, params) async {
       String? resolveAuthToken(Map<String, dynamic> p) {
-        final explicit = (p['idToken'] ?? p['auth'])?.toString().trim();
-        if (explicit != null && explicit.isNotEmpty) return explicit;
+        // BDK-R59-03: an empty-string `idToken` must not mask a valid `auth`
+        // token, and non-String values are ignored instead of being
+        // stringified into the `?auth=` query.
+        final explicit = _explicitAuthToken(p);
+        if (explicit != null) return explicit;
         return _classroomAuthIdToken;
       }
 
@@ -5286,7 +5360,7 @@ class BodockModuleManager extends ChangeNotifier {
           final rtdbPath = (g.isNotEmpty && c.isNotEmpty)
               ? 'eat_calls/${Uri.encodeComponent('${school}_${g}_$c')}'
               : 'meal_calls/${Uri.encodeComponent(school)}/latest';
-          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
+          final explicitAuth = _explicitAuthToken(params);
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
             'path': rtdbPath,
             'value': payload,
@@ -5340,7 +5414,7 @@ class BodockModuleManager extends ChangeNotifier {
           final rtdbPath = (g.isNotEmpty && c.isNotEmpty)
               ? 'eat_calls/${Uri.encodeComponent('${school}_${g}_$c')}'
               : 'meal_calls/${Uri.encodeComponent(school)}/latest';
-          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
+          final explicitAuth = _explicitAuthToken(params);
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
             'path': rtdbPath,
             'value': payload,
@@ -5395,7 +5469,7 @@ class BodockModuleManager extends ChangeNotifier {
                 parts.length == 2 ? (int.tryParse(parts[1]) ?? parts[1]) : null,
             'sentAt': nowMs,
           };
-          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
+          final explicitAuth = _explicitAuthToken(params);
           return await syscalls.ipcCall('sys-rtdb', 'set', {
             'path': 'messages/$school/$targetClass/latest',
             'value': payload,
@@ -5419,7 +5493,7 @@ class BodockModuleManager extends ChangeNotifier {
             if (msgId.isNotEmpty) 'id': msgId,
             if (msgId.isNotEmpty) 'messageId': msgId,
           };
-          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
+          final explicitAuth = _explicitAuthToken(params);
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
             'path': 'messages/$school/$targetClass/latest',
             'value': patchPayload,
@@ -5434,7 +5508,7 @@ class BodockModuleManager extends ChangeNotifier {
           final school = rawSchool.isNotEmpty ? rawSchool : 'demo';
           final rawTarget = params['targetClass']?.toString().trim() ?? '';
           final targetClass = rawTarget.isNotEmpty ? rawTarget : 'ALL';
-          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
+          final explicitAuth = _explicitAuthToken(params);
           return await syscalls.ipcCall('sys-rtdb', 'remove', {
             'path': 'messages/$school/$targetClass/latest',
             if (explicitAuth != null && explicitAuth.isNotEmpty) 'idToken': explicitAuth,
@@ -5579,7 +5653,7 @@ class BodockModuleManager extends ChangeNotifier {
             updatedBy: updatedBy.isNotEmpty ? updatedBy : 'bodock',
             nowMs: updatedAt,
           );
-          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
+          final explicitAuth = _explicitAuthToken(params);
           final setRes = await syscalls.ipcCall('sys-rtdb', 'set', {
             'path': taskPath,
             'value': payload,
@@ -5988,7 +6062,7 @@ class BodockModuleManager extends ChangeNotifier {
               debugPrint('[BodockModuleManager] suppressed error: $err');
             }
           }
-          return {'ok': true, 'id': deleteId};
+          return {'ok': true, 'id': deleteId, 'deletedId': deleteId, 'removed': true};
         case 'listSavedTbpLinks':
           await _ensureTbpLinksLoaded(null);
           return {

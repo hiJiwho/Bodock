@@ -93,6 +93,20 @@ class BodockSysBdmFallbackReason {
 
   /// NEIS response was not a JSON object.
   static const String neisNonMap = 'neis_non_map';
+
+  /// BDK-R59-01: Root-Bridge IPC handler did not return within
+  /// [BodockSyscalls.evcIpcTimeout] (stuck bridge handler).
+  static const String bridgeTimeout = 'bridge_timeout';
+
+  /// BDK-R59-01: `.sys.BDM` `handleIpc` did not return within
+  /// [BodockSyscalls.evcIpcTimeout] (stuck network call or unresolved Future
+  /// inside the module).
+  static const String moduleTimeout = 'module_timeout';
+
+  /// BDK-R59-02: a strict-object P0 system module (`auth`, `school`,
+  /// `timetable`) returned a non-object payload (bare string, list, number)
+  /// instead of a JSON object envelope.
+  static const String nonMapResponse = 'non_map_response';
 }
 
 /// BDK-R58-01: one aggregated row of `.sys.BDM` fallback diagnostics.
@@ -154,10 +168,21 @@ class BodockSyscalls {
     this.onOpenDeepLink,
     BodockEvcRuntime? evcRuntime,
     DateTime Function()? utcNow,
+    Duration? evcIpcTimeout,
   })  : _evcRuntime = evcRuntime,
-        _utcNow = utcNow ?? _systemUtcNow;
+        _utcNow = utcNow ?? _systemUtcNow,
+        evcIpcTimeout = evcIpcTimeout ?? defaultEvcIpcTimeout;
 
   static DateTime _systemUtcNow() => DateTime.now().toUtc();
+
+  /// BDK-R59-01: default upper bound for a single Root-Bridge / `.sys.BDM`
+  /// IPC call before [ipcCall] records a timeout reason and falls back to the
+  /// built-in L0 handler. Generous enough for the P0 module contract's
+  /// 15-second HTTP timeout plus one retry.
+  static const Duration defaultEvcIpcTimeout = Duration(seconds: 30);
+
+  /// BDK-R59-01: per-call Root-Bridge / `.sys.BDM` IPC timeout budget.
+  final Duration evcIpcTimeout;
 
   /// BDK-R58-01: upper bound on distinct (moduleId, method, reason) diagnostic
   /// rows kept in memory so a misbehaving module cannot grow the table without
@@ -343,7 +368,11 @@ class BodockSyscalls {
           final channel = '$alias.$cleanMethod';
           if (rt.bridge.hasIpc(channel)) {
             try {
-              final raw = await rt.bridge.callIpc(channel, jsonEncode(params));
+              // BDK-R59-01: bound a stuck bridge handler so the P0 call still
+              // falls through to the built-in L0 handler.
+              final raw = await rt.bridge
+                  .callIpc(channel, jsonEncode(params))
+                  .timeout(evcIpcTimeout);
               final decoded = _tryDecodeJson(raw);
               final reason =
                   _sysBdmFallbackReason(cleanService, cleanMethod, decoded);
@@ -357,6 +386,13 @@ class BodockSyscalls {
               } else {
                 return decoded;
               }
+            } on TimeoutException {
+              _logSysBdmFallback(
+                source: 'Bridge IPC "$channel"',
+                moduleId: alias,
+                method: cleanMethod,
+                reason: BodockSysBdmFallbackReason.bridgeTimeout,
+              );
             } catch (_) {
               // BDK-R58-01: never record or print the exception text — it may
               // echo request payloads or tokens. The reason code is enough.
@@ -381,11 +417,16 @@ class BodockSyscalls {
           final invokeMethod = cleanMethod.isNotEmpty ? cleanMethod : method;
           final source = '.sys.BDM "$installedSysId.$invokeMethod"';
           try {
-            final res = await rt.invokeModuleIpc(
-              installedSysId,
-              invokeMethod,
-              params,
-            );
+            // BDK-R59-01: a `.sys.BDM` `handleIpc` that never completes (e.g.
+            // a network call without a timeout, or an unresolved Future) must
+            // not hang the P0 call forever — time out and use built-in L0.
+            final res = await rt
+                .invokeModuleIpc(
+                  installedSysId,
+                  invokeMethod,
+                  params,
+                )
+                .timeout(evcIpcTimeout);
             if (!res.ok) {
               _logSysBdmFallback(
                 source: '$source${res.rolledBack ? ' (rolledBack)' : ''}',
@@ -417,6 +458,13 @@ class BodockSyscalls {
                 return val;
               }
             }
+          } on TimeoutException {
+            _logSysBdmFallback(
+              source: source,
+              moduleId: installedSysId,
+              method: invokeMethod,
+              reason: BodockSysBdmFallbackReason.moduleTimeout,
+            );
           } catch (_) {
             // BDK-R58-01: exception text can embed payload data; log the code only.
             _logSysBdmFallback(
@@ -458,6 +506,8 @@ class BodockSyscalls {
       return BodockSysBdmFallbackReason.emptyString;
     }
     final isNeis = BodockModuleIds.aliasesFor(serviceId).contains('neis');
+    final canonicalService =
+        BodockModuleIds.canonicalize(serviceId).toLowerCase();
 
     if (decoded is Map) {
       if (_isFalsyOk(decoded['ok'])) return BodockSysBdmFallbackReason.okFalse;
@@ -614,9 +664,23 @@ class BodockSyscalls {
             method == 'getSchedule' ||
             method == 'getTimetable')) {
       return BodockSysBdmFallbackReason.neisNonMap;
+    } else if (_strictMapResponseModules.contains(canonicalService)) {
+      // BDK-R59-02: `auth`/`school`/`timetable` methods always answer a JSON
+      // object. A bare string/list/number (e.g. a raw error string or `[1,2]`)
+      // is a broken contract and must not be adopted in place of L0.
+      return BodockSysBdmFallbackReason.nonMapResponse;
     }
     return null;
   }
+
+  /// BDK-R59-02: P0 system modules whose every IPC method returns a JSON object
+  /// envelope. `cloud-core` (`sys-rtdb.get`) is intentionally excluded because
+  /// raw RTDB values may be lists or primitives.
+  static const Set<String> _strictMapResponseModules = <String>{
+    'auth',
+    'school',
+    'timetable',
+  };
 
   /// `origin` values that mark a response as a stub/mock payload.
   static const Set<String> _stubOrigins = <String>{
