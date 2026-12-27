@@ -953,6 +953,11 @@ class BodockEvcRuntime {
   }
 
   /// Invokes `handleIpc(method, payloadJson)` inside an installed `.sys.BDM` module.
+  ///
+  /// BDK-R57C-01: an `async` `handleIpc` returns a [Future] and compiled
+  /// dart_eval string results arrive as `$String` (`$Value`) wrappers. Await and
+  /// unwrap them here so [BodockSyscalls.ipcCall] can inspect a plain
+  /// `String`/`Map`/`List` result (e.g. JSON-decode it and reject stub echoes).
   Future<BodockEvcExecResult> invokeModuleIpc(
     String moduleId,
     String method,
@@ -961,7 +966,7 @@ class BodockEvcRuntime {
   }) async {
     final resolvedId = resolveInstalledModuleId(moduleId) ?? moduleId;
     final pkgName = resolvedId.replaceAll('-', '_');
-    return executeFunction(
+    final res = await executeFunction(
       moduleId: resolvedId,
       libraryUri: libraryUri ?? 'package:$pkgName/main.dart',
       functionName: 'handleIpc',
@@ -969,6 +974,15 @@ class BodockEvcRuntime {
         'method': method,
         'payloadJson': jsonEncode(params),
       },
+    );
+    if (!res.ok) return res;
+    var value = res.value;
+    if (value is Future) value = await value;
+    if (value is $Value) value = value.$value;
+    return BodockEvcExecResult(
+      ok: true,
+      value: value,
+      rolledBack: res.rolledBack,
     );
   }
 

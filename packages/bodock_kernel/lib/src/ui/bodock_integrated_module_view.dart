@@ -958,6 +958,7 @@ class _BodockIntegratedModuleViewState
     }
 
     var syncedRtdb = false;
+    String? mealCallFailure;
     try {
       await widget.manager.syscalls.kvSet(
         'sys-school',
@@ -983,6 +984,18 @@ class _BodockIntegratedModuleViewState
       );
       if (res is Map && res['ok'] == true && res['offlineCached'] != true) {
         syncedRtdb = true;
+      } else if (res is Map) {
+        // BDK-R57C-05: keep the local record, but surface why RTDB sync failed.
+        final rawErr = res['error']?.toString() ??
+            (res['status'] != null ? 'HTTP ${res['status']}' : null);
+        mealCallFailure = BodockErrorSanitizer.sanitize(
+          (rawErr != null && rawErr.trim().isNotEmpty)
+              ? rawErr
+              : 'ipc_not_ok',
+        );
+      } else {
+        // A non-Map IPC answer (e.g. a stub echo) is not a success.
+        mealCallFailure = 'unexpected_ipc_response:${res.runtimeType}';
       }
     } catch (e) {
       // Offline or RTDB unconfigured: persist locally cleanly.
@@ -1016,10 +1029,12 @@ class _BodockIntegratedModuleViewState
     if (mounted) {
       setState(() {
         _sendingMealCall = false;
-        _statusRequiresRetry = false;
+        _statusRequiresRetry = !syncedRtdb && mealCallFailure != null;
         _statusMessage = syncedRtdb
             ? '$grade학년 $classNo반 급식실 이동 호출을 실시간 전송했습니다.'
-            : '$grade학년 $classNo반 급식실 이동 호출을 전송했습니다.';
+            : (mealCallFailure != null
+                ? '급식 호출을 실시간 전송하지 못해 이 기기에만 기록했습니다 ($mealCallFailure).'
+                : '$grade학년 $classNo반 급식실 이동 호출을 전송했습니다.');
       });
     }
   }
@@ -5958,7 +5973,7 @@ class _BodockIntegratedModuleViewState
         final rawErr = res is Map
             ? (res['error']?.toString() ??
                 (res['status'] != null ? 'HTTP ${res['status']}' : null))
-            : null;
+            : 'unexpected_ipc_response';
         final errText = bodockSanitizeDisplayText(
           rawErr != null
               ? '쪽지 전송에 실패했습니다 (${BodockErrorSanitizer.sanitize(rawErr)}).'

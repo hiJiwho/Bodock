@@ -208,6 +208,14 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
     try {
       await _manager.loadLocalStateForSubWindow(roleOverride: widget.args.role);
 
+      // BDK-R57C-03: a sub-window owns a separate BodockModuleManager that
+      // never passes through the main shell's classroom auth bootstrap. Acquire
+      // the hidden classroom idToken up-front (teacher & class roles) so
+      // MsgDock/MealCallDock RTDB writes carry ?auth= from the first attempt.
+      if (_manager.schoolId.trim().isNotEmpty) {
+        unawaited(_manager.ensureClassroomAuthIdToken());
+      }
+
       final canonicalId = widget.args.canonicalModuleId.trim();
       if (canonicalId.isEmpty) {
         if (!mounted) return;

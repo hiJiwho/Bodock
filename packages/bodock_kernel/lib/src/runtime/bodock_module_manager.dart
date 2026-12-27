@@ -2191,7 +2191,10 @@ class BodockModuleManager extends ChangeNotifier {
       return existing;
     }
 
-    final apiKey = (firebaseApiKey ?? kBodockFirebaseApiKey).trim();
+    final apiKey = (firebaseApiKey ??
+            classroomAuthFirebaseApiKeyOverride ??
+            kBodockFirebaseApiKey)
+        .trim();
     if (_disposed || apiKey.isEmpty || cleanSchoolId.isEmpty) return null;
 
     if (identityService == null && _classroomAuthInFlight != null) {
@@ -2443,6 +2446,12 @@ class BodockModuleManager extends ChangeNotifier {
   void configureClassroomAlertHttpClientForTest(http.Client? client) {
     _classroomAlertHttpClientOverride = client;
   }
+
+  /// BDK-R57C-03: test-only Firebase Web API key override for
+  /// [ensureClassroomAuthIdToken] (compile-time `kBodockFirebaseApiKey` is empty
+  /// under plain `flutter test`).
+  @visibleForTesting
+  String? classroomAuthFirebaseApiKeyOverride;
   final Set<String> _rtdbUnauthorizedPaths = {};
   bool _rtdbAuthErrorLogged = false;
   bool _sysRtdbAuthBlocked = false;
@@ -4853,6 +4862,23 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
 
+      /// BDK-R57C-03: teacher-role and sub-window managers hold no hidden
+      /// classroom `idToken` until their first write. Acquire one up-front
+      /// (best-effort) so the initial PUT/PATCH/DELETE already carries `?auth=`.
+      Future<void> ensureWriteAuthToken() async {
+        final existing = resolveAuthToken(params);
+        if (existing != null && existing.isNotEmpty) return;
+        await ensureClassroomAuthIdToken();
+      }
+
+      /// BDK-R57C-03: explicit diagnostic code when an authenticated write is
+      /// still rejected with 401/403 after the single forced refresh attempt.
+      String authWriteErrorCode({required bool refreshSucceeded}) {
+        if (refreshSucceeded) return 'auth_denied';
+        final code = (_classroomAuthErrorCode ?? '').trim();
+        return 'auth_token_unavailable:${code.isNotEmpty ? code : 'NO_TOKEN'}';
+      }
+
       switch (method) {
         case 'get':
           final path = params['path']?.toString() ?? '';
@@ -4910,6 +4936,7 @@ class BodockModuleManager extends ChangeNotifier {
           final path = params['path']?.toString() ?? '';
           final value = params['value'];
           final authGen = _classroomAuthGeneration;
+          await ensureWriteAuthToken();
           await syscalls.kvSet('sys-rtdb', 'rtdb_cache_$path', {
             'ts': DateTime.now().millisecondsSinceEpoch,
             'data': value,
@@ -4925,12 +4952,14 @@ class BodockModuleManager extends ChangeNotifier {
               return {'ok': false, 'staleSession': true, 'status': 0};
             }
             var status = resp['status'] as int? ?? 500;
+            var authRefreshSucceeded = false;
             if (status == 401 || status == 403) {
               final refreshed = await ensureClassroomAuthIdToken(forceRefresh: true);
               if (_disposed || authGen != _classroomAuthGeneration) {
                 return {'ok': false, 'staleSession': true, 'status': 0};
               }
               if (refreshed != null && refreshed.isNotEmpty) {
+                authRefreshSucceeded = true;
                 resp = await syscalls.netFetch(
                   rtdbUrl(path, authToken: refreshed),
                   method: 'PUT',
@@ -4970,6 +4999,10 @@ class BodockModuleManager extends ChangeNotifier {
                 'status': status,
                 'queued': shouldQueue,
                 if (status == 401 || status == 403) 'authBlocked': true,
+                if (status == 401 || status == 403)
+                  'error': authWriteErrorCode(
+                    refreshSucceeded: authRefreshSucceeded,
+                  ),
               };
             }
             return {'ok': false, 'status': status};
@@ -4985,6 +5018,7 @@ class BodockModuleManager extends ChangeNotifier {
           final patchAuthGen = _classroomAuthGeneration;
           final path = params['path']?.toString() ?? '';
           final value = params['value'];
+          await ensureWriteAuthToken();
           await syscalls.kvSet('sys-rtdb', 'rtdb_cache_$path', {
             'ts': DateTime.now().millisecondsSinceEpoch,
             'data': value,
@@ -5003,12 +5037,14 @@ class BodockModuleManager extends ChangeNotifier {
               return {'ok': false, 'staleSession': true, 'status': 0};
             }
             var status = resp['status'] as int? ?? 500;
+            var authRefreshSucceeded = false;
             if (status == 401 || status == 403) {
               final refreshed = await ensureClassroomAuthIdToken(forceRefresh: true);
               if (_disposed || patchAuthGen != _classroomAuthGeneration) {
                 return {'ok': false, 'staleSession': true, 'status': 0};
               }
               if (refreshed != null && refreshed.isNotEmpty) {
+                authRefreshSucceeded = true;
                 resp = await syscalls.netFetch(
                   rtdbUrl(path, authToken: refreshed),
                   method: 'PATCH',
@@ -5052,6 +5088,10 @@ class BodockModuleManager extends ChangeNotifier {
                 'status': status,
                 'queued': shouldQueue,
                 if (status == 401 || status == 403) 'authBlocked': true,
+                if (status == 401 || status == 403)
+                  'error': authWriteErrorCode(
+                    refreshSucceeded: authRefreshSucceeded,
+                  ),
               };
             }
             return {'ok': false, 'status': status};
@@ -5066,6 +5106,7 @@ class BodockModuleManager extends ChangeNotifier {
         case 'remove':
           final removeAuthGen = _classroomAuthGeneration;
           final path = params['path']?.toString() ?? '';
+          await ensureWriteAuthToken();
           await syscalls.kvRemove('sys-rtdb', 'rtdb_cache_$path');
           if (_disposed || removeAuthGen != _classroomAuthGeneration) {
             return {'ok': false, 'staleSession': true, 'status': 0};
@@ -5077,12 +5118,14 @@ class BodockModuleManager extends ChangeNotifier {
               return {'ok': false, 'staleSession': true, 'status': 0};
             }
             var status = resp['status'] as int? ?? 500;
+            var authRefreshSucceeded = false;
             if (status == 401 || status == 403) {
               final refreshed = await ensureClassroomAuthIdToken(forceRefresh: true);
               if (_disposed || removeAuthGen != _classroomAuthGeneration) {
                 return {'ok': false, 'staleSession': true, 'status': 0};
               }
               if (refreshed != null && refreshed.isNotEmpty) {
+                authRefreshSucceeded = true;
                 resp = await syscalls.netFetch(
                   rtdbUrl(path, authToken: refreshed),
                   method: 'DELETE',
@@ -5120,6 +5163,10 @@ class BodockModuleManager extends ChangeNotifier {
                 'status': status,
                 'queued': shouldQueue,
                 if (status == 401 || status == 403) 'authBlocked': true,
+                if (status == 401 || status == 403)
+                  'error': authWriteErrorCode(
+                    refreshSucceeded: authRefreshSucceeded,
+                  ),
               };
             }
             return {'ok': false, 'status': status};
