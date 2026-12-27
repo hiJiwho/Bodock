@@ -297,7 +297,10 @@ class _BodockClassShellState extends State<BodockClassShell>
       if (_ready) {
         unawaited(_manager.reloadMemoStorageAndNotify());
       }
-      if (_ready && _manager.userRole == 'class') {
+      if (_ready &&
+          (_manager.userRole == 'class' || _manager.userRole == 'teacher')) {
+        // BDK-R57C-03: teacher devices also write class messages / meal calls
+        // to RTDB, so keep a hidden classroom idToken fresh on resume too.
         unawaited(_manager.ensureClassroomAuthIdToken());
       }
       if (!kIsWeb &&
@@ -374,6 +377,16 @@ class _BodockClassShellState extends State<BodockClassShell>
       }
     } else {
       _manager.stopClassroomAlertPolling();
+      if (_ready &&
+          _manager.userRole == 'teacher' &&
+          _manager.schoolId.trim().isNotEmpty) {
+        // BDK-R57C-03: teacher-role devices never pre-acquired the hidden
+        // classroom Firebase Auth idToken, so MsgDock/MealCallDock writes
+        // went out unauthenticated and hit HTTP 401 on RTDB writes.
+        unawaited(
+          _manager.ensureClassroomAuthIdToken(firebaseApiKey: firebaseApiKey),
+        );
+      }
     }
     if (_ready && _manager.isClassTasksSyncConfigured) {
       _manager.startClassTasksSync();

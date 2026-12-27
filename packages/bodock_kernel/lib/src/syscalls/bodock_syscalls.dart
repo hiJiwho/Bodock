@@ -191,6 +191,7 @@ class BodockSyscalls {
   static const Set<String> _genericStubEnvelopeKeys = <String>{
     'ok',
     'service',
+    'module',
     'method',
     'version',
     'message',
@@ -214,6 +215,8 @@ class BodockSyscalls {
     dynamic decoded,
   ) {
     if (decoded == null) return true;
+    // BDK-R57C-01: an unawaited async result is never an authoritative answer.
+    if (decoded is Future) return true;
     if (decoded is String && decoded.trim().isEmpty) return true;
     final isNeis = BodockModuleIds.aliasesFor(serviceId).contains('neis');
 
@@ -237,7 +240,8 @@ class BodockSyscalls {
       if (resultCode.startsWith('ERROR-')) return true;
 
       // Reject generic echo stubs like `{ok: true, service: 'sys-cloud', method: '...'}`
-      // that carry no domain payload keys so built-in L0 handlers still execute.
+      // or the store `cloud-core.sys.BDM` stub `{ok: true, module: 'cloud-core', method: '...'}`
+      // (BDK-R57C-02) that carry no domain payload keys so built-in L0 handlers still execute.
       if (decoded.isNotEmpty &&
           decoded.keys.every(
             (k) => _genericStubEnvelopeKeys.contains(k.toString()),
