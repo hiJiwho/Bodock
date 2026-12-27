@@ -1,4 +1,4 @@
-name: Build & Release Bo-dock (Android, Windows, macOS)
+name: Build & Release Bo-dock (Android, Windows, macOS, Linux)
 
 on:
   push:
@@ -240,6 +240,93 @@ jobs:
           path: standalone-web-assets/bodock-standalone-web.zip
           if-no-files-found: error
 
+  build-linux:
+    needs: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb xdotool
+      - name: Ensure Linux desktop runner scaffolding (bodock_class)
+        working-directory: apps/bodock_class
+        run: |
+          set -euo pipefail
+          flutter config --enable-linux-desktop
+          if [ ! -f linux/CMakeLists.txt ]; then
+            flutter create --platforms=linux --org com.launcher3 --project-name bodock_class .
+          fi
+          # Keep the Bo-dock window title on the Linux runner (template uses the project name).
+          sed -i 's/"bodock_class"/"Bo-dock"/g' linux/runner/my_application.cc
+          grep -q '"Bo-dock"' linux/runner/my_application.cc
+      - name: Build Bo-dock Launcher Linux
+        working-directory: apps/bodock_class
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build linux --release --no-tree-shake-icons --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
+          test -s build/linux/x64/release/bundle/bodock_class
+      - name: Smoke-run Linux bundle under Xvfb (ldd + window + crash check)
+        run: |
+          set -euo pipefail
+          BUNDLE="apps/bodock_class/build/linux/x64/release/bundle"
+          # scripts/smoke_linux_launcher.sh starts Xvfb itself (DISPLAY=:N) and
+          # passes that same DISPLAY to the app and to xdotool. xvfb-run only
+          # exports DISPLAY to its child process, so an xdotool search run
+          # outside xvfb-run failed with "Cannot open display".
+          bash -n scripts/smoke_linux_launcher.sh
+          bash scripts/smoke_linux_launcher.sh --bundle "$BUNDLE" --exe-name bodock_class --window-title "Bo-dock"
+      - name: Package Linux Launcher ZIP
+        run: |
+          set -euo pipefail
+          BUNDLE="apps/bodock_class/build/linux/x64/release/bundle"
+          mkdir -p release-assets
+          (cd "$BUNDLE" && zip -rq "$GITHUB_WORKSPACE/release-assets/bodock-launcher-linux.zip" .)
+          ls -lh release-assets/bodock-launcher-linux.zip
+      - name: Build Bo-dock Standalone Linux (best effort)
+        continue-on-error: true
+        working-directory: apps/bodock_standalone
+        run: |
+          set -euo pipefail
+          flutter config --enable-linux-desktop
+          if [ ! -f linux/CMakeLists.txt ]; then
+            flutter create --platforms=linux --org com.launcher3 --project-name bodock_standalone .
+          fi
+          flutter pub get
+          flutter build linux --release --no-tree-shake-icons
+          test -s build/linux/x64/release/bundle/bodock_standalone
+      - name: Package Standalone Linux ZIP (if built)
+        run: |
+          set -euo pipefail
+          BUNDLE="apps/bodock_standalone/build/linux/x64/release/bundle"
+          mkdir -p standalone-linux-assets
+          if [ -f "$BUNDLE/bodock_standalone" ]; then
+            (cd "$BUNDLE" && zip -rq "$GITHUB_WORKSPACE/standalone-linux-assets/bodock-standalone-linux.zip" .)
+            ls -lh standalone-linux-assets/bodock-standalone-linux.zip
+          else
+            echo "::warning::bodock_standalone Linux bundle not produced; skipping standalone Linux asset"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bodock-linux
+          path: release-assets/*
+          if-no-files-found: error
+      - name: Upload Standalone Linux ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodock-standalone-linux
+          path: standalone-linux-assets/bodock-standalone-linux.zip
+          if-no-files-found: ignore
+
   build-macos:
     needs: analyze
     runs-on: macos-latest
@@ -320,10 +407,10 @@ jobs:
           path: release-assets/*
 
   publish-latest-release:
-    needs: [build-android, build-windows, build-standalone-web, build-macos]
+    needs: [build-android, build-windows, build-standalone-web, build-macos, build-linux]
     permissions:
       contents: write
-    if: always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-standalone-web.result == 'success'
+    if: always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-standalone-web.result == 'success' && needs.build-macos.result == 'success' && needs.build-linux.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -364,7 +451,7 @@ jobs:
                       h.update(chunk)
               files.append({"name": fp.name, "size": fp.stat().st_size, "sha256": h.hexdigest()})
           manifest = {
-              "version": "v0.9.7",
+              "version": "v0.9.8",
               "commit": os.environ.get("GITHUB_SHA", ""),
               "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "assets": files,
@@ -377,9 +464,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.STORE_MIRROR_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock-releases
-          RELEASE_TAG: v0.9.7
-          RELEASE_TITLE: "Bodock v0.9.7 Beta (Android · Windows · macOS)"
-          RELEASE_NOTES: "Direct download builds & Online Installers for Bodock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TAG: v0.9.8
+          RELEASE_TITLE: "Bodock v0.9.8 Beta (Android · Windows · macOS · Linux)"
+          RELEASE_NOTES: "Direct download builds & Online Installers for Bodock Launcher v0.9.8 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip, Linux ZIP)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
@@ -418,8 +505,8 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.STORE_MIRROR_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock-releases
           RELEASE_TAG: latest
-          RELEASE_TITLE: "Bodock Latest (v0.9.7 Beta · Android · Windows · macOS)"
-          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bodock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TITLE: "Bodock Latest (v0.9.8 Beta · Android · Windows · macOS · Linux)"
+          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bodock Launcher v0.9.8 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip, Linux ZIP)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
@@ -441,7 +528,7 @@ jobs:
               --title "$RELEASE_TITLE" \
               --notes "$RELEASE_NOTES"
           else
-            echo "Creating release $RELEASE_TAG in $RELEASE_REPO (keeping v0.9.7 as Latest)."
+            echo "Creating release $RELEASE_TAG in $RELEASE_REPO (keeping v0.9.8 as Latest)."
             gh release create "$RELEASE_TAG" \
               --repo "$RELEASE_REPO" \
               --target main \
@@ -456,8 +543,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock
           RELEASE_TAG: latest
-          RELEASE_TITLE: "Bodock Latest (v0.9.7 Beta · Android · Windows · macOS)"
-          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bodock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TITLE: "Bodock Latest (v0.9.8 Beta · Android · Windows · macOS · Linux)"
+          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bodock Launcher v0.9.8 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip, Linux ZIP)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then

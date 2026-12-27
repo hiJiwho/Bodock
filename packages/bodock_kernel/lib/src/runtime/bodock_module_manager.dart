@@ -1315,8 +1315,8 @@ class BodockModuleManager extends ChangeNotifier {
     connectivity.addOnRecoveredListener(_onConnectivityRecovered);
   }
 
-  static const String kBodockAppVersion = '0.9.7';
-  static const String kernelVersion = '0.9.7';
+  static const String kBodockAppVersion = '0.9.8';
+  static const String kernelVersion = '0.9.8';
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
   static const String _uninstalledPrefKey = 'bodock_uninstalled_modules_v1';
@@ -11879,72 +11879,169 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   Future<BodockPickedFile?> Function()? debugPickLocalFile;
 
   /// Opens a native desktop file picker and returns the selected file's name and bytes.
-  /// Returns `null` on Web or when the user cancels.
+  /// Returns `null` on Web, when the user cancels, or when the picker fails.
+  /// Call [pickLocalFileForUploadResult] to tell a cancel apart from a failure.
   Future<BodockPickedFile?> pickLocalFileForUpload({
     String dialogTitle = '업로드할 파일 선택',
   }) async {
+    final result = await pickLocalFileForUploadResult(dialogTitle: dialogTitle);
+    return result.file;
+  }
+
+  /// Opens a native desktop file picker and reports whether the user picked a
+  /// file, cancelled, or the picker/file read failed (BDK-R52-02).
+  ///
+  /// Unlike [pickLocalFileForUpload], a missing/failing `zenity` (or
+  /// `powershell`/`osascript`) and an unreadable picked file are logged and
+  /// returned as [BodockLocalFilePickStatus.unavailable] /
+  /// [BodockLocalFilePickStatus.failed] instead of looking like a cancel.
+  Future<BodockLocalFilePickResult> pickLocalFileForUploadResult({
+    String dialogTitle = '업로드할 파일 선택',
+  }) async {
     if (debugPickLocalFile != null) {
-      return debugPickLocalFile!();
+      final picked = await debugPickLocalFile!();
+      if (picked == null) return const BodockLocalFilePickResult.cancelled();
+      return BodockLocalFilePickResult.picked(picked);
     }
-    if (kIsWeb) return null;
-    String? pickedPath;
-    try {
-      if (Platform.isWindows) {
-        final safeTitle = dialogTitle
-            .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
-            .replaceAll("'", "''");
-        final result = await Process.run('powershell', [
-          '-NoProfile',
-          '-STA',
-          '-Command',
-          'Add-Type -AssemblyName System.Windows.Forms; '
-              '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
-              '\$d.Filter = "All Files (*.*)|*.*"; '
-              "\$d.Title = '$safeTitle'; "
-              'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }',
-        ]);
-        if (result.exitCode == 0) {
-          final out = result.stdout.toString().trim();
-          if (out.isNotEmpty) pickedPath = out;
-        }
-      } else if (Platform.isMacOS) {
-        final safeTitle = dialogTitle
-            .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ');
-        final result = await Process.run('osascript', [
-          '-e',
-          'on run argv\nPOSIX path of (choose file with prompt (item 1 of argv))\nend run',
-          '--',
-          safeTitle,
-        ]);
-        if (result.exitCode == 0) {
-          final out = result.stdout.toString().trim();
-          if (out.isNotEmpty) pickedPath = out;
-        }
-      } else if (Platform.isLinux) {
-        final result = await Process.run('zenity', [
-          '--file-selection',
-          '--title=$dialogTitle',
-        ]);
-        if (result.exitCode == 0) {
-          final out = result.stdout.toString().trim();
-          if (out.isNotEmpty) pickedPath = out;
-        }
-      }
-    } catch (_) {
-      return null;
+    if (kIsWeb) {
+      return const BodockLocalFilePickResult.unavailable(
+        '웹 환경에서는 네이티브 파일 선택기를 사용할 수 없습니다.',
+      );
     }
 
-    if (pickedPath == null || pickedPath.trim().isEmpty) return null;
+    final String executable;
+    final List<String> args;
+    if (Platform.isWindows) {
+      final safeTitle = dialogTitle
+          .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
+          .replaceAll("'", "''");
+      executable = 'powershell';
+      args = [
+        '-NoProfile',
+        '-STA',
+        '-Command',
+        'Add-Type -AssemblyName System.Windows.Forms; '
+            '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
+            '\$d.Filter = "All Files (*.*)|*.*"; '
+            "\$d.Title = '$safeTitle'; "
+            'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }',
+      ];
+    } else if (Platform.isMacOS) {
+      final safeTitle = dialogTitle
+          .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ');
+      executable = 'osascript';
+      args = [
+        '-e',
+        'on run argv\nPOSIX path of (choose file with prompt (item 1 of argv))\nend run',
+        '--',
+        safeTitle,
+      ];
+    } else if (Platform.isLinux) {
+      executable = 'zenity';
+      args = [
+        '--file-selection',
+        '--title=$dialogTitle',
+      ];
+    } else {
+      debugPrint(
+        '[BodockModuleManager] file picker unavailable: unsupported platform ${Platform.operatingSystem}',
+      );
+      return const BodockLocalFilePickResult.unavailable(
+        '이 운영체제에서는 네이티브 파일 선택기를 사용할 수 없습니다.',
+      );
+    }
+
+    String? pickedPath;
+    try {
+      final result = await Process.run(executable, args);
+      final out = result.stdout.toString().trim();
+      final err = result.stderr.toString().trim();
+      if (result.exitCode == 0) {
+        if (out.isNotEmpty) pickedPath = out;
+      } else if (_isFilePickerCancelExit(executable, result.exitCode, err)) {
+        debugPrint(
+          '[BodockModuleManager] file picker cancelled (exit ${result.exitCode})',
+        );
+      } else {
+        final detail = BodockErrorSanitizer.sanitize(
+          err.isNotEmpty ? err : 'exit code ${result.exitCode}',
+        );
+        debugPrint(
+          '[BodockModuleManager] file picker failed ($executable, exit ${result.exitCode}): $detail',
+        );
+        return BodockLocalFilePickResult.failed(
+          '파일 선택기를 실행하지 못했습니다: $detail',
+        );
+      }
+    } on ProcessException catch (e) {
+      final detail = BodockErrorSanitizer.sanitize(e);
+      debugPrint(
+        '[BodockModuleManager] file picker unavailable ($executable): $detail',
+      );
+      if (Platform.isLinux) {
+        return BodockLocalFilePickResult.unavailable(
+          'Linux 파일 선택기(zenity)를 실행할 수 없습니다. zenity가 설치되어 있는지 확인해 주세요. ($detail)',
+        );
+      }
+      return BodockLocalFilePickResult.unavailable(
+        '파일 선택기를 실행할 수 없습니다. ($detail)',
+      );
+    } catch (e) {
+      final detail = BodockErrorSanitizer.sanitize(e);
+      debugPrint(
+        '[BodockModuleManager] file picker failed ($executable): $detail',
+      );
+      return BodockLocalFilePickResult.failed(
+        '파일 선택기 실행 중 오류가 발생했습니다: $detail',
+      );
+    }
+
+    if (pickedPath == null || pickedPath.trim().isEmpty) {
+      return const BodockLocalFilePickResult.cancelled();
+    }
     try {
       final file = File(pickedPath);
-      if (!await file.exists()) return null;
+      if (!await file.exists()) {
+        debugPrint(
+          '[BodockModuleManager] picked file not found: ${BodockErrorSanitizer.sanitize(pickedPath)}',
+        );
+        return const BodockLocalFilePickResult.failed(
+          '선택한 파일을 찾을 수 없습니다.',
+        );
+      }
       final bytes = await file.readAsBytes();
       final segments = file.uri.pathSegments.where((s) => s.isNotEmpty).toList();
       final name = segments.isNotEmpty ? segments.last : 'upload.bin';
-      return BodockPickedFile(name: name, bytes: bytes);
-    } catch (_) {
-      return null;
+      return BodockLocalFilePickResult.picked(
+        BodockPickedFile(name: name, bytes: bytes),
+      );
+    } catch (e) {
+      final detail = BodockErrorSanitizer.sanitize(e);
+      debugPrint('[BodockModuleManager] picked file read failed: $detail');
+      return BodockLocalFilePickResult.failed(
+        '선택한 파일을 읽지 못했습니다: $detail',
+      );
     }
+  }
+
+  /// Whether a picker's non-zero exit code is its normal "user cancelled"
+  /// signal: `zenity` exits 1 silently on cancel, `osascript` exits 1 with
+  /// error -128. A non-empty stderr on `zenity` is a real failure (for example
+  /// "cannot open display"), not a cancel.
+  static bool _isFilePickerCancelExit(
+    String executable,
+    int exitCode,
+    String stderr,
+  ) {
+    if (exitCode != 1) return false;
+    if (executable == 'zenity') return stderr.isEmpty;
+    if (executable == 'osascript') {
+      final lower = stderr.toLowerCase();
+      return lower.contains('-128') ||
+          lower.contains('user canceled') ||
+          lower.contains('user cancelled');
+    }
+    return false;
   }
 
   /// Downloads a Google Drive file (`alt=media`) to `<systemTemp>/bodock_cache/<fileId>_<safeName>`
@@ -14321,7 +14418,10 @@ class _DirectComciganClient {
         }
       }
       return _cleanJsonBody(trimmed);
-    } on Object catch (_) {
+    } on Object catch (e) {
+      debugPrint(
+        '[BodockModuleManager] payload decrypt failed: ${BodockErrorSanitizer.sanitize(e)}',
+      );
       return '';
     }
   }

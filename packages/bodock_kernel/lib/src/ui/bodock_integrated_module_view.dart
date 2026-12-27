@@ -9,6 +9,7 @@ import '../models/bodock_module.dart';
 import '../models/bodock_message_ack.dart';
 import '../models/bodock_room_notice.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../runtime/bodock_picked_file.dart';
 import '../syscalls/bodock_syscalls.dart';
 import '../services/bodock_tbp_link_service.dart';
 import '../services/bodock_tbp_storage_service.dart';
@@ -1948,7 +1949,7 @@ class _BodockIntegratedModuleViewState
         final msg = looksRaw
             ? kBodockDefaultSanitizedFallback
             : bodockSanitizeDisplayText(
-                'Google Drive 조회 중 오류가 발생했습니다: $rawErr',
+                'Google Drive 조회 중 오류가 발생했습니다: ${BodockErrorSanitizer.sanitize(rawErr)}',
               );
         setState(() {
           _driveFiles = savedTbpLinks;
@@ -4131,9 +4132,23 @@ class _BodockIntegratedModuleViewState
       return;
     }
 
-    final picker =
-        widget.onPickLocalFile ?? widget.manager.pickLocalFileForUpload;
-    final picked = await picker();
+    BodockPickedFile? picked;
+    if (widget.onPickLocalFile != null) {
+      picked = await widget.onPickLocalFile!();
+    } else {
+      final pickResult = await widget.manager.pickLocalFileForUploadResult();
+      if (!mounted) return;
+      if (pickResult.isFailure) {
+        _showCloudSnackBar(
+          bodockSanitizeDisplayText(
+            pickResult.message,
+            fallback: '파일 선택기를 실행하지 못했습니다.',
+          ),
+        );
+        return;
+      }
+      picked = pickResult.file;
+    }
     if (picked == null || !mounted) return;
 
     try {
@@ -5940,7 +5955,9 @@ class _BodockIntegratedModuleViewState
                 (res['status'] != null ? 'HTTP ${res['status']}' : null))
             : null;
         final errText = bodockSanitizeDisplayText(
-          rawErr != null ? '쪽지 전송에 실패했습니다 ($rawErr).' : null,
+          rawErr != null
+              ? '쪽지 전송에 실패했습니다 (${BodockErrorSanitizer.sanitize(rawErr)}).'
+              : null,
           fallback: '쪽지 전송에 실패했습니다. 네트워크 연결을 확인 후 다시 시도해 주세요.',
         );
         if (mounted) {

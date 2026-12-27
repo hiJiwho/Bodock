@@ -5385,6 +5385,10 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
   bool _loading = false;
   int _lastTasksVersion = -1;
 
+  /// BDK-R52-08: monotonically increasing load token. Every `_loadItems` call
+  /// takes a new token and a stale in-flight response stops before setState.
+  int _loadSeq = 0;
+
   @override
   void initState() {
     super.initState();
@@ -5426,6 +5430,7 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
   String? _loadError;
 
   Future<void> _loadItems() async {
+    final seq = ++_loadSeq;
     final m = widget.manager;
     if (m == null) return;
     setState(() {
@@ -5434,7 +5439,7 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
     });
     try {
       final loaded = await m.loadClassroomTasks(syncRemote: true);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       _lastTasksVersion = m.classroomTasksVersion;
       setState(() {
         _items = loaded;
@@ -5445,7 +5450,7 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
       debugPrint(
         '[Class] load classroom tasks failed: ${BodockErrorSanitizer.sanitize(e)}',
       );
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _loading = false;
           _loadError = '수행평가 · 과제를 불러오지 못했습니다.';

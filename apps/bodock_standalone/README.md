@@ -63,7 +63,7 @@ flutter build windows --release --no-tree-shake-icons
 Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath bodock-standalone-windows.zip -Force
 ```
 - `windows/CMakeLists.txt`에서 일치하는 MSVC C++ 런타임 DLL(`msvcp140.dll`, `vcruntime140*.dll`)을 함께 번들링합니다.
-- `Runner.rc` 기본 Fallback 버전은 `pubspec.yaml`(`0.9.7+0`)과 동기화됩니다.
+- `Runner.rc` 기본 Fallback 버전은 `pubspec.yaml`(`0.9.8+0`)과 동기화됩니다.
 
 ### Web 단독 실행 ZIP (`bodock-standalone-web.zip`)
 ```bash
