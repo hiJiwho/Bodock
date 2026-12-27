@@ -275,6 +275,13 @@ class BodockClassSessionService {
   static const int maxNicknameLength = 24;
   static const int maxAnswerLength = 200;
   static const int maxQuestionLength = 240;
+  // R63 (BDK-R63-G3): keep every written string inside the
+  // `database.rules.json` validate bounds so a valid call never fails 403.
+  static const int maxTitleLength = 120;
+  static const int maxOptionLength = 60;
+  static const int maxPromptIdLength = 64;
+  static const int maxPromptOptions = 6;
+  static const int maxJoinCodeAttempts = 5;
 
   void dispose() {
     if (_ownsClient) {
@@ -358,12 +365,10 @@ class BodockClassSessionService {
     final safeClass = sanitizePathSegment(classKey, fallback: '1-1');
     final nowMs = _clock().millisecondsSinceEpoch;
     final expiresAtMs = nowMs + defaultSessionTtl.inMilliseconds;
-    final cleanTeacherUid = (teacherUid ?? '').trim();
-    final joinCode =
-        preferredJoinCode != null &&
-            sanitizeJoinCode(preferredJoinCode).isNotEmpty
-        ? sanitizeJoinCode(preferredJoinCode)
-        : generateJoinCode();
+    final cleanTeacherUid = _clip(teacherUid ?? '', 128);
+    final explicitCode = preferredJoinCode == null
+        ? ''
+        : sanitizeJoinCode(preferredJoinCode);
     final sessionId = 'sess_${safeSchool}_${safeClass}_$nowMs';
 
     // Clean up any previous join code for this classroom to avoid orphaned codes.
@@ -373,21 +378,23 @@ class BodockClassSessionService {
         authToken: authToken,
       );
       final oldCode = prevJoinCode is String ? sanitizeJoinCode(prevJoinCode) : '';
-      if (oldCode.isNotEmpty && oldCode != joinCode) {
+      if (oldCode.isNotEmpty && oldCode != explicitCode) {
         await _delete('class_session_codes/$oldCode', authToken: authToken);
       }
     } catch (e) {
       debugPrint('[BodockClassSession] Failed to delete old joinCode: $e');
     }
-    final cleanTitle = title.trim().isEmpty ? '실시간 학급 참여' : title.trim();
+    // R63 (BDK-R63-G3): random codes are probed against
+    // `class_session_codes/{code}` and retried (up to 5 attempts) so an
+    // occupied code fails before the session node is written. An explicit
+    // teacher-chosen `preferredJoinCode` is honoured as-is (existing contract).
+    final joinCode = explicitCode.isNotEmpty
+        ? explicitCode
+        : await _pickUniqueJoinCode();
+    final clippedTitle = _clip(title, maxTitleLength);
+    final cleanTitle = clippedTitle.isEmpty ? '실시간 학급 참여' : clippedTitle;
     final cleanQuestion = _clip(question, maxQuestionLength);
-    final resolvedOptions = (options == null || options.isEmpty)
-        ? defaultOptionsFor(promptType)
-        : options
-              .map((o) => o.trim())
-              .where((o) => o.isNotEmpty)
-              .take(6)
-              .toList(growable: false);
+    final resolvedOptions = _normalizeOptions(promptType, options);
 
     final prompt = BodockClassSessionPrompt(
       id: 'q_$nowMs',
@@ -419,19 +426,36 @@ class BodockClassSessionService {
       authToken: authToken,
     );
 
-    await _putJson(
-      'class_session_codes/$joinCode',
-      <String, dynamic>{
-        'schoolCode': safeSchool,
-        'classKey': safeClass,
-        'sessionId': sessionId,
-        'status': 'active',
-        'updatedAt': nowMs,
-        'expiresAt': expiresAtMs,
-        if (cleanTeacherUid.isNotEmpty) 'teacherUid': cleanTeacherUid,
-      },
-      authToken: authToken,
-    );
+    try {
+      await _putJson(
+        'class_session_codes/$joinCode',
+        <String, dynamic>{
+          'schoolCode': safeSchool,
+          'classKey': safeClass,
+          'sessionId': sessionId,
+          'status': 'active',
+          'updatedAt': nowMs,
+          'expiresAt': expiresAtMs,
+          if (cleanTeacherUid.isNotEmpty) 'teacherUid': cleanTeacherUid,
+        },
+        authToken: authToken,
+      );
+    } catch (e) {
+      // R63 (BDK-R63-G3): the code index failed after the session node was
+      // written — roll back the orphaned `class_sessions` node, then propagate
+      // the original error.
+      try {
+        await _delete(
+          'class_sessions/$safeSchool/$safeClass',
+          authToken: authToken,
+        );
+      } catch (rollbackError) {
+        debugPrint(
+          '[BodockClassSession] Failed to roll back orphaned session: $rollbackError',
+        );
+      }
+      rethrow;
+    }
 
     return BodockClassSessionSnapshot(
       schoolCode: safeSchool,
@@ -456,16 +480,27 @@ class BodockClassSessionService {
     String? nextJoinCode,
     String? teacherUid,
   }) async {
+    // R63 (BDK-R63-G3): an ended session must never issue a fresh join code.
+    if (session.status == 'ended') {
+      throw StateError('invalid_state: 종료된 세션은 입장 코드를 재발급할 수 없습니다.');
+    }
     final nowMs = _clock().millisecondsSinceEpoch;
     final expiresAtMs = nowMs + defaultSessionTtl.inMilliseconds;
-    final cleanTeacherUid = (teacherUid ?? '').trim();
-    String newCode =
-        nextJoinCode != null && sanitizeJoinCode(nextJoinCode).isNotEmpty
-        ? sanitizeJoinCode(nextJoinCode)
-        : generateJoinCode();
-    if (newCode == session.joinCode) {
-      final numeric = int.tryParse(newCode) ?? 100000;
-      newCode = (100000 + ((numeric - 100000 + 137) % 900000)).toString();
+    final cleanTeacherUid = _clip(teacherUid ?? '', 128);
+    final oldCode = sanitizeJoinCode(session.joinCode);
+    final explicitCode = nextJoinCode == null
+        ? ''
+        : sanitizeJoinCode(nextJoinCode);
+    String newCode;
+    if (explicitCode.isNotEmpty) {
+      newCode = explicitCode;
+      if (newCode == session.joinCode) {
+        final numeric = int.tryParse(newCode) ?? 100000;
+        newCode = (100000 + ((numeric - 100000 + 137) % 900000)).toString();
+      }
+    } else {
+      // R63 (BDK-R63-G3): probe random codes for collisions and retry.
+      newCode = await _pickUniqueJoinCode(avoidCode: oldCode);
     }
 
     final safeSchool = sanitizePathSegment(session.schoolCode, fallback: 'school');
@@ -487,17 +522,29 @@ class BodockClassSessionService {
       authToken: authToken,
     );
 
-    await _patchJson(
-      'class_sessions/$encodedSchool/$encodedClass/meta',
-      <String, dynamic>{
-        'joinCode': newCode,
-        'updatedAt': nowMs,
-        'expiresAt': expiresAtMs,
-      },
-      authToken: authToken,
-    );
+    try {
+      await _patchJson(
+        'class_sessions/$encodedSchool/$encodedClass/meta',
+        <String, dynamic>{
+          'joinCode': newCode,
+          'updatedAt': nowMs,
+          'expiresAt': expiresAtMs,
+        },
+        authToken: authToken,
+      );
+    } catch (e) {
+      // R63 (BDK-R63-G3): meta PATCH failed after the new code was registered —
+      // delete the orphaned code entry (the old code is still live) and rethrow.
+      try {
+        await _delete('class_session_codes/$newCode', authToken: authToken);
+      } catch (rollbackError) {
+        debugPrint(
+          '[BodockClassSession] Failed to roll back new joinCode: $rollbackError',
+        );
+      }
+      rethrow;
+    }
 
-    final oldCode = sanitizeJoinCode(session.joinCode);
     if (oldCode.isNotEmpty && oldCode != newCode) {
       try {
         await _delete(
@@ -525,14 +572,12 @@ class BodockClassSessionService {
     bool clearResponses = true,
     String? authToken,
   }) async {
+    // R63 (BDK-R63-G3): an ended session must not accept new prompts.
+    if (session.status == 'ended') {
+      throw StateError('invalid_state: 종료된 세션에는 질문을 보낼 수 없습니다.');
+    }
     final nowMs = _clock().millisecondsSinceEpoch;
-    final resolvedOptions = (options == null || options.isEmpty)
-        ? defaultOptionsFor(type)
-        : options
-              .map((o) => o.trim())
-              .where((o) => o.isNotEmpty)
-              .take(6)
-              .toList(growable: false);
+    final resolvedOptions = _normalizeOptions(type, options);
 
     final nextPrompt = BodockClassSessionPrompt(
       id: 'q_$nowMs',
@@ -793,7 +838,7 @@ class BodockClassSessionService {
       participantId: safePid,
       nickname: cleanNick,
       answer: cleanAnswer,
-      promptId: promptId.trim(),
+      promptId: _clip(promptId, maxPromptIdLength),
       submittedAt: nowMs,
     );
     await _putJson(
@@ -827,8 +872,9 @@ class BodockClassSessionService {
       authToken: authToken,
     );
     for (final p in participants.where((item) => item.handRaised)) {
+      final safePid = sanitizePathSegment(p.participantId, fallback: 'student');
       await _patchJson(
-        'class_sessions/$safeSchool/$safeClass/participants/${p.participantId}',
+        'class_sessions/$safeSchool/$safeClass/participants/$safePid',
         const <String, dynamic>{'handRaised': false, 'handRaisedAt': 0},
         authToken: authToken,
       );
@@ -959,6 +1005,53 @@ class BodockClassSessionService {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw StateError('RTDB DELETE failed (${res.statusCode})');
     }
+  }
+
+  /// R63 (BDK-R63-G3): picks an unoccupied random 6-digit join code. Any
+  /// existing `class_session_codes/{code}` node (active or leftover) counts as
+  /// a collision because the rules only let the same owner overwrite it. The
+  /// probe is unauthenticated because the node is `.read: true` and a stale
+  /// teacher token must not turn the probe into a 401.
+  Future<String> _pickUniqueJoinCode({String? avoidCode}) async {
+    for (var attempt = 1; attempt <= maxJoinCodeAttempts; attempt++) {
+      final candidate = generateJoinCode();
+      if (avoidCode != null && candidate == avoidCode) continue;
+      final existing = await _getJson('class_session_codes/$candidate');
+      if (existing == null) return candidate;
+      debugPrint(
+        '[BodockClassSession] Join code collision '
+        '(attempt $attempt/$maxJoinCodeAttempts): $candidate',
+      );
+    }
+    throw StateError(
+      'join_code_unavailable: 사용 가능한 6자리 참여 코드를 찾지 못했습니다 '
+      '($maxJoinCodeAttempts회 시도)',
+    );
+  }
+
+  /// R63 (BDK-R63-G3): normalizes prompt options to the
+  /// `database.rules.json` contract — drops null/blank/non-scalar entries,
+  /// clips each option to 60 chars, removes duplicates while preserving order,
+  /// caps at 6 entries, and falls back to the prompt type defaults when
+  /// nothing usable remains.
+  static List<String> _normalizeOptions(
+    BodockClassSessionPromptType type,
+    List<Object?>? options,
+  ) {
+    if (options == null || options.isEmpty) {
+      return defaultOptionsFor(type);
+    }
+    final resolved = <String>[];
+    for (final Object? raw in options) {
+      if (raw == null || raw is Map || raw is List) continue;
+      final cleaned = _clip(raw.toString(), maxOptionLength);
+      if (cleaned.isEmpty) continue;
+      if (resolved.contains(cleaned)) continue;
+      resolved.add(cleaned);
+      if (resolved.length >= maxPromptOptions) break;
+    }
+    if (resolved.isEmpty) return defaultOptionsFor(type);
+    return List<String>.unmodifiable(resolved);
   }
 
   static String _clip(String raw, int maxLen) {
