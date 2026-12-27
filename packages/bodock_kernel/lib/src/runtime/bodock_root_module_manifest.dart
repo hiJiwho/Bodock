@@ -28,7 +28,7 @@ class BodockRootBootstrapPlan {
   factory BodockRootBootstrapPlan.defaultPlan() {
     return const BodockRootBootstrapPlan(
       rootModuleId: kBodockRootModuleId,
-      rootVersion: '0.9.7',
+      rootVersion: '0.9.8',
       oobeModuleId: 'oobe',
       bootstrapModules: <String>[
         'mod-meal',

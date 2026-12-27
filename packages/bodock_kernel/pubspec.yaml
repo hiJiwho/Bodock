@@ -1,6 +1,6 @@
 name: bodock_kernel
 description: Bodock Layer 0 Microkernel — Pure dart_eval (.BDM) Runtime, Syscalls (net/fs/os/ipc), A/B Hot-swap Manager, and Store UI.
-version: 0.9.7
+version: 0.9.8
 publish_to: none
 
 environment:

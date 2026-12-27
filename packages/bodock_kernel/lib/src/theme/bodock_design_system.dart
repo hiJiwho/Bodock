@@ -184,6 +184,11 @@ class BodockPluginBrand {
         colors: [gradientStart, gradientEnd],
       );
 
+  /// BDK-R52-06: single source of truth for the cloud-core alias subtitle so
+  /// `cloud-core`/`sys-rtdb`/`sys-drive` can never drift apart again (R48/R49).
+  static const String cloudCoreAliasTagline =
+      'Google Drive · RTDB 실시간 클라우드 동기화 코어';
+
   static const Map<String, BodockPluginBrand> registry = {
     'mod-clock': BodockPluginBrand(
       id: 'mod-clock',
@@ -383,7 +388,7 @@ class BodockPluginBrand {
     'cloud-core': BodockPluginBrand(
       id: 'cloud-core',
       displayName: '클라우드 코어',
-      tagline: 'Google Drive · RTDB 실시간 클라우드 동기화 코어',
+      tagline: cloudCoreAliasTagline,
       gradientStart: Color(0xFF2563EB),
       gradientEnd: Color(0xFF06B6D4),
       icon: Icons.cloud_sync_rounded,
@@ -399,7 +404,7 @@ class BodockPluginBrand {
       // same canonical subtitle and gradient/icon — the store card never flips
       // its subtitle between rounds.
       displayName: '클라우드 코어',
-      tagline: 'Google Drive · RTDB 실시간 클라우드 동기화 코어',
+      tagline: cloudCoreAliasTagline,
       gradientStart: Color(0xFF2563EB),
       gradientEnd: Color(0xFF06B6D4),
       icon: Icons.cloud_sync_rounded,
@@ -410,7 +415,7 @@ class BodockPluginBrand {
       // BDK-R51-01: same canonical cloud-core subtitle/visuals as `cloud-core`
       // and `sys-rtdb` so alias merge order cannot change the card subtitle.
       displayName: '클라우드 코어',
-      tagline: 'Google Drive · RTDB 실시간 클라우드 동기화 코어',
+      tagline: cloudCoreAliasTagline,
       gradientStart: Color(0xFF2563EB),
       gradientEnd: Color(0xFF06B6D4),
       icon: Icons.cloud_sync_rounded,

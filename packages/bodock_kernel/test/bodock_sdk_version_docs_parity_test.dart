@@ -118,10 +118,10 @@ void main() {
       expect(externalApi, contains('`getMeal({ offsetDays?, ymd? })`'));
     });
 
-    test('Bo-dock kernel version stays at 0.9.7', () {
+    test('Bo-dock kernel version stays at 0.9.8', () {
       final root = _findRepoRoot();
       final pubspec = File('${root.path}/packages/bodock_kernel/pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 0.9.7'));
+      expect(pubspec, contains('version: 0.9.8'));
     });
   });
 }

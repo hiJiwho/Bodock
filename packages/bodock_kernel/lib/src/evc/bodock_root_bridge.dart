@@ -401,7 +401,7 @@ class BodockRootBridge {
   BodockRootBridge({
     http.Client? httpClient,
     this.hostMode = BodockHostMode.bodockHost,
-    this.kernelVersion = '0.9.7',
+    this.kernelVersion = '0.9.8',
     Map<String, bool>? capabilities,
     this.onOpenModuleApp,
     this.onFallbackIpc,

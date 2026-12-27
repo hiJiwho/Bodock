@@ -410,7 +410,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           setState(() {
             _loadingBdm = false;
             _error = bodockSanitizeDisplayText(
-              '${kIsWeb ? '웹 ' : ''}.BDM 모듈(${widget.module.id}) 준비 실패: $e',
+              '${kIsWeb ? '웹 ' : ''}.BDM 모듈(${widget.module.id}) 준비 실패: ${BodockErrorSanitizer.sanitize(e)}',
             );
           });
         }
@@ -638,7 +638,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       if (mounted && seq == _loadSeq) {
         setState(() {
           _loadingBdm = false;
-          _error = bodockSanitizeDisplayText('모듈($resolvedId) 로드 실패: $e');
+          _error = bodockSanitizeDisplayText(
+            '모듈($resolvedId) 로드 실패: ${BodockErrorSanitizer.sanitize(e)}',
+          );
         });
       }
     }

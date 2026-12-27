@@ -1,7 +1,7 @@
 name: bodock_standalone
 description: "Bodock Standalone Runner — Run any eligible .BDM module (e.g. TBP Viewer, PDF Viewer) directly with bodock_kernel only."
 publish_to: 'none'
-version: 0.9.7+0
+version: 0.9.8+0
 
 environment:
   sdk: ^3.10.0

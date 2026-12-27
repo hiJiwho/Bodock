@@ -443,11 +443,11 @@ class BodockKernelUpdateInfo {
 /// (with fallback to `/releases/tags/latest`), downloads the platform asset,
 /// and launches the OS-specific updater.
 /// Global Bodock pre-beta application & microkernel display version.
-const String kBodockAppVersion = '0.9.7';
+const String kBodockAppVersion = '0.9.8';
 
 class BodockKernelUpdateService {
-  static const String kBodockAppVersion = '0.9.7';
-  static const String kernelVersion = '0.9.7';
+  static const String kBodockAppVersion = '0.9.8';
+  static const String kernelVersion = '0.9.8';
   static const String currentVersion = kBodockAppVersion;
   static const int currentBuildNumber = 0;
   static const String defaultVersionUrl = BodockDomains.kernelVersionUrl;

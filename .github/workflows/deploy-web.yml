@@ -6,7 +6,6 @@ on:
     branches: [main]
     paths:
       - 'apps/bodock_class/**'
-      - 'apps/bodock_teacher_web/**'
       - 'packages/bodock_kernel/**'
       - 'hosting/bodock/**'
       - 'hosting/codock/**'
@@ -14,7 +13,6 @@ on:
       - 'hosting/bdm/**'
       - 'hosting/bodock-shell/**'
       - 'hosting/bdo/**'
-      - 'hosting/boteach/**'
       - 'hosting/bodock-admin/**'
       - 'hosting/clouddock/**'
       - 'hosting/install/**'
@@ -114,21 +112,6 @@ jobs:
           fi
           echo "Verified BODOCK_FIREBASE_API_KEY is embedded in build/web/main.dart.js."
 
-      - name: Build Bo-dock Teacher Web (teach.753210.xyz)
-        working-directory: Bodock/apps/bodock_teacher_web
-        env:
-          BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
-        run: |
-          flutter pub get
-          flutter build web --release --no-tree-shake-icons --no-wasm-dry-run --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
-          test -s build/web/main.dart.js
-          test -s build/web/index.html
-          grep -q "NotoSansKR-Regular\.otf" build/web/assets/FontManifest.json
-          grep -q '"family":"Roboto"' build/web/assets/FontManifest.json
-          grep -q "fontFallbackBaseUrl" build/web/flutter_bootstrap.js
-          test -s build/web/assets/assets/fonts/NotoSansKR-Regular.otf
-          test -s build/web/assets/packages/bodock_kernel/assets/fonts/NotoSansKR-Regular.otf
-
       - name: Build Codock Web (edit.codock.753210.xyz)
         working-directory: Codock
         env:
@@ -143,10 +126,8 @@ jobs:
           name: bodock-codock-web-builds
           path: |
             Bodock/apps/bodock_class/build/web
-            Bodock/apps/bodock_teacher_web/build/web
             Bodock/hosting/bodock
             Bodock/hosting/bdo
-            Bodock/hosting/boteach
             Bodock/hosting/codock
             Bodock/hosting/bodock-login
             Bodock/hosting/bodock-admin

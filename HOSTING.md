@@ -1,4 +1,4 @@
-# Bo-dock · Codock 전체 도메인 & 호스팅 지도 (v0.9.7 정리본)
+# Bo-dock · Codock 전체 도메인 & 호스팅 지도 (v0.9.8 정리본)
 
 원칙: 정적/Flutter Web → **Cloudflare Pages / Workers Assets**, 프록시/API → **Workers Free**, 스토어·CDN·바이너리 → **GitHub Pages/Releases**, **Firebase Spark는 Auth/RTDB 전용**(Codock 호스팅 타깃은 `codock-by-jiwho` / `codock-edit-753210` 별도 운영).
 
