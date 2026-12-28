@@ -70,20 +70,20 @@
       "releasePageUrl": "https://github.com/hiJiwho/Codock/releases/latest",
       "platforms": {
         "windows": {
-          "downloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio-0.5.1-win.zip",
-          "fileName": "Codock.Studio-0.5.1-win.zip",
+          "downloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.9.8/Codock.Studio-0.9.8-win.zip",
+          "fileName": "Codock.Studio-0.9.8-win.zip",
           "installType": "zip",
           "installDir": "%LOCALAPPDATA%\\Programs\\Codock Studio",
           "installSubDir": "Codock Studio",
           "bundleName": "Codock Studio.exe",
           "shortcutName": "Codock Studio",
-          "installerUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio.Setup.0.5.1.exe",
+          "installerUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.9.8/Codock.Studio.Setup.0.9.8.exe",
           "launcherUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/Codock-Install.exe"
         },
         "macos": {
-          "downloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio-0.5.1-arm64-mac.zip",
-          "intelDownloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio-0.5.1-mac.zip",
-          "fileName": "Codock.Studio-0.5.1-arm64-mac.zip",
+          "downloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.9.8/Codock.Studio-0.9.8-arm64-mac.zip",
+          "intelDownloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.9.8/Codock.Studio-0.9.8-mac.zip",
+          "fileName": "Codock.Studio-0.9.8-arm64-mac.zip",
           "installType": "zip",
           "installDir": "/Applications",
           "fallbackInstallDir": "~/Applications",
