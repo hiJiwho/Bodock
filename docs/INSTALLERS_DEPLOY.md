@@ -147,12 +147,12 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
 
 > 주의: `bodock.753210.xyz`는 기존 `firebase.bl2.json` 원칙을 그대로 유지하며 이 작업에서 수정하지 않습니다.
 
-### Firebase Hosting 수동 배포 절차
-1. Firebase 콘솔에서 별도 Hosting 사이트(예: `bodock-install`)를 생성합니다.
-2. `.firebaserc`에 타깃을 연결합니다: `"install": ["bodock-install"]`.
-3. `firebase.json`의 `hosting` 배열에 `public: "hosting/install"`, `cleanUrls: false` 설정과 `/install.ps1`·`/install.sh`(`text/plain; charset=utf-8`), `/apps.json`(`application/json; charset=utf-8`) 헤더를 추가합니다. 존재하지 않는 경로가 HTML로 폴백되지 않도록 catch-all rewrite는 넣지 않습니다.
-4. Firebase 콘솔에서 커스텀 도메인 `install.753210.xyz` 및 필요한 서브도메인(`windows.bodock.install.753210.xyz`, `macos.codock.install.753210.xyz`, `android.bodock.install.753210.xyz`, `bodock.install.753210.xyz`, `codock.install.753210.xyz`)을 연결합니다.
-5. 배포 실행: `firebase deploy --only hosting:install`.
+### Firebase Hosting 배포 절차
+레포의 `.firebaserc`(`targets.bodock.hosting.install = ["bodock-install"]`)와 `firebase.json`(`target: "install"`, `public: "hosting/install"`, `cleanUrls: false`, catch-all rewrite 없음)에 `install` 타깃이 미리 연결되어 있습니다.
+> 참고: Firebase Hosting은 정적 디렉터리의 `_headers` 파일을 무시하므로, `hosting/install/_headers`의 모든 경로·보안·캐시·CORS 규칙은 `firebase.json`의 `install` 타깃 `headers`가 담당합니다.
+
+1. (최초 1회) Firebase 콘솔(`bodock` 프로젝트, `bodock-install` 사이트)에서 커스텀 도메인 `install.753210.xyz` 및 필요한 서브도메인(`windows.bodock.install.753210.xyz`, `macos.codock.install.753210.xyz`, `android.bodock.install.753210.xyz`, `bodock.install.753210.xyz`, `codock.install.753210.xyz`) 연결 상태를 확인합니다.
+2. 배포 실행: `firebase deploy --project bodock --only hosting:install`.
 
 ### CI 자동 빌드 (`Install.exe`)
 - `.github/workflows/build.yml`의 `build-windows` 잡이 `tools/windows_installer/BodockInstaller.csproj`를 `.NET 8` `win-x64` 자체 포함(`--self-contained true`) 단일 실행 파일(`PublishSingleFile=true`, `PublishTrimmed=false`)로 퍼블리시해 별도 .NET 데스크톱 런타임 없이 실행 가능한 `release-assets/Install.exe`로 업로드하고, `publish-latest-release` 잡이 `hiJiwho/Bodock-releases` 최신 릴리스에 자동 게시합니다.
@@ -167,5 +167,5 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
 
 - `.github/workflows/deploy-web.yml`은 매 푸시마다 웹 번들(`bodock_class`, `bodock_teacher_web`, `hosting/*`, `Codock/dist`)을 빌드하고 `bodock-codock-web-builds` 아티팩트로 업로드합니다.
 - 단, GitHub Repository Secret **`FIREBASE_SERVICE_ACCOUNT_BODOCK`** 이 미등록된 상태에서는 라이브 `firebase deploy` 단계가 `::warning::` 및 `$GITHUB_STEP_SUMMARY` 안내와 함께 안전하게 건너뛰어집니다(아티팩트만 생성되고 라이브 사이트는 자동 갱신되지 않음).
-- 또한 `hosting/install`은 현재 `.firebaserc` / `firebase.json` 타깃 외부에서 관리되므로 인스톨러 호스팅 변경 시 수동 배포 또는 `hosting:install` 타깃 추가가 필요합니다.
+- `hosting/install`은 `.firebaserc`와 `firebase.json`의 `install` 타깃(`bodock-install`)으로 연결되어 있으며 Firebase Hosting 헤더도 `firebase.json` `install` 타깃이 직접 담당합니다(`_headers`는 Firebase에서 적용되지 않음). 단, CI(`.github/workflows/deploy-web.yml`)는 여전히 `bdmsys`, `bdmmod`, `bodock-by-jiwho`만 배포하므로 `hosting/install` 변경 사항은 CI로 자동 반영되지 않으며 `firebase deploy --project bodock --only hosting:install`로 수동 배포해야 합니다.
 - Cloudflare Workers 삭제 이후(`store.753210.xyz`, `timetable.753210.xyz`, `comcigan.753210.xyz`, `board.753210.xyz`, `*.mod.bodock.753210.xyz` NXDOMAIN), 백엔드 API는 Firebase Functions(`/api/bdm-cloud`, `/api/comcigan`, `/api/auth`)로 통합되었으며, Functions 미배포(404) 시 클라이언트는 오프라인 캐시 및 한국어 안내 메시지로 안전하게 폴백합니다.

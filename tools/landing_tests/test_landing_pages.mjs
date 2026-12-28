@@ -173,8 +173,13 @@ assert.match(bodockHeadersFile, /\/brand\/\*[\s\S]*?Cache-Control:\s*public,\s*m
 const bodockProjectTargets = firebaserc.targets?.bodock?.hosting || {};
 assert.deepEqual(
   Object.keys(bodockProjectTargets).sort(),
-  ['bdmmod', 'bdmsys', 'bodock-by-jiwho'],
-  '.firebaserc targets.bodock.hosting must keep only bdmsys, bdmmod, and bodock-by-jiwho',
+  ['bdmmod', 'bdmsys', 'bodock-by-jiwho', 'install'],
+  '.firebaserc targets.bodock.hosting must keep only bdmsys, bdmmod, bodock-by-jiwho, and install',
+);
+assert.deepEqual(
+  bodockProjectTargets.install,
+  ['bodock-install'],
+  '.firebaserc targets.bodock.hosting.install must map to ["bodock-install"]',
 );
 for (const removedTarget of ['bodock', 'bdo', 'codock', 'codock-edit', 'bodock-login']) {
   assert.ok(
@@ -192,5 +197,52 @@ for (const keptTarget of ['bodock', 'bdo', 'codock', 'codock-edit', 'bodock-logi
     `firebase.json must keep hosting block for '${keptTarget}'`,
   );
 }
+
+// --- PR: Wire hosting/install Firebase Hosting target & .firebaserc.example ---
+const installHosting = firebaseJson.hosting.find((h) => h.target === 'install');
+assert.ok(installHosting, 'firebase.json must contain install target');
+assert.equal(installHosting.public, 'hosting/install');
+assert.equal(installHosting.cleanUrls, false);
+assert.equal(installHosting.rewrites, undefined, 'firebase.json install target must not have rewrites');
+assert.equal(installHosting.redirects, undefined, 'firebase.json install target must not have redirects');
+assert.ok(Array.isArray(installHosting.headers) && installHosting.headers.length > 0, 'install target must define headers');
+
+const installPs1Rule = installHosting.headers.find((r) => r.source === '/install.ps1');
+assert.ok(installPs1Rule, 'install target headers must include /install.ps1');
+const installPs1Headers = Object.fromEntries(installPs1Rule.headers.map((h) => [h.key, h.value]));
+assert.ok(
+  (installPs1Headers['Content-Type'] || '').includes('text/plain'),
+  'install target /install.ps1 Content-Type must include text/plain',
+);
+
+const appsJsonRule = installHosting.headers.find((r) => r.source === '/apps.json');
+assert.ok(appsJsonRule, 'install target headers must include /apps.json');
+const appsJsonHeaders = Object.fromEntries(appsJsonRule.headers.map((h) => [h.key, h.value]));
+assert.ok(
+  (appsJsonHeaders['Content-Type'] || '').includes('application/json'),
+  'install target /apps.json Content-Type must include application/json',
+);
+
+const rootInstallRule = installHosting.headers.find((r) => r.source === '/');
+assert.ok(rootInstallRule, 'install target headers must include /');
+const rootInstallHeaders = Object.fromEntries(rootInstallRule.headers.map((h) => [h.key, h.value]));
+assert.ok(
+  typeof rootInstallHeaders['Content-Security-Policy'] === 'string' &&
+    rootInstallHeaders['Content-Security-Policy'].includes("default-src 'self'"),
+  'install target / must include Content-Security-Policy',
+);
+
+const firebasercExample = JSON.parse(fs.readFileSync(path.join(root, '.firebaserc.example'), 'utf8'));
+assert.deepEqual(
+  firebasercExample.targets?.bodock?.hosting?.install,
+  ['bodock-install'],
+  '.firebaserc.example must include targets.bodock.hosting.install = ["bodock-install"]',
+);
+
+// Verify existing bodock and bdm hosting targets are unaffected
+assert.equal(bodockHosting.public, 'hosting/bodock');
+const bdmHosting = firebaseJson.hosting.find((h) => h.target === 'bdm');
+assert.ok(bdmHosting, 'firebase.json must contain bdm target');
+assert.equal(bdmHosting.public, 'hosting/bdm');
 
 console.log('ALL LANDING PAGE & HOSTING REGRESSION TESTS PASSED');
