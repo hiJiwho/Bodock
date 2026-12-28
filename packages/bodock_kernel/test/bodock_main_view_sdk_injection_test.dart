@@ -147,7 +147,6 @@ void main() {
 
     testWidgets('Widget view BodockDesktopWebWidgetHost keeps isWidgetMode=true and hostMode=full without regression', (tester) async {
       final controller = _SpyWebViewController();
-      final evaluatedScripts = controller.evaluatedScripts;
       final manager = BodockModuleManager();
       const module = BodockModuleManifest(
         id: 'codock-widget-test',
