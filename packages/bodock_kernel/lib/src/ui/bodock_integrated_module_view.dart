@@ -2038,7 +2038,20 @@ class _BodockIntegratedModuleViewState
 
     return _wrapMaterialHost(
       context,
-      Focus(
+      CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            if (_shouldIgnoreEscapeForModal()) {
+              if (BodockModalOverlayRegistry.instance.isEscapeBlocked ||
+                  _tbpDialogOpen) {
+                BodockModalOverlayRegistry.instance.noteBlockedEscape();
+              }
+              return;
+            }
+            _handleClose();
+          },
+        },
+        child: Focus(
         focusNode: _moduleFocusNode,
         autofocus: true,
         onKeyEvent: (_, event) {
@@ -2046,8 +2059,12 @@ class _BodockIntegratedModuleViewState
             return KeyEventResult.ignored;
           }
           if (_shouldIgnoreEscapeForModal()) {
-            BodockModalOverlayRegistry.instance.noteBlockedEscape();
-            return KeyEventResult.handled;
+            if (BodockModalOverlayRegistry.instance.isEscapeBlocked ||
+                _tbpDialogOpen) {
+              BodockModalOverlayRegistry.instance.noteBlockedEscape();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
           }
           if (event is KeyDownEvent) {
             _handleClose();
@@ -2115,6 +2132,7 @@ class _BodockIntegratedModuleViewState
             ),
           ),
         ),
+      ),
     );
   }
 
@@ -2122,7 +2140,12 @@ class _BodockIntegratedModuleViewState
     if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return true;
     if (_tbpDialogOpen) return true;
     final route = ModalRoute.of(context);
-    if (route != null && !route.isCurrent) return true;
+    if (route != null) {
+      // When hosted inside a pushed MaterialPageRoute (e.g., TaskDock/MsgDock/PenDock),
+      // rootNav.canPop() is always true for the module route itself; use route.isCurrent
+      // so ESC closes the module unless a modal/dialog is pushed on top of it.
+      return !route.isCurrent;
+    }
     final rootNav = Navigator.maybeOf(context, rootNavigator: true);
     if (rootNav != null && rootNav.canPop()) return true;
     return false;
