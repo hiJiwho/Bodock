@@ -10,7 +10,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <filesystem>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -31,6 +34,10 @@
 #include "include/cef_life_span_handler.h"
 #include "include/cef_load_handler.h"
 #include "include/cef_parser.h"
+#include "include/cef_process_message.h"
+#if defined(CEF_USE_SANDBOX)
+#include "include/cef_sandbox_win.h"
+#endif
 #include "include/cef_render_handler.h"
 #include "include/cef_request_handler.h"
 #include "include/cef_values.h"
@@ -39,10 +46,18 @@ namespace {
 
 constexpr const char* kCefChannelName = "com.bodock/cef_webview";
 constexpr const char* kCefBindingName = "__bodockCefPostMessage";
+constexpr const char* kCefIpcMessageName = "bodock_js_msg";
+constexpr size_t kMaxJsBridgePayloadBytes = 1024 * 1024;  // 1 MiB cap
 
 std::mutex g_cef_init_mutex;
 std::atomic<bool> g_cef_initialized{false};
 bool g_cef_init_attempted = false;
+std::string g_cef_last_init_error;
+std::wstring g_cef_pid_cache_dir;
+
+std::mutex g_browser_close_mutex;
+std::condition_variable g_browser_close_cv;
+std::atomic<int> g_active_browsers{0};
 
 std::wstring GetExecutableDir() {
   wchar_t buf[MAX_PATH * 4] = {0};
@@ -75,7 +90,37 @@ std::wstring GetCefRootCacheDir() {
   std::wstring cache_dir =
       base + L"Bodock\\cef_cache\\p_" + std::to_wstring(pid);
   ::SHCreateDirectoryExW(nullptr, cache_dir.c_str(), nullptr);
+  g_cef_pid_cache_dir = cache_dir;
   return cache_dir;
+}
+
+std::wstring GetCefLogsDir() {
+  wchar_t local_app_data[MAX_PATH] = {0};
+  std::wstring base;
+  if (SUCCEEDED(::SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr,
+                                   SHGFP_TYPE_CURRENT, local_app_data))) {
+    base = local_app_data;
+  } else {
+    wchar_t tmp[MAX_PATH] = {0};
+    DWORD n = ::GetTempPathW(MAX_PATH, tmp);
+    base = (n > 0 && n < MAX_PATH) ? std::wstring(tmp, n) : L".";
+  }
+  if (!base.empty() && base.back() != L'\\' && base.back() != L'/') {
+    base.push_back(L'\\');
+  }
+  std::wstring log_dir = base + L"Bodock\\logs";
+  ::SHCreateDirectoryExW(nullptr, log_dir.c_str(), nullptr);
+  return log_dir;
+}
+
+bool IsLoopbackOrigin(const std::string& origin) {
+  std::string lower = ToLowerAscii(origin);
+  return lower.rfind("http://127.0.0.1:", 0) == 0 ||
+         lower == "http://127.0.0.1" ||
+         lower.rfind("http://localhost:", 0) == 0 ||
+         lower == "http://localhost" ||
+         lower.rfind("http://[::1]:", 0) == 0 ||
+         lower == "http://[::1]";
 }
 
 std::string ToLowerAscii(const std::string& input) {
@@ -142,12 +187,19 @@ bool IsNavigationUrlAllowedNative(
   std::string lower = ToLowerAscii(trimmed);
   if (lower.rfind("javascript:", 0) == 0 ||
       lower.rfind("vbscript:", 0) == 0 ||
-      lower.rfind("blob:", 0) == 0) {
+      lower.rfind("blob:", 0) == 0 ||
+      lower.rfind("chrome:", 0) == 0 ||
+      lower.rfind("chrome-extension:", 0) == 0 ||
+      lower.rfind("devtools:", 0) == 0) {
     return false;
   }
-  if (lower == "about:blank" || lower.rfind("about:blank#", 0) == 0 ||
-      lower.rfind("data:", 0) == 0) {
+  if (lower == "about:blank") {
     return true;
+  }
+  if (lower.rfind("data:", 0) == 0) {
+    // Allow only HTML data URIs produced by loadHtmlString; reject executable
+    // or arbitrary MIME data: navigations (e.g., data:text/javascript).
+    return lower.rfind("data:text/html", 0) == 0;
   }
   if (lower.rfind("file:", 0) == 0) {
     if (allowed_hosted_file_url.empty()) return false;
@@ -157,6 +209,9 @@ bool IsNavigationUrlAllowedNative(
   if (origin.empty()) return false;
   if (!loopback_origin.empty() &&
       CanonicalizeHttpOrigin(loopback_origin) == origin) {
+    return true;
+  }
+  if (loopback_origin.empty() && IsLoopbackOrigin(origin)) {
     return true;
   }
   if (!enforce_allowlist && allowed_origins.empty()) {
@@ -186,9 +241,13 @@ std::string BuildChannelBootstrapScript(const std::string& js_channel_name) {
   // window.BodockBridge, and window.chrome.webview.postMessage backed by CEF's
   // Runtime.addBinding (`window.__bodockCefPostMessage`).
   return "(function(){\n"
+         "  if (window.__bodockCefChannelBootstrapped) return;\n"
+         "  window.__bodockCefChannelBootstrapped = true;\n"
          "  function sendToHost(msg){\n"
          "    var raw = (typeof msg === 'string') ? msg : JSON.stringify(msg);\n"
-         "    if (typeof window.__bodockCefPostMessage === 'function') {\n"
+         "    if (typeof window.__bodockCefNativePost === 'function') {\n"
+         "      window.__bodockCefNativePost(String(raw));\n"
+         "    } else if (typeof window.__bodockCefPostMessage === 'function') {\n"
          "      window.__bodockCefPostMessage(String(raw));\n"
          "    }\n"
          "  }\n"
@@ -207,6 +266,7 @@ std::string BuildChannelBootstrapScript(const std::string& js_channel_name) {
          "');\n"
          "  ensureBridgeObj('BodockNativeChannel');\n"
          "  ensureBridgeObj('BodockBridge');\n"
+         "  ensureBridgeObj('__BODOCK_WEBVIEW_BRIDGE__');\n"
          "  if (!window.chrome || typeof window.chrome !== 'object') {\n"
          "    window.chrome = {};\n"
          "  }\n"
@@ -230,13 +290,17 @@ std::string InjectBaseHrefIfNeeded(const std::string& html,
   std::string escaped;
   escaped.reserve(trimmed_base.size());
   for (char c : trimmed_base) {
-    if (c == '"')
+    if (c == '&')
+      escaped += "&amp;";
+    else if (c == '"')
       escaped += "%22";
+    else if (c == '\'')
+      escaped += "%27";
     else if (c == '<')
       escaped += "%3C";
     else if (c == '>')
       escaped += "%3E";
-    else
+    else if (static_cast<unsigned char>(c) >= 0x20)
       escaped.push_back(c);
   }
   std::string base_tag = "<base href=\"" + escaped + "\">";
@@ -284,50 +348,100 @@ class BodockCefBrowserApp : public CefApp {
       command_line->AppendSwitchWithValue("autoplay-policy",
                                           "no-user-gesture-required");
     }
+#ifdef NDEBUG
+    // Hard-disable remote debugging in Release builds.
+    command_line->RemoveSwitch("remote-debugging-port");
+    command_line->RemoveSwitch("remote-allow-origins");
+#endif
   }
 
  private:
   IMPLEMENT_REFCOUNTING(BodockCefBrowserApp);
 };
 
-bool EnsureCefInitialized() {
+bool EnsureCefInitialized(std::string* out_error = nullptr) {
   if (g_cef_initialized.load()) return true;
   std::lock_guard<std::mutex> lock(g_cef_init_mutex);
   if (g_cef_initialized.load()) return true;
-  if (g_cef_init_attempted) return false;
-  g_cef_init_attempted = true;
+
+  auto fail = [&](const std::string& msg) {
+    g_cef_last_init_error = msg;
+    if (out_error != nullptr) *out_error = msg;
+    return false;
+  };
+
+  if (g_cef_init_attempted) {
+    return fail(g_cef_last_init_error.empty()
+                    ? "CEF initialization previously failed in this process."
+                    : g_cef_last_init_error);
+  }
 
   std::wstring exe_dir = GetExecutableDir();
-  if (exe_dir.empty()) return false;
-  std::wstring helper_path = exe_dir + L"\\bodock_cef_helper.exe";
-  if (::GetFileAttributesW(helper_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
-    return false;
+  if (exe_dir.empty()) {
+    return fail("Unable to resolve executable directory for CEF runtime.");
   }
+  const std::wstring helper_path = exe_dir + L"\\bodock_cef_helper.exe";
+  if (::GetFileAttributesW(helper_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    return fail("Missing CEF subprocess executable: bodock_cef_helper.exe");
+  }
+  const std::wstring libcef_path = exe_dir + L"\\libcef.dll";
+  if (::GetFileAttributesW(libcef_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    return fail("Missing CEF core runtime library: libcef.dll");
+  }
+  const std::wstring icu_path = exe_dir + L"\\icudtl.dat";
+  if (::GetFileAttributesW(icu_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    return fail("Missing CEF ICU data file: icudtl.dat");
+  }
+  const std::wstring locales_dir = exe_dir + L"\\locales";
+  DWORD locales_attr = ::GetFileAttributesW(locales_dir.c_str());
+  if (locales_attr == INVALID_FILE_ATTRIBUTES ||
+      (locales_attr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+    return fail("Missing CEF locales directory: locales/");
+  }
+
+  // Only mark one-shot attempt once prerequisite binaries are verified.
+  g_cef_init_attempted = true;
+
+  void* sandbox_info = nullptr;
+#if defined(CEF_USE_SANDBOX)
+  CefScopedSandboxInfo scoped_sandbox;
+  sandbox_info = scoped_sandbox.sandbox_info();
+#endif
 
   CefMainArgs main_args(::GetModuleHandleW(nullptr));
   CefSettings settings;
+#if defined(CEF_USE_SANDBOX)
+  settings.no_sandbox = false;
+#else
   settings.no_sandbox = true;
+#endif
   settings.multi_threaded_message_loop = true;
   settings.windowless_rendering_enabled = true;
+  settings.remote_debugging_port = 0;
   CefString(&settings.browser_subprocess_path) = helper_path;
   CefString(&settings.resources_dir_path) = exe_dir;
-  CefString(&settings.locales_dir_path) = exe_dir + L"\\locales";
+  CefString(&settings.locales_dir_path) = locales_dir;
   CefString(&settings.root_cache_path) = GetCefRootCacheDir();
   CefString(&settings.locale) = L"ko";
 
+#ifndef NDEBUG
   wchar_t debug_env[8] = {0};
   DWORD env_len = ::GetEnvironmentVariableW(L"BODOCK_CEF_DEBUG", debug_env, 8);
   if (env_len > 0 && debug_env[0] == L'1') {
     settings.log_severity = LOGSEVERITY_INFO;
-    CefString(&settings.log_file) = exe_dir + L"\\bodock_cef.log";
+    CefString(&settings.log_file) = GetCefLogsDir() + L"\\bodock_cef.log";
   } else {
     settings.log_severity = LOGSEVERITY_DISABLE;
   }
+#else
+  settings.log_severity = LOGSEVERITY_DISABLE;
+#endif
 
   CefRefPtr<BodockCefBrowserApp> app(new BodockCefBrowserApp());
-  if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
-    return false;
+  if (!CefInitialize(main_args, settings, app.get(), sandbox_info)) {
+    return fail("CefInitialize() returned false.");
   }
+  g_cef_last_init_error.clear();
   g_cef_initialized.store(true);
   return true;
 }
@@ -350,6 +464,8 @@ struct SharedTextureBuffers {
 
   std::vector<uint8_t> popup_bgra;
   CefRect popup_rect;
+  int popup_width = 0;
+  int popup_height = 0;
   bool popup_visible = false;
 
   static const FlutterDesktopPixelBuffer* CopyCallback(size_t /*width*/,
@@ -396,8 +512,8 @@ class BodockCefClientHandler : public CefClient,
   using EventCallback =
       std::function<void(const std::string& event,
                          const flutter::EncodableMap& payload)>;
-  using EvalCallback =
-      std::function<void(bool has_value, const std::string& value)>;
+  using EvalCallback = std::function<void(
+      bool has_value, const std::string& value, bool is_exception)>;
 
   BodockCefClientHandler(
       int view_id,
@@ -448,8 +564,7 @@ class BodockCefClientHandler : public CefClient,
                   bool& suppress_message) override {
     suppress_message = false;
     if (callback) {
-      bool accept = (dialog_type == JSDIALOGTYPE_ALERT ||
-                     dialog_type == JSDIALOGTYPE_CONFIRM);
+      bool accept = (dialog_type == JSDIALOGTYPE_ALERT);
       callback->Continue(accept, default_prompt_text);
       return true;
     }
@@ -476,6 +591,7 @@ class BodockCefClientHandler : public CefClient,
   }
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
+    g_active_browsers.fetch_add(1);
     std::string initial_url_to_load;
     std::vector<std::string> scripts_to_register;
     double initial_zoom = 1.0;
@@ -514,8 +630,33 @@ class BodockCefClientHandler : public CefClient,
       pending_evals.swap(pending_eval_callbacks_);
     }
     for (auto& kv : pending_evals) {
-      kv.second(false, std::string());
+      kv.second(false, std::string(), false);
     }
+    if (g_active_browsers.fetch_sub(1) <= 1) {
+      std::lock_guard<std::mutex> lock(g_browser_close_mutex);
+      g_browser_close_cv.notify_all();
+    }
+  }
+
+  // Native V8 -> CefProcessMessage IPC bridge (primary isolated transport).
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> /*browser*/,
+                                CefRefPtr<CefFrame> frame,
+                                CefProcessId /*source_process*/,
+                                CefRefPtr<CefProcessMessage> message) override {
+    if (closed_.load() || !message) return false;
+    if (message->GetName().ToString() != kCefIpcMessageName) return false;
+    if (!frame || !frame->IsMain()) return true;  // drop subframe messages
+    CefRefPtr<CefListValue> args = message->GetArgumentList();
+    if (!args || args->GetSize() < 1) return true;
+    std::string payload_str = args->GetString(0).ToString();
+    if (payload_str.size() > kMaxJsBridgePayloadBytes) return true;
+    flutter::EncodableMap event_map;
+    event_map[flutter::EncodableValue("viewId")] =
+        flutter::EncodableValue(view_id_);
+    event_map[flutter::EncodableValue("message")] =
+        flutter::EncodableValue(payload_str);
+    EmitEvent("webMessage", event_map);
+    return true;
   }
 
   // CefRenderHandler:
@@ -587,6 +728,8 @@ class BodockCefClientHandler : public CefClient,
     if (type == PET_POPUP) {
       std::lock_guard<std::mutex> lock(buffers_->mutex);
       buffers_->popup_bgra.assign(src, src + byte_len);
+      buffers_->popup_width = width;
+      buffers_->popup_height = height;
       return;
     }
 
@@ -613,10 +756,14 @@ class BodockCefClientHandler : public CefClient,
       if (buffers_->popup_visible && !buffers_->popup_bgra.empty()) {
         int px_x = static_cast<int>(std::lround(buffers_->popup_rect.x * dpr));
         int px_y = static_cast<int>(std::lround(buffers_->popup_rect.y * dpr));
-        int px_w =
-            static_cast<int>(std::lround(buffers_->popup_rect.width * dpr));
-        int px_h =
-            static_cast<int>(std::lround(buffers_->popup_rect.height * dpr));
+        int px_w = buffers_->popup_width > 0
+                       ? buffers_->popup_width
+                       : static_cast<int>(
+                             std::lround(buffers_->popup_rect.width * dpr));
+        int px_h = buffers_->popup_height > 0
+                       ? buffers_->popup_height
+                       : static_cast<int>(
+                             std::lround(buffers_->popup_rect.height * dpr));
         size_t expected_popup_bytes =
             (px_w > 0 && px_h > 0)
                 ? static_cast<size_t>(px_w) * static_cast<size_t>(px_h) * 4
@@ -674,14 +821,51 @@ class BodockCefClientHandler : public CefClient,
     std::string hosted_file;
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
-      enforce = is_main ? enforce_allowlist_ : false;
+      enforce = enforce_allowlist_;
       origins = allowed_origins_;
       loopback = loopback_origin_;
       hosted_file = allowed_hosted_file_url_;
     }
     bool allowed = IsNavigationUrlAllowedNative(url, enforce, origins, loopback,
                                                 hosted_file);
+    if (!allowed && !closed_.load()) {
+      flutter::EncodableMap blocked;
+      blocked[flutter::EncodableValue("viewId")] =
+          flutter::EncodableValue(view_id_);
+      blocked[flutter::EncodableValue("url")] = flutter::EncodableValue(url);
+      blocked[flutter::EncodableValue("isMainFrame")] =
+          flutter::EncodableValue(is_main);
+      EmitEvent("navigationBlocked", blocked);
+    }
     return !allowed;
+  }
+
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
+                                 TerminationStatus status,
+                                 int error_code,
+                                 const CefString& error_string) override {
+    if (closed_.load()) return;
+    std::string current_url;
+    if (browser && browser->GetMainFrame()) {
+      current_url = browser->GetMainFrame()->GetURL().ToString();
+    }
+    std::string err = error_string.ToString();
+    if (err.empty()) {
+      err = "CEF renderer subprocess terminated (status=" +
+            std::to_string(static_cast<int>(status)) + ")";
+    }
+    flutter::EncodableMap payload;
+    payload[flutter::EncodableValue("viewId")] =
+        flutter::EncodableValue(view_id_);
+    payload[flutter::EncodableValue("code")] =
+        flutter::EncodableValue(error_code != 0 ? error_code
+                                                : static_cast<int>(status));
+    payload[flutter::EncodableValue("error")] = flutter::EncodableValue(err);
+    payload[flutter::EncodableValue("url")] =
+        flutter::EncodableValue(current_url);
+    payload[flutter::EncodableValue("isRenderProcessTerminated")] =
+        flutter::EncodableValue(true);
+    EmitEvent("loadError", payload);
   }
 
   bool OnOpenURLFromTab(
@@ -769,71 +953,91 @@ class BodockCefClientHandler : public CefClient,
       pending_eval_callbacks_.erase(it);
     }
     if (!success || result == nullptr || result_size == 0) {
-      cb(false, std::string());
+      cb(false, std::string(), false);
       return;
     }
     CefRefPtr<CefValue> root =
         CefParseJSON(result, result_size, JSON_PARSER_RFC);
     if (!root || root->GetType() != VTYPE_DICTIONARY) {
-      cb(false, std::string());
+      cb(false, std::string(), false);
       return;
     }
     CefRefPtr<CefDictionaryValue> dict = root->GetDictionary();
-    if (!dict || dict->HasKey("exceptionDetails") || !dict->HasKey("result")) {
-      cb(false, std::string());
+    if (!dict) {
+      cb(false, std::string(), false);
+      return;
+    }
+    if (dict->HasKey("exceptionDetails")) {
+      std::string err_text = "JavaScript evaluation exception";
+      CefRefPtr<CefDictionaryValue> ex = dict->GetDictionary("exceptionDetails");
+      if (ex) {
+        if (ex->HasKey("exception")) {
+          CefRefPtr<CefDictionaryValue> ex_obj = ex->GetDictionary("exception");
+          if (ex_obj && ex_obj->HasKey("description")) {
+            err_text = ex_obj->GetString("description").ToString();
+          }
+        } else if (ex->HasKey("text")) {
+          err_text = ex->GetString("text").ToString();
+        }
+      }
+      cb(false, err_text, true);
+      return;
+    }
+    if (!dict->HasKey("result")) {
+      cb(false, std::string(), false);
       return;
     }
     CefRefPtr<CefDictionaryValue> res_obj = dict->GetDictionary("result");
     if (!res_obj) {
-      cb(false, std::string());
+      cb(false, std::string(), false);
       return;
     }
     std::string type = res_obj->GetString("type").ToString();
     std::string subtype = res_obj->GetString("subtype").ToString();
     if (type == "undefined" || subtype == "null") {
-      cb(false, std::string());
+      cb(false, std::string(), false);
       return;
     }
     if (res_obj->HasKey("value")) {
       CefRefPtr<CefValue> val = res_obj->GetValue("value");
       if (!val) {
-        cb(false, std::string());
+        cb(false, std::string(), false);
         return;
       }
       switch (val->GetType()) {
         case VTYPE_STRING:
-          cb(true, val->GetString().ToString());
+          cb(true, val->GetString().ToString(), false);
           return;
         case VTYPE_BOOL:
-          cb(true, val->GetBool() ? "true" : "false");
+          cb(true, val->GetBool() ? "true" : "false", false);
           return;
         case VTYPE_INT:
-          cb(true, std::to_string(val->GetInt()));
+          cb(true, std::to_string(val->GetInt()), false);
           return;
         case VTYPE_DOUBLE: {
           double d = val->GetDouble();
           if (std::isfinite(d) && std::floor(d) == d &&
               std::abs(d) < 9007199254740991.0) {
-            cb(true, std::to_string(static_cast<int64_t>(d)));
+            cb(true, std::to_string(static_cast<int64_t>(d)), false);
           } else {
-            cb(true, std::to_string(d));
+            cb(true, std::to_string(d), false);
           }
           return;
         }
         case VTYPE_DICTIONARY:
         case VTYPE_LIST:
-          cb(true, CefWriteJSON(val, JSON_WRITER_DEFAULT).ToString());
+          cb(true, CefWriteJSON(val, JSON_WRITER_DEFAULT).ToString(), false);
           return;
         default:
-          cb(false, std::string());
+          cb(false, std::string(), false);
           return;
       }
     }
     if (res_obj->HasKey("description")) {
-      cb(true, res_obj->GetString("description").ToString());
+      cb(true, res_obj->GetString("description").ToString(), false);
       return;
     }
-    cb(false, std::string());
+    cb(false, std::string(), false);
   }
 
   void OnDevToolsEvent(CefRefPtr<CefBrowser> /*browser*/,
@@ -852,6 +1056,7 @@ class BodockCefClientHandler : public CefClient,
     if (!dict) return;
     if (dict->GetString("name").ToString() != kCefBindingName) return;
     std::string payload_str = dict->GetString("payload").ToString();
+    if (payload_str.size() > kMaxJsBridgePayloadBytes) return;
 
     flutter::EncodableMap event_map;
     event_map[flutter::EncodableValue("viewId")] =
@@ -958,7 +1163,7 @@ class BodockCefClientHandler : public CefClient,
           pending_eval_callbacks_.erase(it);
         }
       }
-      if (failed_cb) failed_cb(false, std::string());
+      if (failed_cb) failed_cb(false, std::string(), false);
     }
   }
 
@@ -1230,7 +1435,7 @@ class BodockCefClientHandler : public CefClient,
   bool can_go_back_ = false;
   bool suspended_ = false;
 
-  bool enforce_allowlist_ = false;
+  bool enforce_allowlist_ = true;
   std::set<std::string> allowed_origins_;
   std::string loopback_origin_;
   std::string allowed_hosted_file_url_;
@@ -1356,10 +1561,14 @@ class BodockCefPluginHost {
     }
 
     if (method == "create") {
-      if (!EnsureCefInitialized()) {
-        result->Error("CEF_INIT_FAILED",
-                      "Failed to initialize embedded CEF runtime (ensure "
-                      "libcef.dll and bodock_cef_helper.exe are bundled).");
+      std::string init_err;
+      if (!EnsureCefInitialized(&init_err)) {
+        result->Error(
+            "CEF_INIT_FAILED",
+            init_err.empty()
+                ? "Failed to initialize embedded CEF runtime (ensure "
+                  "libcef.dll and bodock_cef_helper.exe are bundled)."
+                : init_err);
         return;
       }
       int view_id = next_view_id_++;
@@ -1473,12 +1682,15 @@ class BodockCefPluginHost {
       view->ExecuteScript(
           script,
           [eng, alive, shared_result](bool has_value,
-                                      const std::string& value) {
+                                      const std::string& value,
+                                      bool is_exception) {
             if (!alive || !alive->load() || eng == nullptr) return;
             eng->PostPlatformThreadTask(
-                [alive, shared_result, has_value, value]() {
+                [alive, shared_result, has_value, value, is_exception]() {
                   if (!alive || !alive->load()) return;
-                  if (has_value) {
+                  if (is_exception) {
+                    shared_result->Error("CEF_JS_EXCEPTION", value);
+                  } else if (has_value) {
                     shared_result->Success(flutter::EncodableValue(value));
                   } else {
                     shared_result->Success(flutter::EncodableValue());
@@ -1489,7 +1701,7 @@ class BodockCefPluginHost {
     }
 
     if (method == "setNavigationPolicy") {
-      bool enforce = GetBoolArg(*args, "enforce", false);
+      bool enforce = GetBoolArg(*args, "enforce", true);
       std::string loopback = GetStringArg(*args, "loopbackOrigin");
       std::string hosted_file = GetStringArg(*args, "allowedHostedFileUri");
       std::set<std::string> origins;
@@ -1625,7 +1837,8 @@ class BodockCefPluginHost {
 };
 
 std::mutex g_host_mutex;
-std::unique_ptr<BodockCefPluginHost> g_plugin_host;
+std::map<flutter::FlutterEngine*, std::unique_ptr<BodockCefPluginHost>>
+    g_plugin_hosts;
 
 }  // namespace
 
@@ -1633,20 +1846,61 @@ void BodockCefWebviewPluginRegister(flutter::FlutterEngine* engine,
                                     HWND parent_hwnd) {
   if (engine == nullptr) return;
   std::lock_guard<std::mutex> lock(g_host_mutex);
-  g_plugin_host = std::make_unique<BodockCefPluginHost>(engine, parent_hwnd);
+  auto it = g_plugin_hosts.find(engine);
+  if (it != g_plugin_hosts.end() && it->second) {
+    it->second->ShutdownViews();
+  }
+  g_plugin_hosts[engine] =
+      std::make_unique<BodockCefPluginHost>(engine, parent_hwnd);
+}
+
+void BodockCefWebviewPluginUnregister(flutter::FlutterEngine* engine) {
+  if (engine == nullptr) return;
+  std::lock_guard<std::mutex> lock(g_host_mutex);
+  auto it = g_plugin_hosts.find(engine);
+  if (it != g_plugin_hosts.end()) {
+    if (it->second) it->second->ShutdownViews();
+    g_plugin_hosts.erase(it);
+  }
 }
 
 bool BodockCefWasInitialized() { return g_cef_initialized.load(); }
 
+std::string BodockCefLastInitError() {
+  std::lock_guard<std::mutex> lock(g_cef_init_mutex);
+  return g_cef_last_init_error;
+}
+
 void BodockCefShutdown() {
   {
     std::lock_guard<std::mutex> lock(g_host_mutex);
-    if (g_plugin_host) {
-      g_plugin_host->ShutdownViews();
-      g_plugin_host.reset();
+    for (auto& kv : g_plugin_hosts) {
+      if (kv.second) {
+        kv.second->ShutdownViews();
+      }
     }
+    g_plugin_hosts.clear();
   }
   if (g_cef_initialized.exchange(false)) {
+    // Wait (bounded) for asynchronous CloseBrowser(true) -> OnBeforeClose
+    // callbacks on the CEF UI thread before invoking CefShutdown().
+    {
+      std::unique_lock<std::mutex> lock(g_browser_close_mutex);
+      g_browser_close_cv.wait_for(
+          lock, std::chrono::milliseconds(3000),
+          []() { return g_active_browsers.load() <= 0; });
+    }
     CefShutdown();
+    // Best-effort cleanup of per-PID CEF cache directory after shutdown.
+    std::wstring cache_dir;
+    {
+      std::lock_guard<std::mutex> lock(g_cef_init_mutex);
+      cache_dir = g_cef_pid_cache_dir;
+      g_cef_pid_cache_dir.clear();
+    }
+    if (!cache_dir.empty()) {
+      std::error_code ec;
+      std::filesystem::remove_all(std::filesystem::path(cache_dir), ec);
+    }
   }
 }

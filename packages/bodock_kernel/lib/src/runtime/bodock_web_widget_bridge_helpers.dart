@@ -28,6 +28,10 @@ String bodockInjectWebWidgetHtmlPrelude({
   BodockHostMode hostMode = BodockHostMode.bodockHost,
   Map<String, bool>? capabilities,
 }) {
+  // Idempotency guard: do not inject duplicate prelude <script> tags.
+  if (html.contains('data-bodock-bridge-prelude=')) {
+    return html;
+  }
   final safeModuleId = jsonEncode(moduleId.trim().isEmpty ? 'web-widget' : moduleId.trim());
   final safeWidgetId = jsonEncode(widgetId.trim().isEmpty ? 'default' : widgetId.trim());
   final safeSpanX = spanX < 1 ? 1 : spanX;
@@ -45,6 +49,10 @@ String bodockInjectWebWidgetHtmlPrelude({
   window.__BODOCK_WIDGET_SPAN_Y__ = $safeSpanY;
   window.__BODOCK_HOST_MODE__ = $safeHostMode;
   window.__BODOCK_CAPABILITIES__ = $safeCapabilitiesJson;
+
+  // Idempotency guard: do not clobber an active native bridge or double-register listeners.
+  if (window.__bodockDesktopWidgetBridgeReady || window.__bodockBridgePreludeInstalled) return;
+  window.__bodockBridgePreludeInstalled = true;
 
   var memStore = {};
   var safeStorage = (function(){

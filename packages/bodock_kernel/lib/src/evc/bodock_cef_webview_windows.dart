@@ -4,11 +4,56 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'bodock_native_webview.dart';
+
 /// Loading state transitions emitted by the embedded Windows CEF browser.
 enum BodockCefLoadingState {
   none,
   loading,
   navigationCompleted,
+}
+
+/// Typed loading state event including current URL and navigation history state.
+class BodockCefLoadingEvent {
+  const BodockCefLoadingEvent({
+    required this.state,
+    this.url = '',
+    this.canGoBack = false,
+  });
+
+  final BodockCefLoadingState state;
+  final String url;
+  final bool canGoBack;
+}
+
+/// Typed error event emitted on CEF load failures or renderer subprocess crashes.
+class BodockCefLoadError {
+  const BodockCefLoadError({
+    required this.message,
+    this.code = 0,
+    this.url = '',
+    this.isRenderProcessTerminated = false,
+  });
+
+  final int code;
+  final String message;
+  final String url;
+  final bool isRenderProcessTerminated;
+
+  @override
+  String toString() =>
+      'BodockCefLoadError(code: $code, terminated: $isRenderProcessTerminated, url: $url, message: $message)';
+}
+
+/// Emitted when native CEF `OnBeforeBrowse` blocks a disallowed navigation target.
+class BodockCefNavigationBlockedEvent {
+  const BodockCefNavigationBlockedEvent({
+    required this.url,
+    this.isMainFrame = true,
+  });
+
+  final String url;
+  final bool isMainFrame;
 }
 
 /// Bitmask flags matching CEF `cef_event_flags_t` for mouse and key forwarding.
@@ -31,32 +76,39 @@ class BodockCefEventFlags {
 /// C++ off-screen CEF browser (`windows_cef/bodock_cef_webview_plugin.cpp`) and
 /// renders via Flutter's external `Texture` widget without any dependency on
 /// `webview_windows_plugin.dll` or `WebView2Loader.dll` / Edge WebView2 Runtime.
-class BodockCefWindowsController {
-  BodockCefWindowsController({MethodChannel? channel})
-      : _channel = channel ?? _sharedChannel;
+class BodockCefWindowsController implements BodockNativeWebViewTransport {
+  BodockCefWindowsController({
+    MethodChannel? channel,
+    this.onJsMessage,
+    this.enforceJsBridgeNonce = false,
+  }) : _channel = channel ?? _sharedChannel;
 
   static const MethodChannel _sharedChannel =
       MethodChannel('com.bodock/cef_webview');
-  static bool _dispatcherInstalled = false;
-  static final Map<int, BodockCefWindowsController> _controllersByViewId =
-      <int, BodockCefWindowsController>{};
+  static final Map<MethodChannel, Map<int, BodockCefWindowsController>>
+      _controllersByChannel =
+      <MethodChannel, Map<int, BodockCefWindowsController>>{};
 
-  static void _ensureDispatcherInstalled() {
-    if (_dispatcherInstalled) return;
-    _dispatcherInstalled = true;
-    _sharedChannel.setMethodCallHandler(_handleNativeCallback);
+  static void _ensureDispatcherInstalledFor(MethodChannel channel) {
+    if (_controllersByChannel.containsKey(channel)) return;
+    _controllersByChannel[channel] = <int, BodockCefWindowsController>{};
+    channel.setMethodCallHandler(
+      (call) => _handleNativeCallback(channel, call),
+    );
   }
 
   @visibleForTesting
   static void resetDispatcherForTest() {
-    _controllersByViewId.clear();
-    if (_dispatcherInstalled) {
-      _sharedChannel.setMethodCallHandler(null);
-      _dispatcherInstalled = false;
+    for (final channel in _controllersByChannel.keys.toList()) {
+      channel.setMethodCallHandler(null);
     }
+    _controllersByChannel.clear();
   }
 
-  static Future<Object?> _handleNativeCallback(MethodCall call) async {
+  static Future<Object?> _handleNativeCallback(
+    MethodChannel channel,
+    MethodCall call,
+  ) async {
     final rawArgs = call.arguments;
     if (rawArgs is! Map) return null;
     final rawViewId = rawArgs['viewId'];
@@ -64,57 +116,134 @@ class BodockCefWindowsController {
         ? rawViewId
         : (rawViewId is num ? rawViewId.toInt() : null);
     if (viewId == null) return null;
-    final controller = _controllersByViewId[viewId];
+    final controller = _controllersByChannel[channel]?[viewId];
     if (controller == null) return null;
 
     switch (call.method) {
       case 'webMessage':
         final msg = rawArgs['message']?.toString() ?? '';
-        controller._emitWebMessage(msg);
+        controller._handleIncomingJsMessage(msg);
         break;
       case 'loadingState':
         final stateStr = rawArgs['state']?.toString() ?? '';
+        final url = rawArgs['url']?.toString() ?? '';
         final canGoBack = rawArgs['canGoBack'];
         if (canGoBack is bool) {
           controller._canGoBack = canGoBack;
         }
+        controller._currentUrl = url;
         if (stateStr == 'loading') {
-          controller._emitLoadingState(BodockCefLoadingState.loading);
+          controller._emitLoadingEvent(
+            BodockCefLoadingEvent(
+              state: BodockCefLoadingState.loading,
+              url: url,
+              canGoBack: controller._canGoBack,
+            ),
+          );
         } else if (stateStr == 'navigationCompleted') {
-          controller
-              ._emitLoadingState(BodockCefLoadingState.navigationCompleted);
+          controller._emitLoadingEvent(
+            BodockCefLoadingEvent(
+              state: BodockCefLoadingState.navigationCompleted,
+              url: url,
+              canGoBack: controller._canGoBack,
+            ),
+          );
         }
         break;
       case 'loadError':
-        final err = rawArgs['error']?.toString() ?? 'CEF load error';
-        controller._emitNavigationError(err);
+        final errMsg = rawArgs['error']?.toString() ?? 'CEF load error';
+        final code = (rawArgs['code'] as num?)?.toInt() ?? 0;
+        final url = rawArgs['url']?.toString() ?? '';
+        final terminated = rawArgs['isRenderProcessTerminated'] == true;
+        controller._emitLoadError(
+          BodockCefLoadError(
+            code: code,
+            message: errMsg,
+            url: url,
+            isRenderProcessTerminated: terminated,
+          ),
+        );
+        break;
+      case 'navigationBlocked':
+        final url = rawArgs['url']?.toString() ?? '';
+        final isMain = rawArgs['isMainFrame'] != false;
+        controller._emitNavigationBlocked(
+          BodockCefNavigationBlockedEvent(url: url, isMainFrame: isMain),
+        );
         break;
     }
     return null;
   }
 
   final MethodChannel _channel;
+  void Function(String message)? onJsMessage;
+  final bool enforceJsBridgeNonce;
+  String? _jsBridgeNonce;
+  final Set<String> _registeredDocumentScripts = <String>{};
+
   final StreamController<dynamic> _webMessageController =
       StreamController<dynamic>.broadcast();
   final StreamController<BodockCefLoadingState> _loadingStateController =
       StreamController<BodockCefLoadingState>.broadcast();
+  final StreamController<BodockCefLoadingEvent> _loadingEventController =
+      StreamController<BodockCefLoadingEvent>.broadcast();
   final StreamController<String> _navigationErrorController =
       StreamController<String>.broadcast();
+  final StreamController<BodockCefLoadError> _loadErrorController =
+      StreamController<BodockCefLoadError>.broadcast();
+  final StreamController<BodockCefNavigationBlockedEvent>
+      _navigationBlockedController =
+      StreamController<BodockCefNavigationBlockedEvent>.broadcast();
 
   int? _viewId;
   int? _textureId;
   bool _initialized = false;
+  bool _disposed = false;
   bool _canGoBack = false;
+  String _currentUrl = '';
+  BodockCefLoadError? _lastError;
 
   int? get viewId => _viewId;
   int? get textureId => _textureId;
   bool get isInitialized => _initialized;
+  bool get isDisposed => _disposed;
   bool get canGoBackSync => _canGoBack;
+  String get currentUrl => _currentUrl;
+  BodockCefLoadError? get lastError => _lastError;
+  String? get jsBridgeNonce => _jsBridgeNonce;
+  Set<String> get registeredDocumentScripts =>
+      Set<String>.unmodifiable(_registeredDocumentScripts);
 
   Stream<dynamic> get webMessage => _webMessageController.stream;
   Stream<BodockCefLoadingState> get loadingState =>
       _loadingStateController.stream;
+  Stream<BodockCefLoadingEvent> get loadingEvents =>
+      _loadingEventController.stream;
   Stream<String> get navigationError => _navigationErrorController.stream;
+  Stream<BodockCefLoadError> get errorStream => _loadErrorController.stream;
+  Stream<BodockCefNavigationBlockedEvent> get navigationBlocked =>
+      _navigationBlockedController.stream;
+
+  void setJsBridgeNonce(String? nonce) {
+    _jsBridgeNonce = nonce;
+  }
+
+  void _handleIncomingJsMessage(String rawMessage) {
+    if (enforceJsBridgeNonce) {
+      final verified = verifyJsMessageNonce(
+        rawMessage,
+        _jsBridgeNonce ?? '',
+      );
+      if (!verified.isValid || verified.payload == null) {
+        return;
+      }
+      _emitWebMessage(verified.payload!);
+      onJsMessage?.call(verified.payload!);
+      return;
+    }
+    _emitWebMessage(rawMessage);
+    onJsMessage?.call(rawMessage);
+  }
 
   void _emitWebMessage(dynamic message) {
     if (!_webMessageController.isClosed) {
@@ -128,9 +257,26 @@ class BodockCefWindowsController {
     }
   }
 
-  void _emitNavigationError(String error) {
+  void _emitLoadingEvent(BodockCefLoadingEvent event) {
+    _emitLoadingState(event.state);
+    if (!_loadingEventController.isClosed) {
+      _loadingEventController.add(event);
+    }
+  }
+
+  void _emitLoadError(BodockCefLoadError error) {
+    _lastError = error;
+    if (!_loadErrorController.isClosed) {
+      _loadErrorController.add(error);
+    }
     if (!_navigationErrorController.isClosed) {
-      _navigationErrorController.add(error);
+      _navigationErrorController.add(error.message);
+    }
+  }
+
+  void _emitNavigationBlocked(BodockCefNavigationBlockedEvent event) {
+    if (!_navigationBlockedController.isClosed) {
+      _navigationBlockedController.add(event);
     }
   }
 
@@ -148,30 +294,53 @@ class BodockCefWindowsController {
     int initialWidth = 800,
     int initialHeight = 600,
     double scaleFactor = 1.0,
+    List<String> initialDocumentScripts = const <String>[],
   }) async {
     if (_initialized && _viewId != null) return;
-    if (identical(_channel, _sharedChannel)) {
-      _ensureDispatcherInstalled();
+    _ensureDispatcherInstalledFor(_channel);
+    Map<String, dynamic>? res;
+    try {
+      res = await _channel.invokeMapMethod<String, dynamic>(
+        'create',
+        <String, Object?>{
+          'jsChannelName': jsChannelName,
+          'width': initialWidth,
+          'height': initialHeight,
+          'scaleFactor': scaleFactor,
+        },
+      );
+    } on PlatformException catch (e) {
+      final err = BodockCefLoadError(
+        code: -1,
+        message: e.message ?? e.code,
+      );
+      _emitLoadError(err);
+      rethrow;
     }
-    final res = await _channel.invokeMapMethod<String, dynamic>(
-      'create',
-      <String, Object?>{
-        'jsChannelName': jsChannelName,
-        'width': initialWidth,
-        'height': initialHeight,
-        'scaleFactor': scaleFactor,
-      },
-    );
     final createdViewId = (res?['viewId'] as num?)?.toInt();
     final createdTextureId = (res?['textureId'] as num?)?.toInt();
     if (createdViewId == null || createdTextureId == null) {
-      throw StateError('CEF WebView failed to return viewId/textureId.');
+      const err = BodockCefLoadError(
+        code: -2,
+        message: 'CEF WebView failed to return viewId/textureId.',
+      );
+      _emitLoadError(err);
+      throw StateError(err.message);
     }
     _viewId = createdViewId;
     _textureId = createdTextureId;
     _initialized = true;
-    if (identical(_channel, _sharedChannel)) {
-      _controllersByViewId[createdViewId] = this;
+    _controllersByChannel[_channel]![createdViewId] = this;
+
+    if (enforceJsBridgeNonce) {
+      final bootstrap = buildBodockJsBridgeNonceBootstrapScript(
+        channelName: jsChannelName,
+      );
+      await addScriptToExecuteOnDocumentCreated(bootstrap);
+    }
+    for (final script in initialDocumentScripts) {
+      if (script.trim().isEmpty) continue;
+      await addScriptToExecuteOnDocumentCreated(script);
     }
   }
 
@@ -192,6 +361,7 @@ class BodockCefWindowsController {
     });
   }
 
+  @override
   Future<void> loadUrl(String url) async {
     final id = _viewId;
     if (id == null) return;
@@ -201,7 +371,8 @@ class BodockCefWindowsController {
     });
   }
 
-  Future<void> loadStringContent(String html, {String? baseUrl}) async {
+  @override
+  Future<void> loadHtmlString(String html, {String? baseUrl}) async {
     final id = _viewId;
     if (id == null) return;
     await _channel.invokeMethod<bool>('loadHtmlString', <String, Object?>{
@@ -211,9 +382,13 @@ class BodockCefWindowsController {
     });
   }
 
+  Future<void> loadStringContent(String html, {String? baseUrl}) =>
+      loadHtmlString(html, baseUrl: baseUrl);
+
   Future<void> addScriptToExecuteOnDocumentCreated(String script) async {
     final id = _viewId;
-    if (id == null) return;
+    if (id == null || script.trim().isEmpty) return;
+    if (_registeredDocumentScripts.contains(script)) return;
     await _channel.invokeMethod<bool>(
       'addScriptToExecuteOnDocumentCreated',
       <String, Object?>{
@@ -221,6 +396,27 @@ class BodockCefWindowsController {
         'script': script,
       },
     );
+    _registeredDocumentScripts.add(script);
+  }
+
+  /// Registers an idempotent `window.BodockSDK` prelude script for document
+  /// creation and optionally evaluates it immediately if a page is loaded.
+  Future<void> injectBodockSdkPrelude(
+    String preludeScript, {
+    bool evaluateNow = false,
+  }) async {
+    if (preludeScript.trim().isEmpty) return;
+    await addScriptToExecuteOnDocumentCreated(preludeScript);
+    if (evaluateNow && _initialized && _viewId != null) {
+      await evaluateJavascript(preludeScript);
+    }
+  }
+
+  /// Android/generic `BodockNativeWebViewController.evaluateJavascript` parity.
+  Future<String?> evaluateJavascript(String script) async {
+    final result = await executeScript(script);
+    if (result == null) return null;
+    return result.toString();
   }
 
   Future<dynamic> executeScript(String script) async {
@@ -400,14 +596,57 @@ class BodockCefWindowsController {
     });
   }
 
+  /// Disposes the native CEF browser + external texture and closes Dart streams.
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    final id = _viewId;
+    _viewId = null;
+    _textureId = null;
+    _initialized = false;
+    _registeredDocumentScripts.clear();
+    if (id != null) {
+      final map = _controllersByChannel[_channel];
+      if (map != null && identical(map[id], this)) {
+        map.remove(id);
+      }
+      try {
+        await _channel.invokeMethod<bool>('dispose', <String, Object?>{
+          'viewId': id,
+        });
+      } catch (e) {
+        debugPrint('[BodockCefWindowsController] dispose invoke error: $e');
+      }
+    }
+    closeStreams();
+  }
+
   void closeStreams() {
     final id = _viewId;
-    if (id != null && identical(_controllersByViewId[id], this)) {
-      _controllersByViewId.remove(id);
+    if (id != null) {
+      final map = _controllersByChannel[_channel];
+      if (map != null && identical(map[id], this)) {
+        map.remove(id);
+      }
     }
-    unawaited(_webMessageController.close());
-    unawaited(_loadingStateController.close());
-    unawaited(_navigationErrorController.close());
+    if (!_webMessageController.isClosed) {
+      unawaited(_webMessageController.close());
+    }
+    if (!_loadingStateController.isClosed) {
+      unawaited(_loadingStateController.close());
+    }
+    if (!_loadingEventController.isClosed) {
+      unawaited(_loadingEventController.close());
+    }
+    if (!_navigationErrorController.isClosed) {
+      unawaited(_navigationErrorController.close());
+    }
+    if (!_loadErrorController.isClosed) {
+      unawaited(_loadErrorController.close());
+    }
+    if (!_navigationBlockedController.isClosed) {
+      unawaited(_navigationBlockedController.close());
+    }
   }
 }
 
@@ -514,13 +753,16 @@ class _BodockCefWebViewState extends State<BodockCefWebView> {
     _lastWidth = w;
     _lastHeight = h;
     _lastScale = scale;
-    unawaited(
-      widget.controller
-          .setSize(width: w, height: h, scaleFactor: scale)
-          .catchError((Object e) {
-        debugPrint('[BodockCefWebView] setSize error: $e');
-      }),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        widget.controller
+            .setSize(width: w, height: h, scaleFactor: scale)
+            .catchError((Object e) {
+          debugPrint('[BodockCefWebView] setSize error: $e');
+        }),
+      );
+    });
   }
 
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {

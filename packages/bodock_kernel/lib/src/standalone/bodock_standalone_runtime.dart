@@ -16,6 +16,7 @@ import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
+import '../runtime/bodock_module_view.dart';
 import '../runtime/bodock_web_widget_bridge_helpers.dart';
 import '../syscalls/bodock_syscalls.dart';
 import 'bodock_bdm_package_reader.dart';
@@ -515,8 +516,14 @@ class BodockStandaloneHost {
           ),
         );
       }
+      final standaloneShim = BodockDesktopWebWidgetHost.buildBridgeShimScript(
+        moduleId: mount.moduleId,
+        isWidgetMode: false,
+        hostMode: hostApi.hostMode,
+      );
       return BodockNativeWebView(
         key: ValueKey('bodock_standalone_webview_${mount.moduleId}'),
+        initialDocumentScripts: <String>[standaloneShim],
         initialHtml: effectiveHtml,
         initialUrl: hasHtml ? null : mount.webUrl,
         baseUrl: mount.webUrl,

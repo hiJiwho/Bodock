@@ -605,6 +605,92 @@ class BodockModuleManager extends ChangeNotifier {
             (manifest.format ?? '').toLowerCase().contains('web'));
   }
 
+  /// Returns true when [bytes] is an unencrypted ZIP-packaged tier=second
+  /// `.flutter.BDM` (community external Flutter module with `module.evc`).
+  ///
+  /// Strictly excludes `system` and `first` tiers, which MUST remain BDEC
+  /// encrypted (`42 44 45 43`).
+  static bool isPlainZipSecondPartyFlutterBdmBytes(
+    BodockModuleManifest manifest,
+    Uint8List bytes,
+  ) {
+    if (!_hasZipMagic(bytes)) return false;
+    if (manifest.resolvedTier != BodockTier.second) return false;
+    final fmt = (manifest.format ?? '').toLowerCase();
+    if (fmt.contains('web')) return false;
+    final url = (manifest.packageUrl ?? '').toLowerCase();
+    return fmt.isEmpty ||
+        fmt.contains('flutter') ||
+        fmt == 'bdm' ||
+        url.endsWith('.flutter.bdm');
+  }
+
+  /// Extracts and validates `module.evc` from a plain-ZIP `.flutter.BDM`
+  /// archive. Throws [FormatException] with `E_BDM_MISSING_EVC` when
+  /// `module.evc` is missing or empty, or [StateError] on zip-slip paths.
+  static Uint8List extractEvcBytesFromPlainZipBdm(
+    Uint8List bytes, {
+    required String moduleId,
+  }) {
+    try {
+      preflightBdmZipCentralDirectory(bytes);
+    } on FormatException catch (e) {
+      final msg = e.message.toLowerCase();
+      if (msg.contains('..') ||
+          msg.contains('path') ||
+          msg.contains('traversal') ||
+          msg.contains('unsafe')) {
+        throw StateError('Zip-slip blocked: ${e.message}');
+      }
+      rethrow;
+    }
+    final archive = ZipDecoder().decodeBytes(bytes);
+    ArchiveFile? evcEntry;
+    for (final file in archive) {
+      if (!file.isFile) continue;
+      if (file.isSymbolicLink) {
+        throw StateError(
+          'Symbolic link entry rejected in $moduleId: ${file.name}',
+        );
+      }
+      final normalized = file.name.replaceAll('\\', '/');
+      if (normalized.isEmpty ||
+          normalized.startsWith('/') ||
+          RegExp(r'^[a-zA-Z]:').hasMatch(normalized) ||
+          normalized.split('/').contains('..')) {
+        throw StateError(
+          'Zip-slip path traversal detected in $moduleId: ${file.name}',
+        );
+      }
+      final lower = normalized.toLowerCase();
+      if (lower == 'module.evc') {
+        evcEntry = file;
+        break;
+      } else if (evcEntry == null && lower.endsWith('/module.evc')) {
+        evcEntry = file;
+      }
+    }
+    if (evcEntry == null) {
+      throw FormatException(
+        'Flutter .BDM 패키지($moduleId) 안에 module.evc가 없습니다 (E_BDM_MISSING_EVC). 기존 설치된 모듈은 유지됩니다.',
+      );
+    }
+    final rawContent = evcEntry.content as List<int>;
+    if (rawContent.isEmpty) {
+      throw FormatException(
+        'Flutter .BDM 패키지($moduleId)의 module.evc가 비어 있습니다 (E_BDM_MISSING_EVC). 기존 설치된 모듈은 유지됩니다.',
+      );
+    }
+    if (rawContent.length > maxThirdPartyUncompressedBytes) {
+      throw const FormatException(
+        'ZIP uncompressed size limit exceeded (128MB 상한 초과)',
+      );
+    }
+    return rawContent is Uint8List
+        ? rawContent
+        : Uint8List.fromList(rawContent);
+  }
+
   /// R43 (R4-01): If an intermediary proxy/CDN ignored `Accept-Encoding: identity`
   /// and still returned raw gzip bytes (`0x1F 0x8B`), decompress safely up to
   /// [maxThirdPartyArchiveBytes] before magic-byte and HTML guards run.
@@ -1320,6 +1406,31 @@ class BodockModuleManager extends ChangeNotifier {
         version: manifest.version,
         encryptedBytes: payloadBytes,
         expectedSha256: payloadSha,
+        masterKey: rt.masterKey,
+        skipIfInUse: false,
+      );
+      return rt.resolveInstalledModuleId(manifest.id) != null;
+    }
+
+    if (isPlainZipSecondPartyFlutterBdmBytes(manifest, bytes)) {
+      final evcBytes = extractEvcBytesFromPlainZipBdm(
+        bytes,
+        moduleId: manifest.id,
+      );
+      final stagedBytes = BodockModuleCrypto.isEncryptedEnvelope(evcBytes)
+          ? evcBytes
+          : BodockModuleCrypto.encrypt(
+              plaintext: evcBytes,
+              moduleId: manifest.id,
+              masterKey: rt.masterKey,
+            );
+      final stagedSha = BodockModuleCrypto.sha256Hex(stagedBytes);
+      await rt.abStore.silentAbUpdate(
+        moduleId: manifest.id,
+        tier: BodockTier.second.name,
+        version: manifest.version,
+        encryptedBytes: stagedBytes,
+        expectedSha256: stagedSha,
         masterKey: rt.masterKey,
         skipIfInUse: false,
       );
@@ -9728,9 +9839,15 @@ class BodockModuleManager extends ChangeNotifier {
       }
 
       final isPlainZipWebBdm = isPlainZipWebBdmBytes(manifest, bytes);
+      final isPlainZipSecondFlutterBdm =
+          !isPlainZipWebBdm &&
+          isPlainZipSecondPartyFlutterBdmBytes(manifest, bytes);
 
-      // Verify BDEC magic header (0x42, 0x44, 0x45, 0x43) for encrypted .BDM packages.
+      // Verify BDEC magic header (0x42, 0x44, 0x45, 0x43) for encrypted .BDM
+      // packages (system/*.sys.BDM and first/*.flutter.BDM). Plain ZIP archives
+      // are permitted for web.BDM and tier=second community .flutter.BDM.
       if (!isPlainZipWebBdm &&
+          !isPlainZipSecondFlutterBdm &&
           (bytes.length < BodockModuleCrypto.magic.length ||
               bytes[0] != BodockModuleCrypto.magic[0] ||
               bytes[1] != BodockModuleCrypto.magic[1] ||
@@ -9742,14 +9859,20 @@ class BodockModuleManager extends ChangeNotifier {
         ).replaceFirst(RegExp(r'^\uFEFF+'), '').trimLeft();
         if (trimmedHead.startsWith('{')) {
           throw FormatException(
-            '평문 JSON 형식의 .web.BDM 패키지(${manifest.id})는 설치할 수 없습니다. '
-            'index.html과 manifest.json을 포함한 ZIP 기반 .web.BDM 또는 BDEC 암호화 패키지로 다시 패키징해 주세요. 기존 설치된 모듈은 유지됩니다.',
+            '평문 JSON 형식의 .BDM 패키지(${manifest.id})는 설치할 수 없습니다. '
+            'ZIP 기반 .web.BDM / .flutter.BDM 또는 BDEC 암호화 패키지로 다시 패키징해 주세요. 기존 설치된 모듈은 유지됩니다.',
           );
         }
         throw FormatException(
           '유효한 .BDM 패키지 형식이 아닙니다 (BDEC 매직 헤더 불일치: ${manifest.id}). 기존 설치된 모듈은 유지됩니다.',
         );
       }
+
+      // Validate and extract module.evc up-front for plain-ZIP tier=second
+      // .flutter.BDM packages so missing/empty payloads fail before staging.
+      final Uint8List? plainZipSecondEvcBytes = isPlainZipSecondFlutterBdm
+          ? extractEvcBytesFromPlainZipBdm(bytes, moduleId: manifest.id)
+          : null;
 
       final expectedSha = manifest.sha256?.trim();
       if (expectedSha != null && expectedSha.isNotEmpty) {
@@ -9803,6 +9926,29 @@ class BodockModuleManager extends ChangeNotifier {
             version: manifest.version,
             encryptedBytes: payloadBytes,
             expectedSha256: payloadSha,
+            masterKey: rt.masterKey,
+            skipIfInUse: skipIfInUse,
+          );
+          if (!swapped) {
+            return _installed[manifest.id] ?? _withBodockBrandName(manifest);
+          }
+        } else if (isPlainZipSecondFlutterBdm &&
+            plainZipSecondEvcBytes != null) {
+          final stagedBytes =
+              BodockModuleCrypto.isEncryptedEnvelope(plainZipSecondEvcBytes)
+                  ? plainZipSecondEvcBytes
+                  : BodockModuleCrypto.encrypt(
+                      plaintext: plainZipSecondEvcBytes,
+                      moduleId: manifest.id,
+                      masterKey: rt.masterKey,
+                    );
+          final stagedSha = BodockModuleCrypto.sha256Hex(stagedBytes);
+          final swapped = await rt.abStore.silentAbUpdate(
+            moduleId: manifest.id,
+            tier: BodockTier.second.name,
+            version: manifest.version,
+            encryptedBytes: stagedBytes,
+            expectedSha256: stagedSha,
             masterKey: rt.masterKey,
             skipIfInUse: skipIfInUse,
           );
@@ -10379,6 +10525,7 @@ class BodockModuleManager extends ChangeNotifier {
     final archive = ZipDecoder().decodeBytes(rawBytes);
 
     ArchiveFile? manifestEntry;
+    ArchiveFile? evcEntry;
     var hasIndexHtml = false;
     for (final file in archive) {
       if (!file.isFile) continue;
@@ -10393,6 +10540,13 @@ class BodockModuleManager extends ChangeNotifier {
           normalized.endsWith('/manifest.json') &&
           !normalized.contains('..')) {
         manifestEntry = file;
+      }
+      if (lower == 'module.evc') {
+        evcEntry = file;
+      } else if (evcEntry == null &&
+          lower.endsWith('/module.evc') &&
+          !normalized.contains('..')) {
+        evcEntry = file;
       }
     }
 
@@ -10432,10 +10586,19 @@ class BodockModuleManager extends ChangeNotifier {
     }
     final isWebBdmHint = hasIndexHtml ||
         (fileName?.toLowerCase().endsWith('.web.bdm') ?? false);
+    final isFlutterBdmHint = evcEntry != null ||
+        (fileName?.toLowerCase().endsWith('.flutter.bdm') ?? false) ||
+        (normalizedJson['format']?.toString().toLowerCase().contains('flutter') ??
+            false);
     if (isWebBdmHint &&
         (normalizedJson['format'] == null ||
             normalizedJson['format'].toString().trim().isEmpty)) {
       normalizedJson['format'] = 'web.BDM';
+    } else if (isFlutterBdmHint &&
+        !isWebBdmHint &&
+        (normalizedJson['format'] == null ||
+            normalizedJson['format'].toString().trim().isEmpty)) {
+      normalizedJson['format'] = 'flutter.BDM';
     }
 
     final parsedManifest = BodockModuleManifest.fromJson(normalizedJson);
@@ -10476,6 +10639,32 @@ class BodockModuleManager extends ChangeNotifier {
           )
         : null;
 
+    Uint8List? extractedEvcBytes;
+    if (evcEntry != null) {
+      if (evcEntry.isSymbolicLink) {
+        throw StateError(
+          'Symbolic link entry rejected in $safeId: ${evcEntry.name}',
+        );
+      }
+      final rawEvc = evcEntry.content as List<int>;
+      if (rawEvc.isEmpty) {
+        throw FormatException(
+          'Flutter .BDM 패키지($safeId)의 module.evc가 비어 있습니다 (E_BDM_MISSING_EVC).',
+        );
+      }
+      if (rawEvc.length > maxThirdPartyUncompressedBytes) {
+        throw const FormatException(
+          'ZIP uncompressed size limit exceeded (128MB 상한 초과)',
+        );
+      }
+      extractedEvcBytes =
+          rawEvc is Uint8List ? rawEvc : Uint8List.fromList(rawEvc);
+    } else if (isFlutterBdmHint && !isWebBdmHint) {
+      throw FormatException(
+        'Flutter .BDM 패키지($safeId) 안에 module.evc가 없습니다 (E_BDM_MISSING_EVC).',
+      );
+    }
+
     if (kIsWeb) {
       final extractedWidgetHtml =
           extractWidgetHtmlFromWebBdmBytes(parsedManifest, rawBytes);
@@ -10510,6 +10699,28 @@ class BodockModuleManager extends ChangeNotifier {
             version: parsedManifest.version,
             encryptedBytes: payloadBytes,
             expectedSha256: payloadSha,
+            masterKey: rt.masterKey,
+            skipIfInUse: false,
+          );
+        }
+      } else if (extractedEvcBytes != null) {
+        final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+        if (rt != null) {
+          final stagedBytes =
+              BodockModuleCrypto.isEncryptedEnvelope(extractedEvcBytes)
+                  ? extractedEvcBytes
+                  : BodockModuleCrypto.encrypt(
+                      plaintext: extractedEvcBytes,
+                      moduleId: safeId,
+                      masterKey: rt.masterKey,
+                    );
+          final stagedSha = BodockModuleCrypto.sha256Hex(stagedBytes);
+          await rt.abStore.silentAbUpdate(
+            moduleId: safeId,
+            tier: BodockTier.second.name,
+            version: parsedManifest.version,
+            encryptedBytes: stagedBytes,
+            expectedSha256: stagedSha,
             masterKey: rt.masterKey,
             skipIfInUse: false,
           );
@@ -10633,6 +10844,28 @@ class BodockModuleManager extends ChangeNotifier {
           version: parsedManifest.version,
           encryptedBytes: payloadBytes,
           expectedSha256: payloadSha,
+          masterKey: rt.masterKey,
+          skipIfInUse: false,
+        );
+      }
+    } else if (extractedEvcBytes != null) {
+      final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+      if (rt != null) {
+        final stagedBytes =
+            BodockModuleCrypto.isEncryptedEnvelope(extractedEvcBytes)
+                ? extractedEvcBytes
+                : BodockModuleCrypto.encrypt(
+                    plaintext: extractedEvcBytes,
+                    moduleId: safeId,
+                    masterKey: rt.masterKey,
+                  );
+        final stagedSha = BodockModuleCrypto.sha256Hex(stagedBytes);
+        await rt.abStore.silentAbUpdate(
+          moduleId: safeId,
+          tier: BodockTier.second.name,
+          version: parsedManifest.version,
+          encryptedBytes: stagedBytes,
+          expectedSha256: stagedSha,
           masterKey: rt.masterKey,
           skipIfInUse: false,
         );
