@@ -64,6 +64,13 @@ DEFAULT_PORT = 54321
 DEFAULT_APPS_JSON_URL = "https://install.753210.xyz/apps.json"
 
 ALLOWED_APP_IDS = ("bodock", "codock")
+
+# Codock CLI hook (codock app only): ~/.local/bin/codock wrapper + guarded shell rc PATH block.
+CODOCK_CLI_MARKER = "codock-cli-wrapper (managed by Bodock installer) v1.0.0"
+CODOCK_RC_BEGIN = "# >>> codock CLI (managed by Bodock installer) >>>"
+CODOCK_RC_END = "# <<< codock CLI (managed by Bodock installer) <<<"
+CODOCK_CLI_REQUIRED_NODE_MAJOR = 22
+CODOCK_CLI_RC_NAMES = (".zshrc", ".zprofile", ".bashrc", ".bash_profile", ".profile")
 ORIGIN_PROD_RE = re.compile(r"\Ahttps://(([a-z0-9-]+\.)*install\.753210\.xyz|bodock-install\.web\.app)\Z")
 ORIGIN_LOCAL_RE = re.compile(r"\Ahttp://(127\.0\.0\.1|localhost)(:[1-9][0-9]{0,4})?\Z")
 GITHUB_PATH_RE = re.compile(r"\A/hiJiwho/(Bodock-releases|Bodock|Codock)/")
@@ -554,6 +561,300 @@ def verify_file_sha256(file_path: Path, expected_sha256: str) -> None:
         )
 
 
+def _codock_user_home() -> Path:
+    override = os.environ.get("UNINSTALL_SH_HOME", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path.home()
+
+
+def _find_node_runtime() -> dict:
+    candidates: list[str] = []
+    which_node = shutil.which("node")
+    if which_node:
+        candidates.append(which_node)
+    candidates.extend(["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"])
+    required_major = CODOCK_CLI_REQUIRED_NODE_MAJOR
+    for cand in candidates:
+        if not cand or not os.path.isfile(cand):
+            continue
+        try:
+            probe = subprocess.run([cand, "--version"], capture_output=True, text=True, timeout=10, check=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"[WARN] codock CLI: Node.js probe failed for {cand}: {exc}", flush=True)
+            continue
+        ver_lines = (probe.stdout or probe.stderr or "").strip().splitlines()
+        ver = ver_lines[0].strip() if ver_lines else ""
+        m = re.match(r"^v?(\d+)\.", ver)
+        if not m:
+            continue
+        major = int(m.group(1))
+        return {
+            "found": True,
+            "ok": major >= required_major,
+            "path": cand,
+            "version": ver,
+            "major": major,
+            "requiredMajor": required_major,
+        }
+    return {
+        "found": False,
+        "ok": False,
+        "path": None,
+        "version": None,
+        "major": 0,
+        "requiredMajor": required_major,
+    }
+
+
+CODOCK_CLI_WRAPPER_TEMPLATE = """#!/usr/bin/env bash
+# __CODOCK_CLI_MARKER__
+# Resolves cli/codock-cli.mjs: $CODOCK_CLI_JS -> ./cli/codock-cli.mjs (walk up) -> installed Codock Studio -> ~/.codock/cli/codock-cli.mjs
+set -u
+
+find_codock_cli() {
+  if [ -n "${CODOCK_CLI_JS:-}" ] && [ -f "$CODOCK_CLI_JS" ]; then
+    printf '%s\\n' "$CODOCK_CLI_JS"
+    return 0
+  fi
+  local dir="$PWD"
+  local depth=0
+  while [ -n "$dir" ] && [ "$depth" -lt 8 ]; do
+    if [ -f "$dir/cli/codock-cli.mjs" ]; then
+      printf '%s\\n' "$dir/cli/codock-cli.mjs"
+      return 0
+    fi
+    if [ "$dir" = "/" ]; then
+      break
+    fi
+    dir="$(dirname "$dir")"
+    depth=$((depth + 1))
+  done
+  local cand
+  for cand in \\
+    "/Applications/Codock Studio.app/Contents/Resources/app.asar.unpacked/cli/codock-cli.mjs" \\
+    "$HOME/Applications/Codock Studio.app/Contents/Resources/app.asar.unpacked/cli/codock-cli.mjs" \\
+    "/Applications/Codock Studio.app/Contents/Resources/cli/codock-cli.mjs" \\
+    "$HOME/Applications/Codock Studio.app/Contents/Resources/cli/codock-cli.mjs" \\
+    "$HOME/.codock/cli/codock-cli.mjs"; do
+    if [ -f "$cand" ]; then
+      printf '%s\\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if ! command -v node >/dev/null 2>&1; then
+  printf '[codock] Node.js 22+ is required. Install Node.js 22 or later and retry.\\n' >&2
+  exit 1
+fi
+CODOCK_CLI_PATH="$(find_codock_cli || true)"
+if [ -z "$CODOCK_CLI_PATH" ]; then
+  printf '[codock] CLI entry cli/codock-cli.mjs not found. Set CODOCK_CLI_JS or install the latest Codock Studio.\\n' >&2
+  exit 1
+fi
+exec node "$CODOCK_CLI_PATH" "$@"
+"""
+
+
+def _codock_rc_block() -> str:
+    return "\n".join([
+        CODOCK_RC_BEGIN,
+        'if [ -d "$HOME/.local/bin" ]; then',
+        '  case ":$PATH:" in',
+        '    *":$HOME/.local/bin:"*) ;;',
+        '    *) export PATH="$HOME/.local/bin:$PATH" ;;',
+        '  esac',
+        'fi',
+        CODOCK_RC_END,
+    ]) + "\n"
+
+
+def _atomic_write_text(path: Path, text: str, *, default_mode: int) -> None:
+    if path.is_symlink():
+        # Keep dotfile symlinks intact: update the real file instead of replacing the link.
+        path = path.resolve()
+    mode = default_mode
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except OSError:
+        mode = default_mode
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".codock-tmp-", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError as cleanup_exc:
+            print(f"[WARN] codock CLI: temp file cleanup failed for {tmp_path}: {cleanup_exc}", flush=True)
+        raise
+
+
+def _codock_rc_targets(home: Path) -> list[Path]:
+    existing = [home / name for name in CODOCK_CLI_RC_NAMES if (home / name).is_file()]
+    if existing:
+        return existing
+    shell_name = os.environ.get("SHELL", "")
+    if "zsh" in shell_name or sys.platform == "darwin":
+        return [home / ".zshrc"]
+    return [home / ".profile"]
+
+
+def _apply_codock_rc_block(rc_path: Path) -> bool:
+    block = _codock_rc_block()
+    original = rc_path.read_text(encoding="utf-8") if rc_path.exists() else ""
+    if CODOCK_RC_BEGIN in original and CODOCK_RC_END in original:
+        start = original.index(CODOCK_RC_BEGIN)
+        end = original.index(CODOCK_RC_END, start) + len(CODOCK_RC_END)
+        if end < len(original) and original[end] == "\n":
+            end += 1
+        updated = original[:start] + block + original[end:]
+    else:
+        prefix = original
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        if prefix and not prefix.endswith("\n\n"):
+            prefix += "\n"
+        updated = prefix + block
+    if updated == original:
+        return False
+    _atomic_write_text(rc_path, updated, default_mode=0o644)
+    return True
+
+
+def _remove_codock_rc_block(rc_path: Path) -> bool:
+    try:
+        original = rc_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"[WARN] codock CLI: could not read {rc_path}: {exc}", flush=True)
+        return False
+    if CODOCK_RC_BEGIN not in original:
+        return False
+    start = original.index(CODOCK_RC_BEGIN)
+    end_marker = original.find(CODOCK_RC_END, start)
+    if end_marker < 0:
+        return False
+    end = end_marker + len(CODOCK_RC_END)
+    if end < len(original) and original[end] == "\n":
+        end += 1
+    _atomic_write_text(rc_path, original[:start] + original[end:], default_mode=0o644)
+    return True
+
+
+def install_codock_cli_hook() -> dict:
+    """Create ~/.local/bin/codock and register a guarded PATH block in shell rc files.
+    Only runs when Node.js 22+ is on the machine; otherwise the hook is skipped (install continues)."""
+    node_info = _find_node_runtime()
+    if not node_info["ok"]:
+        reason = "node_below_22" if node_info["found"] else "node_missing"
+        print(
+            f"[WARN] codock CLI hook skipped ({reason}). Node.js {CODOCK_CLI_REQUIRED_NODE_MAJOR}+ is required; "
+            "install Node.js 22 or later and re-run the Codock install.",
+            flush=True,
+        )
+        return {
+            "status": "skipped",
+            "reason": reason,
+            "nodeVersion": node_info["version"],
+            "requiredMajor": CODOCK_CLI_REQUIRED_NODE_MAJOR,
+        }
+
+    home = _codock_user_home()
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        current_bin_mode = stat.S_IMODE(bin_dir.stat().st_mode)
+        os.chmod(bin_dir, current_bin_mode | 0o700)
+    except OSError as exc:
+        print(f"[WARN] codock CLI: could not adjust permissions on {bin_dir}: {exc}", flush=True)
+
+    wrapper_path = bin_dir / "codock"
+    wrapper_text = CODOCK_CLI_WRAPPER_TEMPLATE.replace("__CODOCK_CLI_MARKER__", CODOCK_CLI_MARKER)
+    _atomic_write_text(wrapper_path, wrapper_text, default_mode=0o755)
+    os.chmod(wrapper_path, 0o755)
+
+    rc_files: list[str] = []
+    rc_errors: list[str] = []
+    for rc_path in _codock_rc_targets(home):
+        try:
+            _apply_codock_rc_block(rc_path)
+            rc_files.append(str(rc_path))
+        except (OSError, UnicodeDecodeError) as exc:
+            rc_errors.append(f"{rc_path}: {exc}")
+
+    print(f"[OK] codock CLI wrapper installed: {wrapper_path}", flush=True)
+    if rc_files:
+        print(f"[INFO] codock CLI PATH block registered: {', '.join(rc_files)}", flush=True)
+    if rc_errors:
+        print(f"[WARN] codock CLI PATH block failed for: {'; '.join(rc_errors)}", flush=True)
+    print('[INFO] Open a new terminal, or run now: export PATH="$HOME/.local/bin:$PATH"', flush=True)
+    return {
+        "status": "registered",
+        "command": "codock",
+        "wrapperPath": str(wrapper_path),
+        "binDir": str(bin_dir),
+        "pathEntry": "~/.local/bin",
+        "rcFiles": rc_files,
+        "rcErrors": rc_errors,
+        "nodePath": node_info["path"],
+        "nodeVersion": node_info["version"],
+    }
+
+
+def _remove_codock_cli_hook(*, dry_run: bool, removed: list[dict], skipped: list[dict], failed: list[dict]) -> None:
+    home = _codock_user_home()
+    wrapper_path = home / ".local" / "bin" / "codock"
+    if not wrapper_path.exists() and not wrapper_path.is_symlink():
+        skipped.append({"category": "cli-wrapper", "path": str(wrapper_path), "reason": "not_found"})
+    else:
+        is_managed = False
+        inspected = True
+        try:
+            is_managed = CODOCK_CLI_MARKER in wrapper_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            inspected = False
+            failed.append({"category": "cli-wrapper", "path": str(wrapper_path), "error": str(exc)})
+        if inspected and is_managed:
+            if dry_run:
+                removed.append({"category": "cli-wrapper", "path": str(wrapper_path), "sizeBytes": _path_size_bytes(wrapper_path), "action": "dry-run"})
+            else:
+                try:
+                    wrapper_path.unlink()
+                    removed.append({"category": "cli-wrapper", "path": str(wrapper_path), "sizeBytes": 0, "action": "removed"})
+                except OSError as exc:
+                    failed.append({"category": "cli-wrapper", "path": str(wrapper_path), "error": str(exc)})
+        elif inspected and wrapper_path.exists():
+            skipped.append({"category": "cli-wrapper", "path": str(wrapper_path), "reason": "not_managed_by_installer"})
+
+    for name in CODOCK_CLI_RC_NAMES:
+        rc_path = home / name
+        if not rc_path.is_file():
+            continue
+        try:
+            rc_text = rc_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            failed.append({"category": "cli-rc", "path": str(rc_path), "error": str(exc)})
+            continue
+        if CODOCK_RC_BEGIN not in rc_text:
+            continue
+        if dry_run:
+            removed.append({"category": "cli-rc", "path": str(rc_path), "action": "dry-run"})
+            continue
+        try:
+            if _remove_codock_rc_block(rc_path):
+                removed.append({"category": "cli-rc", "path": str(rc_path), "action": "removed"})
+            else:
+                skipped.append({"category": "cli-rc", "path": str(rc_path), "reason": "incomplete_marker_block"})
+        except OSError as exc:
+            failed.append({"category": "cli-rc", "path": str(rc_path), "error": str(exc)})
+
+
 def run_install_pipeline(
     app_id: str,
     download_url: str,
@@ -587,6 +888,13 @@ def run_install_pipeline(
         set_progress("installing", f"{clean_id} 설치 중...", app_id=clean_id, step="install", percent=80)
         dest_app = install_bundle(src_app, dest_root)
         clear_quarantine(dest_app)
+        codock_cli = None
+        if clean_id == "codock":
+            try:
+                codock_cli = install_codock_cli_hook()
+            except Exception as exc:
+                print(f"[WARN] codock CLI hook failed (install continues): {exc}", flush=True)
+                codock_cli = {"status": "error", "error": str(exc)}
         set_progress("installing", f"{dest_app.name} 실행 중...", app_id=clean_id, step="launch", percent=95)
         launched = launch_app(dest_app, launch_after=launch_after)
         print(f"[OK] Installed {dest_app.name} -> {dest_app}", flush=True)
@@ -598,6 +906,7 @@ def run_install_pipeline(
         "bundleName": dest_app.name,
         "installPath": str(dest_app),
         "launched": launched,
+        "codockCli": codock_cli,
     }
 
 
@@ -742,6 +1051,9 @@ def run_uninstall_pipeline(
     set_progress("uninstalling", f"{clean_id} 앱 번들 제거 중...", app_id=clean_id, step="removing-app", percent=65)
     for app_path in targets["apps"]:
         _handle_path(app_path, "app")
+
+    if clean_id == "codock":
+        _remove_codock_cli_hook(dry_run=dry_run, removed=removed, skipped=skipped, failed=failed)
 
     set_progress(
         "uninstalling",

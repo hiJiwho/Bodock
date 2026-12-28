@@ -169,3 +169,28 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
 - 단, GitHub Repository Secret **`FIREBASE_SERVICE_ACCOUNT_BODOCK`** 이 미등록된 상태에서는 라이브 `firebase deploy` 단계가 `::warning::` 및 `$GITHUB_STEP_SUMMARY` 안내와 함께 안전하게 건너뛰어집니다(아티팩트만 생성되고 라이브 사이트는 자동 갱신되지 않음).
 - 또한 `hosting/install`은 현재 `.firebaserc` / `firebase.json` 타깃 외부에서 관리되므로 인스톨러 호스팅 변경 시 수동 배포 또는 `hosting:install` 타깃 추가가 필요합니다.
 - Cloudflare Workers 삭제 이후(`store.753210.xyz`, `timetable.753210.xyz`, `comcigan.753210.xyz`, `board.753210.xyz`, `*.mod.bodock.753210.xyz` NXDOMAIN), 백엔드 API는 Firebase Functions(`/api/bdm-cloud`, `/api/comcigan`, `/api/auth`)로 통합되었으며, Functions 미배포(404) 시 클라이언트는 오프라인 캐시 및 한국어 안내 메시지로 안전하게 폴백합니다.
+
+---
+
+## 10. Codock CLI 전역 명령 연동 (installer hook)
+
+`codock` 앱을 설치할 때 Codock CLI(`Codock` 저장소 `cli/codock-cli.mjs`, `package.json` `bin.codock`)를 전역 명령으로 쓸 수 있도록 래퍼와 `PATH`를 등록합니다. `bodock` 설치에는 아무 영향이 없습니다.
+
+### 동작 요약
+| OS | 인스톨러 | 등록 대상 | 해제 |
+|---|---|---|---|
+| Windows | `install.ps1` (`Install-SingleApp`, app `codock`) | Node.js 22+ 감지 후 `%USERPROFILE%\.codock\bin\codock.cmd` · `codock.ps1` 생성, HKCU 사용자 `Path`에 `%USERPROFILE%\.codock\bin`을 중복 없이 추가 | `uninstall.ps1` 및 `install.ps1`의 `Uninstall-SingleApp`이 **설치기가 생성한 표식(`codock-cli-wrapper (managed by Bodock installer)`)이 있는 래퍼만** 삭제, HKCU `Path`에서 `~/.codock/bin`으로 확장되는 항목만 제거, 비어 있으면 `.codock\bin` 폴더만 제거(`~/.codock` 자체는 보존) |
+| macOS/Linux | `install.sh` (`run_install_pipeline`, app `codock`) | Node.js 22+ 감지 후 `~/.local/bin/codock` (`#!/usr/bin/env bash`, `0755`) 생성 + 기존 셸 rc(`.zshrc`, `.zprofile`, `.bashrc`, `.bash_profile`, `.profile`, 없으면 기본 rc 하나 생성)에 `PATH` 가드 블록 추가 | `uninstall.sh` 및 `install.sh`의 `/uninstall` 파이프라인이 표식이 있는 `~/.local/bin/codock`과 `# >>> codock CLI ... >>>` 블록만 제거(관리 블록 밖 내용·사용자 파일은 보존) |
+
+- Node.js 22+가 없거나 버전이 낮으면 hook은 **건너뛰고 설치 자체는 계속 성공**합니다. 설치 응답 `results[].codockCli`에 `status: "skipped"`, `reason: "node_missing" | "node_below_22"`가 기록되고, 성공 시 `status: "registered"`, `wrapperPath`, `binDir`, `rcFiles`, `nodeVersion`이 반환됩니다.
+- 래퍼는 실행 시 다음 순서로 `cli/codock-cli.mjs`를 찾아 `node`로 실행합니다: ① 환경변수 `CODOCK_CLI_JS` ② 현재 디렉터리에서 위로 최대 8단계 올라가며 `cli/codock-cli.mjs`(bash) / `%CD%\cli\codock-cli.mjs`(cmd) ③ 설치된 Codock Studio 리소스(`resources/app.asar.unpacked/cli/codock-cli.mjs`, `resources/cli/codock-cli.mjs` 또는 macOS `Contents/Resources/...`) ④ `~/.codock/cli/codock-cli.mjs`. 찾지 못하면 안내 메시지와 함께 종료 코드 1을 반환합니다.
+- 셸 rc 블록은 `case ":$PATH:"` 가드로 중복 추가를 막고 재실행 시 같은 블록을 갱신하므로 멱등합니다.
+
+### 격리 테스트용 환경변수
+- `UNINSTALL_SH_HOME`(또는 `HOME`), `UNINSTALL_SH_ROOT`, `UNINSTALL_SH_SKIP_PROCS=1` — `install.sh`/`uninstall.sh` hook 경로와 동일합니다.
+- PowerShell: `-RootOverride <dir>` 또는 `UNINSTALL_PS1_ROOT` 지정 시 실제 HKCU `Path`는 건드리지 않고 `cli-path`를 `skipped(isolated_root)`로 보고합니다.
+
+### 현재 한계
+- Node 없는 PC용 단독 바이너리(pkg/SEA 번들)는 포함하지 않습니다(별도 과제). 대상 PC에 Node.js 22+가 필요합니다.
+- Codock Studio 릴리스가 `cli/codock-cli.mjs`를 `app.asar` 밖(`app.asar.unpacked/cli/`)에 동봉하거나 `CODOCK_CLI_JS`를 지정해야 래퍼가 바로 동작합니다. `app.asar` 내부 경로는 일반 `node`가 읽지 못합니다.
+- Windows 실제 레지스트리/래퍼 실행은 Windows 환경에서 검증해야 합니다(PowerShell AST 정적 계약과 bash/Python 기능 테스트는 `hosting/install/tests/test_codock_cli_hook.py`에서 확인).

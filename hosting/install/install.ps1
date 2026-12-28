@@ -509,6 +509,176 @@ function New-AppShortcut {
     }
 }
 
+function Get-NodeRuntimeInfo {
+    $candidates = New-Object System.Collections.ArrayList
+    $nodeCmd = Get-Command -Name 'node' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $nodeCmd -and -not [string]::IsNullOrWhiteSpace($nodeCmd.Source)) {
+        [void]$candidates.Add($nodeCmd.Source)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        [void]$candidates.Add((Join-Path $env:ProgramFiles 'nodejs\node.exe'))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        [void]$candidates.Add((Join-Path $env:LOCALAPPDATA 'Programs\nodejs\node.exe'))
+    }
+    $requiredMajor = 22
+    foreach ($cand in $candidates) {
+        if ([string]::IsNullOrWhiteSpace($cand)) { continue }
+        if (-not (Test-Path -LiteralPath $cand -PathType Leaf)) { continue }
+        try {
+            $verText = [string](& $cand --version 2>$null | Select-Object -First 1)
+            $verMatch = [regex]::Match($verText.Trim(), '^v?(\d+)\.')
+            if (-not $verMatch.Success) {
+                Write-AgentLog -Level 'WARN' -Message ("codock CLI: unable to parse Node.js version from {0} ({1})" -f $cand, $verText)
+                continue
+            }
+            $major = [int]$verMatch.Groups[1].Value
+            return @{
+                found         = $true
+                ok            = ($major -ge $requiredMajor)
+                path          = $cand
+                version       = $verText.Trim()
+                major         = $major
+                requiredMajor = $requiredMajor
+            }
+        } catch {
+            Write-AgentLog -Level 'WARN' -Message ("codock CLI: Node.js probe failed for {0}: {1}" -f $cand, $_.Exception.Message)
+        }
+    }
+    return @{
+        found         = $false
+        ok            = $false
+        path          = $null
+        version       = $null
+        major         = 0
+        requiredMajor = $requiredMajor
+    }
+}
+
+function Add-UserPathEntry {
+    param([Parameter(Mandatory)][string]$Directory)
+    $normTarget = ([Environment]::ExpandEnvironmentVariables($Directory)).TrimEnd('\')
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ($null -eq $userPath) { $userPath = '' }
+    $entries = New-Object System.Collections.ArrayList
+    $alreadyPresent = $false
+    foreach ($rawEntry in ($userPath -split ';')) {
+        $entryText = $rawEntry.Trim()
+        if ($entryText -eq '') { continue }
+        $expandedEntry = ([Environment]::ExpandEnvironmentVariables($entryText)).TrimEnd('\')
+        if ($expandedEntry.Equals($normTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $alreadyPresent = $true
+        }
+        [void]$entries.Add($entryText)
+    }
+    if ($alreadyPresent) { return $false }
+    [void]$entries.Add($Directory)
+    [Environment]::SetEnvironmentVariable('Path', ($entries -join ';'), 'User')
+    return $true
+}
+
+function Register-CodockCliHook {
+    $nodeInfo = Get-NodeRuntimeInfo
+    if (-not $nodeInfo.ok) {
+        $reason = if ($nodeInfo.found) { 'node_below_22' } else { 'node_missing' }
+        Write-AgentLog -Level 'WARN' -Message ("codock CLI hook skipped ({0}). Install Node.js 22 or later, then re-run the Codock install." -f $reason)
+        return @{
+            status        = 'skipped'
+            reason        = $reason
+            nodeVersion   = $nodeInfo.version
+            requiredMajor = $nodeInfo.requiredMajor
+        }
+    }
+
+    $userHome = $env:USERPROFILE
+    if ([string]::IsNullOrWhiteSpace($userHome)) {
+        $userHome = [Environment]::GetFolderPath('UserProfile')
+    }
+    $binDir = Join-Path (Join-Path $userHome '.codock') 'bin'
+    if (-not (Test-Path -LiteralPath $binDir)) {
+        New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+    }
+
+    $cmdBody = @'
+@echo off
+rem codock-cli-wrapper (managed by Bodock installer) v1.0.0
+setlocal EnableExtensions
+set "CODOCK_CLI_JS_RESOLVED="
+if defined CODOCK_CLI_JS if exist "%CODOCK_CLI_JS%" set "CODOCK_CLI_JS_RESOLVED=%CODOCK_CLI_JS%"
+if not defined CODOCK_CLI_JS_RESOLVED if exist "%CD%\cli\codock-cli.mjs" set "CODOCK_CLI_JS_RESOLVED=%CD%\cli\codock-cli.mjs"
+if not defined CODOCK_CLI_JS_RESOLVED if exist "%LOCALAPPDATA%\Programs\Codock Studio\resources\app.asar.unpacked\cli\codock-cli.mjs" set "CODOCK_CLI_JS_RESOLVED=%LOCALAPPDATA%\Programs\Codock Studio\resources\app.asar.unpacked\cli\codock-cli.mjs"
+if not defined CODOCK_CLI_JS_RESOLVED if exist "%LOCALAPPDATA%\Programs\Codock Studio\resources\cli\codock-cli.mjs" set "CODOCK_CLI_JS_RESOLVED=%LOCALAPPDATA%\Programs\Codock Studio\resources\cli\codock-cli.mjs"
+if not defined CODOCK_CLI_JS_RESOLVED if exist "%USERPROFILE%\.codock\cli\codock-cli.mjs" set "CODOCK_CLI_JS_RESOLVED=%USERPROFILE%\.codock\cli\codock-cli.mjs"
+if not defined CODOCK_CLI_JS_RESOLVED (
+  echo [codock] CLI entry cli\codock-cli.mjs not found. Set CODOCK_CLI_JS or install the latest Codock Studio. 1>&2
+  exit /b 1
+)
+where node >nul 2>nul
+if errorlevel 1 (
+  echo [codock] Node.js 22+ is required. Install Node.js 22 or later and retry. 1>&2
+  exit /b 1
+)
+node "%CODOCK_CLI_JS_RESOLVED%" %*
+exit /b %ERRORLEVEL%
+'@
+    $ps1Body = @'
+# codock-cli-wrapper (managed by Bodock installer) v1.0.0
+$ErrorActionPreference = 'Stop'
+$nodeCmd = Get-Command -Name 'node' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($null -eq $nodeCmd) {
+    [Console]::Error.WriteLine('[codock] Node.js 22+ is required. Install Node.js 22 or later and retry.')
+    exit 1
+}
+$cliCandidates = New-Object System.Collections.ArrayList
+if ($env:CODOCK_CLI_JS) { [void]$cliCandidates.Add($env:CODOCK_CLI_JS) }
+[void]$cliCandidates.Add((Join-Path (Get-Location).Path 'cli\codock-cli.mjs'))
+if ($env:LOCALAPPDATA) {
+    [void]$cliCandidates.Add((Join-Path $env:LOCALAPPDATA 'Programs\Codock Studio\resources\app.asar.unpacked\cli\codock-cli.mjs'))
+    [void]$cliCandidates.Add((Join-Path $env:LOCALAPPDATA 'Programs\Codock Studio\resources\cli\codock-cli.mjs'))
+}
+if ($env:USERPROFILE) {
+    [void]$cliCandidates.Add((Join-Path $env:USERPROFILE '.codock\cli\codock-cli.mjs'))
+}
+$codockCliPath = $null
+foreach ($candPath in $cliCandidates) {
+    if ($candPath -and (Test-Path -LiteralPath $candPath -PathType Leaf)) { $codockCliPath = $candPath; break }
+}
+if ($null -eq $codockCliPath) {
+    [Console]::Error.WriteLine('[codock] CLI entry cli\codock-cli.mjs not found. Set CODOCK_CLI_JS or install the latest Codock Studio.')
+    exit 1
+}
+& $nodeCmd.Source $codockCliPath @args
+exit $LASTEXITCODE
+'@
+    $cmdPath = Join-Path $binDir 'codock.cmd'
+    $ps1Path = Join-Path $binDir 'codock.ps1'
+    $asciiEncoding = New-Object System.Text.ASCIIEncoding
+    $cmdContent = ($cmdBody -replace "`r?`n", "`r`n")
+    $ps1Content = ($ps1Body -replace "`r?`n", "`r`n")
+    [System.IO.File]::WriteAllText($cmdPath, $cmdContent, $asciiEncoding)
+    [System.IO.File]::WriteAllText($ps1Path, $ps1Content, $asciiEncoding)
+
+    $pathEntry = '%USERPROFILE%\.codock\bin'
+    $pathAdded = Add-UserPathEntry -Directory $pathEntry
+    if ($pathAdded) {
+        Write-AgentLog -Level 'OK' -Message ("codock CLI: added {0} to the user PATH (HKCU)." -f $pathEntry)
+    } else {
+        Write-AgentLog -Level 'INFO' -Message ("codock CLI: {0} is already on the user PATH." -f $pathEntry)
+    }
+    Write-AgentLog -Level 'OK' -Message ("codock CLI wrapper installed: {0}" -f $cmdPath)
+    return @{
+        status      = 'registered'
+        command     = 'codock'
+        binDir      = $binDir
+        wrapperCmd  = $cmdPath
+        wrapperPs1  = $ps1Path
+        pathEntry   = $pathEntry
+        pathAdded   = [bool]$pathAdded
+        nodePath    = $nodeInfo.path
+        nodeVersion = $nodeInfo.version
+    }
+}
+
 function Install-SingleApp {
     param(
         [Parameter(Mandatory)][string]$AppId,
@@ -614,6 +784,16 @@ function Install-SingleApp {
             Write-AgentLog -Level 'OK' -Message ("Start Menu shortcut created: " + $startMenuShortcut)
         }
 
+        $codockCli = $null
+        if ($AppId -eq 'codock') {
+            try {
+                $codockCli = Register-CodockCliHook
+            } catch {
+                Write-AgentLog -Level 'WARN' -Message ("codock CLI hook failed (install continues): " + $_.Exception.Message)
+                $codockCli = @{ status = 'error'; error = $_.Exception.Message }
+            }
+        }
+
         $launched = $false
         if ($LaunchAfterInstall) {
             Write-AgentLog -Level 'INFO' -Message ("Launching " + $exePath)
@@ -631,6 +811,7 @@ function Install-SingleApp {
             desktopShortcut   = $desktopShortcut
             startMenuShortcut = $startMenuShortcut
             launched          = $launched
+            codockCli         = $codockCli
             error             = $null
         }
     } finally {
@@ -759,6 +940,79 @@ function Uninstall-SingleApp {
                 }
             } catch {
                 Write-Verbose ("Uninstall-SingleApp: skipping registry key {0} after read error: {1}" -f $sub.PSPath, $_.Exception.Message)
+            }
+        }
+    }
+
+    # Codock CLI hook: remove only the managed wrappers in ~/.codock/bin and the HKCU user PATH entry.
+    # NOTE: Uninstall-SingleApp is re-created inside the background runspace by ScriptBlock text, so this
+    # block uses cmdlets/.NET only and must not call script-scope helper functions.
+    if ($AppId -eq 'codock') {
+        $cliMarker = 'codock-cli-wrapper (managed by Bodock installer)'
+        $cliBinDir = Join-Path (Join-Path $env:USERPROFILE '.codock') 'bin'
+        foreach ($wrapperName in @('codock.cmd', 'codock.ps1')) {
+            $wrapperPath = Join-Path $cliBinDir $wrapperName
+            if (-not (Test-Path -LiteralPath $wrapperPath)) {
+                [void]$skipped.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; reason = 'not_found' })
+                continue
+            }
+            $isManaged = $false
+            try {
+                $wrapperText = [System.IO.File]::ReadAllText($wrapperPath)
+                $isManaged = ($wrapperText.IndexOf($cliMarker, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+            } catch {
+                [void]$failed.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; error = $_.Exception.Message })
+                continue
+            }
+            if (-not $isManaged) {
+                [void]$skipped.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; reason = 'not_managed_by_installer' })
+                continue
+            }
+            if ($DryRun) {
+                [void]$removed.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; action = 'dry-run' })
+                continue
+            }
+            try {
+                Remove-Item -LiteralPath $wrapperPath -Force -ErrorAction Stop
+                [void]$removed.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; action = 'removed' })
+            } catch {
+                [void]$failed.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; error = $_.Exception.Message })
+            }
+        }
+        if (-not $DryRun -and (Test-Path -LiteralPath $cliBinDir)) {
+            $remainingCli = @(Get-ChildItem -LiteralPath $cliBinDir -Force -ErrorAction SilentlyContinue)
+            if ($remainingCli.Count -eq 0) {
+                Remove-Item -LiteralPath $cliBinDir -Force -ErrorAction SilentlyContinue
+            }
+        }
+        $cliNormTarget = ([Environment]::ExpandEnvironmentVariables($cliBinDir)).TrimEnd('\')
+        $userPathValue = [Environment]::GetEnvironmentVariable('Path', 'User')
+        if ([string]::IsNullOrEmpty($userPathValue)) {
+            [void]$skipped.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; reason = 'not_found' })
+        } else {
+            $keptEntries = New-Object System.Collections.ArrayList
+            $matchedEntries = New-Object System.Collections.ArrayList
+            foreach ($rawEntry in ($userPathValue -split ';')) {
+                $entryText = $rawEntry.Trim()
+                if ($entryText -eq '') { continue }
+                $expandedEntry = ([Environment]::ExpandEnvironmentVariables($entryText)).TrimEnd('\')
+                if ($expandedEntry.Equals($cliNormTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    [void]$matchedEntries.Add($entryText)
+                } else {
+                    [void]$keptEntries.Add($entryText)
+                }
+            }
+            if ($matchedEntries.Count -eq 0) {
+                [void]$skipped.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; reason = 'not_found' })
+            } elseif ($DryRun) {
+                [void]$removed.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; entries = @($matchedEntries); action = 'dry-run' })
+            } else {
+                try {
+                    [Environment]::SetEnvironmentVariable('Path', ($keptEntries -join ';'), 'User')
+                    [void]$removed.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; entries = @($matchedEntries); action = 'removed' })
+                } catch {
+                    [void]$failed.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; error = $_.Exception.Message })
+                }
             }
         }
     }

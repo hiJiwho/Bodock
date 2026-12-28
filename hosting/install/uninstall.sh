@@ -112,7 +112,11 @@ get_path_size_bytes() {
   fi
   if [[ -f "$p" ]]; then
     local sz=""
-    sz="$(stat -f '%z' "$p" 2>/dev/null || stat -c '%s' "$p" 2>/dev/null || printf '0')"
+    # GNU stat (-c) first, then BSD/macOS stat (-f): 'stat -f' on Linux prints filesystem info, not the size.
+    sz="$(stat -c '%s' "$p" 2>/dev/null || stat -f '%z' "$p" 2>/dev/null || printf '0')"
+    case "$sz" in
+      ''|*[!0-9]*) sz=0 ;;
+    esac
     printf '%s' "${sz:-0}"
     return
   fi
@@ -202,6 +206,8 @@ for aid in "${TARGET_APPS[@]}"; do
     add_plan_item "codock" "app" "$p1"
     add_plan_item "codock" "app" "$p2"
     APP_BUNDLE_PATHS+=("$p1" "$p2")
+    # Codock CLI hook wrapper (only removed when its contents carry the installer-managed marker)
+    add_plan_item "codock" "cli-wrapper" "${USER_HOME}/.local/bin/codock"
     if [[ "$PURGE_DATA" -eq 1 ]]; then
       # Candidate Electron/Chromium userData paths (needs verification in Codock repo)
       add_plan_item "codock" "data" "${USER_HOME}/Library/Application Support/Codock Studio"
@@ -339,6 +345,16 @@ while [[ "$idx" -lt "${#PLAN_PATH[@]}" ]]; do
     continue
   fi
 
+  # Codock CLI hook: never delete a codock file that the Bodock installer did not generate.
+  if [[ "$cat" == "cli-wrapper" ]]; then
+    if [[ ! -f "$path" ]] || ! grep -q "codock-cli-wrapper (managed by Bodock installer)" "$path" 2>/dev/null; then
+      SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+      SKIPPED_JSON+=("{\"appId\":\"$(json_escape "$aid")\",\"category\":\"$(json_escape "$cat")\",\"path\":\"$(json_escape "$path")\",\"reason\":\"not_managed_by_installer\"}")
+      idx=$((idx + 1))
+      continue
+    fi
+  fi
+
   if [[ "$DRY_RUN" -eq 1 ]]; then
     log_msg "DRY-RUN" "[${cat}] ${path} ($(format_bytes "$sz"))"
     REMOVED_COUNT=$((REMOVED_COUNT + 1))
@@ -356,6 +372,36 @@ while [[ "$idx" -lt "${#PLAN_PATH[@]}" ]]; do
   fi
   idx=$((idx + 1))
 done
+
+# Codock CLI hook: strip only the managed PATH block from shell rc files.
+if [[ "$APP_FILTER" == "all" || "$APP_FILTER" == "codock" ]]; then
+  for rc in "${USER_HOME}/.zshrc" "${USER_HOME}/.zprofile" "${USER_HOME}/.bashrc" "${USER_HOME}/.bash_profile" "${USER_HOME}/.profile"; do
+    if [[ -f "$rc" ]] && grep -qF "# >>> codock CLI (managed by Bodock installer) >>>" "$rc" 2>/dev/null; then
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_msg "DRY-RUN" "[cli-rc] ${rc} (codock PATH block)"
+        REMOVED_COUNT=$((REMOVED_COUNT + 1))
+        REMOVED_JSON+=("{\"appId\":\"codock\",\"category\":\"cli-rc\",\"path\":\"$(json_escape "$rc")\",\"sizeBytes\":0,\"action\":\"dry-run\"}")
+      else
+        tmp_rc="${rc}.codock-block.$$"
+        if awk '
+          index($0, "# >>> codock CLI (managed by Bodock installer) >>>") == 1 { in_block = 1; next }
+          index($0, "# <<< codock CLI (managed by Bodock installer) <<<") == 1 { in_block = 0; next }
+          in_block != 1 { print }
+        ' "$rc" > "$tmp_rc" 2>/dev/null && cat "$tmp_rc" > "$rc"; then
+          rm -f "$tmp_rc"
+          log_msg "OK" "Removed [cli-rc] ${rc} (codock PATH block)"
+          REMOVED_COUNT=$((REMOVED_COUNT + 1))
+          REMOVED_JSON+=("{\"appId\":\"codock\",\"category\":\"cli-rc\",\"path\":\"$(json_escape "$rc")\",\"sizeBytes\":0,\"action\":\"removed\"}")
+        else
+          rm -f "$tmp_rc"
+          log_msg "ERROR" "Failed to remove [cli-rc] ${rc} (codock PATH block)"
+          FAILED_COUNT=$((FAILED_COUNT + 1))
+          FAILED_JSON+=("{\"appId\":\"codock\",\"category\":\"cli-rc\",\"path\":\"$(json_escape "$rc")\",\"error\":\"rc_update_failed\"}")
+        fi
+      fi
+    fi
+  done
+fi
 
 join_json_array() {
   local out=""
