@@ -563,6 +563,15 @@ class _ClassSessionPanelState extends State<ClassSessionPanel> {
               '학생 참여 세션과 응답 현황은 교사 실계정 로그인 후에만 열 수 있어요. '
               '숨김 교실 계정으로는 세션을 쓸 수 없습니다.',
             ),
+            const SizedBox(height: 6),
+            const Text(
+              kBodockBrowserRequirementNotice,
+              key: Key('class_session_browser_requirement_notice'),
+              style: TextStyle(
+                fontSize: 12.5,
+                color: BodockColors.textSecondary,
+              ),
+            ),
             const SizedBox(height: 12),
             FilledButton.icon(
               key: const Key('class_session_login_button'),

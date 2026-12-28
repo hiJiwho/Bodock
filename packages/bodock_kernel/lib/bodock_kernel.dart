@@ -116,6 +116,7 @@ export 'src/services/bodock_error_sanitizer.dart';
 export 'src/services/bodock_class_session_service.dart';
 export 'src/services/bodock_backup_export_service.dart';
 export 'src/services/bodock_url_policy.dart';
+export 'src/services/bodock_external_browser_launcher.dart';
 export 'src/services/bodock_safe_prefs.dart';
 export 'src/runtime/bodock_web_widget_bridge_helpers.dart';
 export 'src/standalone/bodock_standalone_policy.dart';

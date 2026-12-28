@@ -1820,9 +1820,39 @@ class DefaultBodockOsApi extends BodockOsApi {
     if (safeUrl == null) return false;
     try {
       if (Platform.isWindows) {
+        final env = Platform.environment;
+        final pf = (env['ProgramFiles'] ?? r'C:\Program Files').trim();
+        final pf86 = (env['ProgramFiles(x86)'] ?? r'C:\Program Files (x86)').trim();
+        final localApp = (env['LOCALAPPDATA'] ?? '').trim();
+        final candidates = <String>[
+          '$pf86\Microsoft\Edge\Application\msedge.exe',
+          '$pf\Microsoft\Edge\Application\msedge.exe',
+          if (localApp.isNotEmpty) '$localApp\Microsoft\Edge\Application\msedge.exe',
+          '$pf\Google\Chrome\Application\chrome.exe',
+          '$pf86\Google\Chrome\Application\chrome.exe',
+          if (localApp.isNotEmpty) '$localApp\Google\Chrome\Application\chrome.exe',
+          '$pf\Mozilla Firefox\firefox.exe',
+          '$pf86\Mozilla Firefox\firefox.exe',
+        ];
+        for (final bin in candidates) {
+          if (bin.toLowerCase().contains('iexplore')) continue;
+          if (!File(bin).existsSync()) continue;
+          try {
+            await Process.start(
+              bin,
+              [safeUrl],
+              runInShell: false,
+              mode: ProcessStartMode.detached,
+            );
+            return true;
+          } catch (_) {
+            // Try next installed modern browser.
+          }
+        }
         await Process.start(
           'rundll32.exe',
           ['url.dll,FileProtocolHandler', safeUrl],
+          runInShell: false,
           mode: ProcessStartMode.detached,
         );
         return true;

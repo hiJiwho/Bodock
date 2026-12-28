@@ -29,6 +29,7 @@ import '../standalone/bodock_bdm_package_reader.dart';
 import '../services/bodock_classroom_identity_service.dart';
 import '../services/bodock_class_task_sync.dart';
 import '../services/bodock_url_policy.dart';
+import '../services/bodock_external_browser_launcher.dart';
 import '../services/bodock_connectivity_service.dart';
 import '../services/bodock_error_sanitizer.dart';
 import '../services/bodock_safe_prefs.dart';
@@ -3768,13 +3769,20 @@ class BodockModuleManager extends ChangeNotifier {
       final authUrl =
           '$oauthBaseUrl/?target=win&port=${server.port}&state=$oauthState';
       final launcher = teacherOAuthBrowserLauncherOverride;
-      final launched = launcher != null
-          ? await launcher(authUrl)
-          : await _launchExternalBrowser(authUrl);
+      bool launched;
+      String? launchError;
+      if (launcher != null) {
+        launched = await launcher(authUrl);
+        launchError = kBodockExternalBrowserUnavailableMessage;
+      } else {
+        final launchRes = await BodockExternalBrowserLauncher.launchUrl(authUrl);
+        launched = launchRes.launched;
+        launchError = launchRes.errorMessage ?? kBodockExternalBrowserUnavailableMessage;
+      }
       if (!launched) {
-        return const BodockTeacherAuthResult(
+        return BodockTeacherAuthResult(
           success: false,
-          error: '외부 브라우저를 실행할 수 없습니다.',
+          error: launchError,
         );
       }
 
@@ -4091,49 +4099,11 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   static Future<bool> _launchExternalBrowser(String url) async {
-    final sanitized = BodockUrlPolicy.sanitizeExternalUrl(url);
-    if (sanitized == null) return false;
-    url = sanitized;
-    try {
-      if (Platform.isWindows) {
-        try {
-          await Process.start(
-            'msedge',
-            [url],
-            runInShell: false,
-            mode: ProcessStartMode.detached,
-          );
-          return true;
-        } catch (_) {
-          await Process.start(
-            'rundll32.exe',
-            ['url.dll,FileProtocolHandler', url],
-            runInShell: false,
-            mode: ProcessStartMode.detached,
-          );
-          return true;
-        }
-      }
-      if (Platform.isAndroid) {
-        await Process.start(
-          'am',
-          ['start', '-a', 'android.intent.action.VIEW', '-d', url],
-          mode: ProcessStartMode.detached,
-        );
-        return true;
-      }
-      if (Platform.isMacOS) {
-        await Process.start('open', [url], mode: ProcessStartMode.detached);
-        return true;
-      }
-      if (Platform.isLinux) {
-        await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
-        return true;
-      }
-    } catch (err) {
-      debugPrint('[BodockModuleManager] suppressed error: $err');
+    final res = await BodockExternalBrowserLauncher.launchUrl(url);
+    if (!res.launched && res.errorMessage != null) {
+      debugPrint('[BodockModuleManager] external browser launch failed: ${res.errorMessage}');
     }
-    return false;
+    return res.launched;
   }
 
   static String _buildOAuthCallbackHtml({

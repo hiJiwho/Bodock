@@ -223,11 +223,23 @@ class _IoPlatformBridge extends PlatformIoBridge {
         return result.exitCode == 0;
       }
       if (Platform.isWindows) {
-        final result = await runner(
-          'rundll32.exe',
-          ['url.dll,FileProtocolHandler', trimmed],
-        ).timeout(externalUrlTimeout);
-        return result.exitCode == 0;
+        if (externalUrlRunnerOverride == null) {
+          final launchRes = await BodockExternalBrowserLauncher.launchUrl(trimmed);
+          return launchRes.launched;
+        }
+        final candidates = BodockExternalBrowserLauncher.resolveWindowsLaunchCandidates(
+          trimmed,
+          fileExists: (p) => File(p).existsSync(),
+          environment: Platform.environment,
+        );
+        for (final candidate in candidates) {
+          final result = await runner(
+            candidate.executable,
+            candidate.arguments,
+          ).timeout(externalUrlTimeout);
+          if (result.exitCode == 0) return true;
+        }
+        return false;
       }
       if (Platform.isLinux) {
         final result =
