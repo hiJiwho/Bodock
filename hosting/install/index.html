@@ -4,18 +4,19 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Bodock · Codock 통합 인스톨러</title>
-  <meta name="description" content="Bodock 및 Codock Studio를 Windows, macOS, Android에 간편하게 설치합니다." />
+  <meta name="description" content="Bodock 및 Codock Studio를 Windows, macOS, Android에 간편하게 설치하고 안전하게 제거합니다." />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <main class="shell">
+  <a class="skip-link" href="#main-shell">본문으로 건너뛰기</a>
+  <main id="main-shell" class="shell">
     <header class="hero">
       <div class="brand">
-        <img src="./favicon.svg" alt="Bodock Installer" />
+        <img src="./favicon.svg" alt="Bodock Installer 로고" />
         <div>
           <h1>Bodock 통합 인스톨러</h1>
-          <p>install.753210.xyz · 관리자 권한 없이 간편 설치</p>
+          <p>install.753210.xyz · 관리자 권한 없이 간편 설치 및 안전 제거</p>
         </div>
       </div>
       <div id="status-pill" class="status-pill" data-state="waiting" aria-live="polite">
@@ -24,14 +25,37 @@
       </div>
     </header>
 
+    <nav class="mode-tabs" role="tablist" aria-label="작업 모드 선택">
+      <button
+        id="tab-install"
+        type="button"
+        class="mode-tab active"
+        role="tab"
+        aria-selected="true"
+        aria-controls="tabpanel-install"
+        tabindex="0"
+        data-mode-tab="install"
+      >설치</button>
+      <button
+        id="tab-uninstall"
+        type="button"
+        class="mode-tab"
+        role="tab"
+        aria-selected="false"
+        aria-controls="tabpanel-uninstall"
+        tabindex="-1"
+        data-mode-tab="uninstall"
+      >제거 (Uninstall)</button>
+    </nav>
+
     <section class="card" aria-label="운영체제 및 앱 선택">
-      <h2 class="card-title">1. 운영체제 및 설치할 앱 선택</h2>
+      <h2 id="selector-heading" class="card-title">1. 운영체제 및 설치할 앱 선택</h2>
       <p class="card-sub">접속한 환경과 서브도메인에 맞춰 자동으로 선택되며, 필요 시 직접 변경할 수 있습니다.</p>
 
       <div class="os-tabs" role="tablist" aria-label="운영체제 선택">
-        <button type="button" class="os-tab" data-os-tab="windows">Windows</button>
-        <button type="button" class="os-tab" data-os-tab="macos">macOS</button>
-        <button type="button" class="os-tab" data-os-tab="android">Android</button>
+        <button type="button" class="os-tab" role="tab" aria-selected="false" data-os-tab="windows">Windows</button>
+        <button type="button" class="os-tab" role="tab" aria-selected="false" data-os-tab="macos">macOS</button>
+        <button type="button" class="os-tab" role="tab" aria-selected="false" data-os-tab="android">Android</button>
       </div>
 
       <div id="app-grid" class="app-grid"></div>
@@ -42,78 +66,170 @@
       <div id="panel-error-text" class="notice notice-error"></div>
     </section>
 
-    <section id="panel-unsupported" class="card hidden" role="status">
-      <h2 class="card-title">지원되지 않는 OS 조합</h2>
-      <div id="panel-unsupported-text" class="notice notice-warn"></div>
-      <div class="actions-row" style="margin-top: 16px;">
-        <a id="unsupported-codock-web-btn" class="btn btn-primary" href="https://codock.753210.xyz" target="_blank" rel="noopener noreferrer">Codock Web Studio 바로가기</a>
-        <a id="unsupported-bodock-android-btn" class="btn btn-secondary" href="https://android.bodock.install.753210.xyz" rel="noopener noreferrer">Bodock Android APK 설치하기</a>
+    <div id="tabpanel-install" role="tabpanel" aria-labelledby="tab-install">
+      <section id="panel-unsupported" class="card hidden" role="status">
+        <h2 class="card-title">지원되지 않는 OS 조합</h2>
+        <div id="panel-unsupported-text" class="notice notice-warn"></div>
+        <div class="actions-row mt-16">
+          <a id="unsupported-codock-web-btn" class="btn btn-primary" href="https://codock.753210.xyz" target="_blank" rel="noopener noreferrer">Codock Web Studio 바로가기</a>
+          <a id="unsupported-bodock-android-btn" class="btn btn-secondary" href="https://android.bodock.install.753210.xyz" rel="noopener noreferrer">Bodock Android APK 설치하기</a>
+        </div>
+      </section>
+
+      <section id="panel-android" class="card hidden" aria-label="Android APK 다운로드">
+        <h2 class="card-title">2. Android APK 바로 다운로드</h2>
+        <p class="card-sub">Android에서는 로컬 에이전트 없이 최신 Bodock APK를 바로 내려받아 설치할 수 있습니다.</p>
+        <div class="actions-row">
+          <a id="android-download-btn" class="btn btn-primary" href="#" rel="noopener noreferrer">Bodock Android APK 다운로드</a>
+          <a id="android-release-link" class="btn btn-ghost" href="#" target="_blank" rel="noopener noreferrer">GitHub 릴리스 보기</a>
+        </div>
+      </section>
+
+      <section id="panel-command" class="card hidden" aria-label="로컬 에이전트 실행 안내">
+        <h2 id="cmd-title" class="card-title">2. 한 줄 명령어로 로컬 에이전트 시작</h2>
+        <p class="card-sub">명령어를 실행하면 로컬 브릿지(<code>127.0.0.1:54321</code>)가 열리고 이 화면이 자동으로 설치 GUI로 전환됩니다.</p>
+
+        <div class="cmd-box">
+          <code id="cmd-code"></code>
+          <button id="cmd-copy-btn" type="button" class="btn btn-primary">복사</button>
+        </div>
+
+        <ol id="cmd-steps" class="steps"></ol>
+
+        <div id="win-exe-wrap" class="actions-row mt-16">
+          <a id="win-exe-btn" class="btn btn-secondary" href="#" rel="noopener noreferrer">Windows Install.exe 런처 다운로드</a>
+        </div>
+      </section>
+
+      <div id="gui-modal-backdrop" class="gui-modal-backdrop hidden">
+        <section id="panel-gui" class="card hidden" aria-label="설치 옵션 및 진행">
+          <div class="gui-modal-head">
+            <h2 id="gui-heading" class="card-title">2. 설치 옵션 설정</h2>
+            <button id="gui-modal-close-btn" type="button" class="btn btn-ghost gui-modal-close hidden" aria-label="설치 팝업 닫기">닫기</button>
+          </div>
+          <p class="card-sub">설치 옵션을 확인한 뒤 설치 시작 버튼을 누르면 안전하게 다운로드 및 설치를 진행합니다.</p>
+
+          <div class="options-list">
+            <label id="opt-desktop-wrap" class="option-row">
+              <input id="opt-desktop" type="checkbox" checked />
+              <span>바탕화면 바로가기(.lnk) 만들기</span>
+            </label>
+            <label id="opt-start-wrap" class="option-row">
+              <input id="opt-start" type="checkbox" checked />
+              <span>시작 메뉴 바로가기 만들기</span>
+            </label>
+            <label class="option-row">
+              <input id="opt-launch" type="checkbox" checked />
+              <span>설치 완료 후 앱 자동 실행</span>
+            </label>
+          </div>
+
+          <div class="actions-row">
+            <button id="install-start-btn" type="button" class="btn btn-primary">설치 시작</button>
+            <button id="install-retry-btn" type="button" class="btn btn-ghost hidden">다시 시도</button>
+          </div>
+
+          <div id="install-banner" class="notice hidden" role="status"></div>
+          <pre id="progress-log" class="progress-log hidden" aria-live="polite"></pre>
+        </section>
       </div>
-    </section>
 
-    <section id="panel-android" class="card hidden" aria-label="Android APK 다운로드">
-      <h2 class="card-title">2. Android APK 바로 다운로드</h2>
-      <p class="card-sub">Android에서는 로컬 에이전트 없이 최신 Bodock APK를 바로 내려받아 설치할 수 있습니다.</p>
-      <div class="actions-row">
-        <a id="android-download-btn" class="btn btn-primary" href="#" rel="noopener noreferrer">Bodock Android APK 다운로드</a>
-        <a id="android-release-link" class="btn btn-ghost" href="#" target="_blank" rel="noopener noreferrer">GitHub 릴리스 보기</a>
-      </div>
-    </section>
-
-    <section id="panel-command" class="card hidden" aria-label="로컬 에이전트 실행 안내">
-      <h2 id="cmd-title" class="card-title">2. 한 줄 명령어로 로컬 에이전트 시작</h2>
-      <p class="card-sub">명령어를 실행하면 로컬 브릿지(<code>127.0.0.1:54321</code>)가 열리고 이 화면이 자동으로 설치 GUI로 전환됩니다.</p>
-
-      <div class="cmd-box">
-        <code id="cmd-code"></code>
-        <button id="cmd-copy-btn" type="button" class="btn btn-primary">복사</button>
-      </div>
-
-      <ol id="cmd-steps" class="steps"></ol>
-
-      <div id="win-exe-wrap" class="actions-row" style="margin-top: 16px;">
-        <a id="win-exe-btn" class="btn btn-secondary" href="#" rel="noopener noreferrer">Windows Install.exe 런처 다운로드</a>
-      </div>
-    </section>
-
-    <div id="gui-modal-backdrop" class="gui-modal-backdrop hidden">
-    <section id="panel-gui" class="card hidden" aria-label="설치 옵션 및 진행">
-      <div class="gui-modal-head">
-        <h2 id="gui-heading" class="card-title">2. 설치 옵션 설정</h2>
-        <button id="gui-modal-close-btn" type="button" class="btn btn-ghost gui-modal-close hidden" aria-label="설치 팝업 닫기">닫기</button>
-      </div>
-      <p class="card-sub">설치 옵션을 확인한 뒤 설치 시작 버튼을 누르면 안전하게 다운로드 및 설치를 진행합니다.</p>
-
-      <div class="options-list">
-        <label id="opt-desktop-wrap" class="option-row">
-          <input id="opt-desktop" type="checkbox" checked />
-          <span>바탕화면 바로가기(.lnk) 만들기</span>
-        </label>
-        <label id="opt-start-wrap" class="option-row">
-          <input id="opt-start" type="checkbox" checked />
-          <span>시작 메뉴 바로가기 만들기</span>
-        </label>
-        <label class="option-row">
-          <input id="opt-launch" type="checkbox" checked />
-          <span>설치 완료 후 앱 자동 실행</span>
-        </label>
-      </div>
-
-      <div class="actions-row">
-        <button id="install-start-btn" type="button" class="btn btn-primary">설치 시작</button>
-        <button id="install-retry-btn" type="button" class="btn btn-ghost hidden">다시 시도</button>
-      </div>
-
-      <div id="install-banner" class="notice hidden" role="status"></div>
-      <pre id="progress-log" class="progress-log hidden" aria-live="polite"></pre>
-    </section>
+      <section class="card" aria-label="직접 다운로드 폴백">
+        <h2 class="card-title">직접 다운로드 (수동 설치 폴백)</h2>
+        <p class="card-sub">로컬 에이전트를 사용하지 않거나 사내/학교 방화벽 환경이라면 아래에서 최신 패키지를 직접 내려받을 수 있습니다.</p>
+        <div id="fallback-list" class="fallback-list"></div>
+      </section>
     </div>
 
-    <section class="card" aria-label="직접 다운로드 폴백">
-      <h2 class="card-title">직접 다운로드 (수동 설치 폴백)</h2>
-      <p class="card-sub">로컬 에이전트를 사용하지 않거나 사내/학교 방화벽 환경이라면 아래에서 최신 패키지를 직접 내려받을 수 있습니다.</p>
-      <div id="fallback-list" class="fallback-list"></div>
-    </section>
+    <div id="tabpanel-uninstall" class="hidden" role="tabpanel" aria-labelledby="tab-uninstall">
+      <section id="uninstall-android-notice" class="card hidden" aria-label="Android 제거 안내">
+        <h2 class="card-title">Android 앱 제거 안내</h2>
+        <div class="notice notice-warn">
+          Android에서는 브라우저나 로컬 브릿지로 앱을 삭제할 수 없습니다. 기기의 <strong>설정 → 애플리케이션 → Bodock → 제거</strong>에서 삭제해 주세요.
+        </div>
+      </section>
+
+      <section id="uninstall-step1-card" class="card" aria-label="1단계 삭제 대상 목록 미리보기">
+        <div class="step-badge">1단계 / 2 · 삭제 대상 미리보기</div>
+        <h2 class="card-title">2. 삭제 대상 목록 확인</h2>
+        <p class="card-sub">선택한 앱의 프로그램 폴더, 바로가기, 브릿지 설정 경로를 먼저 확인합니다. 기본 설정에서는 사용자 데이터가 보존됩니다.</p>
+
+        <div id="uninstall-preview-list" class="target-list"></div>
+
+        <div class="notice notice-success" id="uninstall-preserve-note">
+          기본값은 <strong>앱만 삭제 (사용자 데이터 보존)</strong>입니다. 사용자 데이터까지 지우려면 다음 확인 단계에서 옵션을 직접 선택해야 합니다.
+        </div>
+
+        <div class="actions-row mt-16">
+          <button id="uninstall-next-btn" type="button" class="btn btn-danger">다음: 안전 확인 →</button>
+        </div>
+      </section>
+
+      <section id="uninstall-step2-card" class="card hidden" aria-label="2단계 안전 확인 및 제거 실행">
+        <div class="step-badge step-badge-danger">2단계 / 2 · 안전 확인</div>
+        <h2 class="card-title">3. 최종 확인 및 제거 실행</h2>
+        <p class="card-sub">삭제 대상 목록을 최종 확인한 뒤 아래 안전 확인을 완료하면 제거를 실행할 수 있습니다.</p>
+
+        <div class="options-list">
+          <label class="option-row option-row-danger">
+            <input id="opt-purge-data" type="checkbox" />
+            <span><strong>사용자 데이터까지 삭제</strong> (기본 해제 — 체크 시 앱 캐시·설정·브릿지 설정까지 영구 삭제)</span>
+          </label>
+        </div>
+
+        <div id="uninstall-confirm-list" class="target-list"></div>
+
+        <div id="uninstall-bridge-box">
+          <div class="safety-gate">
+            <label class="option-row">
+              <input id="uninstall-confirm-check" type="checkbox" />
+              <span>위 삭제 대상 경로와 데이터 보존/삭제 설정을 모두 확인했습니다.</span>
+            </label>
+            <div class="confirm-input-wrap">
+              <label for="uninstall-confirm-input">확인을 위해 <code>삭제</code> 또는 <code>DELETE</code>를 입력해 주세요:</label>
+              <input id="uninstall-confirm-input" type="text" autocomplete="off" placeholder="삭제" />
+            </div>
+          </div>
+
+          <div class="actions-row mt-16">
+            <button id="uninstall-back-btn" type="button" class="btn btn-ghost">← 이전 단계로</button>
+            <button id="uninstall-dryrun-btn" type="button" class="btn btn-secondary">미리보기 테스트 (Dry-Run)</button>
+            <button id="uninstall-exec-btn" type="button" class="btn btn-danger" disabled>제거 실행</button>
+          </div>
+
+          <div id="uninstall-banner" class="notice hidden" role="status"></div>
+          <pre id="uninstall-progress-log" class="progress-log hidden" aria-live="polite"></pre>
+        </div>
+
+        <div id="uninstall-cli-box" class="cli-fallback-box">
+          <div class="notice notice-warn">
+            로컬 브릿지(<code>127.0.0.1:54321</code>)가 연결되어 있지 않습니다. 터미널에서 아래 언인스톨러 CLI를 직접 실행하거나, 설치 탭의 로컬 에이전트를 먼저 실행해 주세요.
+          </div>
+
+          <h3 class="sub-heading">기본 제거 (앱만 삭제, 데이터 보존)</h3>
+          <div class="cmd-box">
+            <code id="uninstall-cli-cmd"></code>
+            <button id="uninstall-cli-copy-btn" type="button" class="btn btn-primary">복사</button>
+          </div>
+
+          <h3 class="sub-heading">안전 미리보기 (--dry-run / -DryRun, 실제 삭제 없음)</h3>
+          <div class="cmd-box">
+            <code id="uninstall-cli-dryrun-cmd"></code>
+            <button id="uninstall-cli-dryrun-copy-btn" type="button" class="btn btn-secondary">복사</button>
+          </div>
+
+          <h3 class="sub-heading">사용자 데이터까지 완전 삭제 (--purge-data / -PurgeData)</h3>
+          <div class="cmd-box">
+            <code id="uninstall-cli-purge-cmd"></code>
+            <button id="uninstall-cli-purge-copy-btn" type="button" class="btn btn-ghost">복사</button>
+          </div>
+
+          <div class="actions-row mt-16">
+            <button id="uninstall-cli-back-btn" type="button" class="btn btn-ghost">← 이전 단계로</button>
+          </div>
+        </div>
+      </section>
+    </div>
 
     <footer class="footer">
       Bodock &amp; Codock Unified Installer · Local Bridge <code>127.0.0.1:54321</code> · No Admin Required

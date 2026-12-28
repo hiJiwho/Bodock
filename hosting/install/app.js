@@ -26,9 +26,23 @@
     INSTALL_ERROR: 'INSTALL_ERROR',
   });
 
+  const UNINSTALL_CLI = Object.freeze({
+    windows: {
+      base: 'irm https://install.753210.xyz/uninstall.ps1 | iex',
+      dryRun: '& ([scriptblock]::Create((irm https://install.753210.xyz/uninstall.ps1))) -DryRun',
+      purgeData: '& ([scriptblock]::Create((irm https://install.753210.xyz/uninstall.ps1))) -PurgeData',
+    },
+    macos: {
+      base: 'curl -fsSL https://install.753210.xyz/uninstall.sh | bash',
+      dryRun: 'curl -fsSL https://install.753210.xyz/uninstall.sh | bash -s -- --dry-run',
+      purgeData: 'curl -fsSL https://install.753210.xyz/uninstall.sh | bash -s -- --purge-data',
+    },
+  });
+
   function createInitialState() {
     return {
       phase: STATES.BOOT,
+      activeTab: 'install',
       manifest: null,
       os: null,
       osSource: 'none',
@@ -41,6 +55,18 @@
         createDesktopShortcut: true,
         createStartMenuShortcut: true,
         launchAfterInstall: true,
+      },
+      uninstall: {
+        step: 1,
+        purgeData: false,
+        confirmChecked: false,
+        confirmText: '',
+        busy: false,
+        done: false,
+        errorMessage: null,
+        bannerMessage: null,
+        progressLogs: [],
+        results: [],
       },
       progressLogs: [],
       results: [],
@@ -79,11 +105,9 @@
     if (!trimmed) return '는';
     const lastChar = trimmed[trimmed.length - 1];
     const code = lastChar.charCodeAt(0);
-    // Hangul syllables: U+AC00..U+D7A3
     if (code >= 0xac00 && code <= 0xd7a3) {
       return (code - 0xac00) % 28 !== 0 ? '은' : '는';
     }
-    // Common ASCII/English endings (e.g., Codock Studio -> 는, Bodock -> 은)
     const lower = lastChar.toLowerCase();
     if ('aeiouyrw'.includes(lower)) return '는';
     if (/[a-z0-9]/.test(lower)) return '은';
@@ -128,6 +152,93 @@
       const meta = getAppMeta(manifest, id);
       return meta && Parser.isAppSupportedOnOs(meta, os);
     });
+  }
+
+  function buildUninstallTargets(os, selectedApps, purgeData) {
+    const normOs = Parser.normalizeOs(os) || 'windows';
+    const ids = Array.isArray(selectedApps)
+      ? selectedApps.map((x) => String(x || '').toLowerCase()).filter((x) => x === 'bodock' || x === 'codock')
+      : [];
+    const includeData = Boolean(purgeData);
+    const targets = [];
+
+    if (normOs === 'android' || ids.length === 0) {
+      return targets;
+    }
+
+    if (normOs === 'windows') {
+      for (const id of ids) {
+        if (id === 'bodock') {
+          targets.push({ appId: 'bodock', category: '프로그램 폴더', path: '%LOCALAPPDATA%\\Programs\\Bo-dock', isData: false });
+          targets.push({ appId: 'bodock', category: '바로가기', path: '바탕화면 / 시작 메뉴: Bodock.lnk, Bo-dock.lnk', isData: false });
+          targets.push({ appId: 'bodock', category: '레지스트리', path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* (Bo-dock 항목)', isData: false });
+          if (includeData) {
+            targets.push({ appId: 'bodock', category: '사용자 데이터', path: '%LOCALAPPDATA%\\Bodock (캐시·배경화면)', isData: true });
+            targets.push({ appId: 'bodock', category: '사용자 데이터', path: '%APPDATA%\\Bo-dock, %LOCALAPPDATA%\\Bo-dock', isData: true });
+          }
+        } else if (id === 'codock') {
+          targets.push({ appId: 'codock', category: '프로그램 폴더', path: '%LOCALAPPDATA%\\Programs\\Codock Studio', isData: false });
+          targets.push({ appId: 'codock', category: '바로가기', path: '바탕화면 / 시작 메뉴: Codock Studio.lnk, Codock.lnk', isData: false });
+          targets.push({ appId: 'codock', category: '레지스트리', path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* (Codock 항목)', isData: false });
+          if (includeData) {
+            targets.push({ appId: 'codock', category: '사용자 데이터', path: '%APPDATA%\\Codock Studio, %LOCALAPPDATA%\\Codock Studio', isData: true });
+          }
+        }
+      }
+      if (includeData || (ids.includes('bodock') && ids.includes('codock'))) {
+        targets.push({ appId: 'shared', category: '브릿지 설정', path: '%LOCALAPPDATA%\\Bo-dock-Installer (trusted-origins.json)', isData: includeData });
+      }
+    } else if (normOs === 'macos') {
+      for (const id of ids) {
+        if (id === 'bodock') {
+          targets.push({ appId: 'bodock', category: '앱 번들', path: '/Applications/Bo-dock.app (또는 ~/Applications/Bo-dock.app)', isData: false });
+          if (includeData) {
+            targets.push({ appId: 'bodock', category: '사용자 데이터', path: '~/Library/Application Support/Bodock, ~/Library/Caches/Bodock', isData: true });
+          }
+        } else if (id === 'codock') {
+          targets.push({ appId: 'codock', category: '앱 번들', path: '/Applications/Codock Studio.app (또는 ~/Applications/Codock Studio.app)', isData: false });
+          if (includeData) {
+            targets.push({ appId: 'codock', category: '사용자 데이터', path: '~/Library/Application Support/Codock Studio, ~/Library/Caches/Codock Studio', isData: true });
+          }
+        }
+      }
+      if (includeData || (ids.includes('bodock') && ids.includes('codock'))) {
+        targets.push({ appId: 'shared', category: '브릿지 설정', path: '~/.config/bodock-installer (trusted-origins.json)', isData: includeData });
+      }
+    }
+
+    return targets;
+  }
+
+  function buildUninstallPayload(selectedApps, options) {
+    const ids = Array.isArray(selectedApps)
+      ? selectedApps.map((x) => String(x || '').trim().toLowerCase()).filter((x) => x === 'bodock' || x === 'codock')
+      : [];
+    if (ids.length === 0) {
+      throw new Error('제거할 앱을 하나 이상 선택해 주세요.');
+    }
+    const opts = options || {};
+    return {
+      apps: ids,
+      purgeData: Boolean(opts.purgeData),
+      dryRun: Boolean(opts.dryRun),
+    };
+  }
+
+  function isValidConfirmText(raw) {
+    if (typeof raw !== 'string') return false;
+    const trimmed = raw.trim().toLowerCase();
+    return trimmed === '삭제' || trimmed === 'delete';
+  }
+
+  function canExecuteUninstall(uninstallState, selectedApps) {
+    if (!uninstallState || typeof uninstallState !== 'object') return false;
+    if (uninstallState.busy) return false;
+    if (uninstallState.step !== 2) return false;
+    if (!uninstallState.confirmChecked) return false;
+    if (!isValidConfirmText(uninstallState.confirmText)) return false;
+    if (Array.isArray(selectedApps) && selectedApps.length === 0) return false;
+    return true;
   }
 
   function buildInstallPayload(manifest, os, selectedApps, options) {
@@ -211,9 +322,6 @@
     return STATES.WAITING_BRIDGE;
   }
 
-  /**
-   * Core controller (DOM-independent so it can be unit-tested in Node).
-   */
   function createInstallerController(deps) {
     const fetchImpl = (deps && deps.fetch) || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
     const getLocation = (deps && deps.getLocation) || (() => ({
@@ -241,6 +349,7 @@
     let activeAbort = null;
     let pollingActive = false;
     let progressActive = false;
+    let progressMode = 'install';
     let progressTimerId = null;
     let progressAbort = null;
 
@@ -282,7 +391,12 @@
         if (res && res.ok) {
           const data = await res.json().catch(() => null);
           const line = formatProgressLine(data && data.progress);
-          if (line && state.phase === STATES.INSTALLING && state.progressLogs[state.progressLogs.length - 1] !== line) {
+          if (progressMode === 'uninstall') {
+            if (line && state.uninstall.busy && state.uninstall.progressLogs[state.uninstall.progressLogs.length - 1] !== line) {
+              state.uninstall.progressLogs.push(line);
+              notify();
+            }
+          } else if (line && state.phase === STATES.INSTALLING && state.progressLogs[state.progressLogs.length - 1] !== line) {
             state.progressLogs.push(line);
             notify();
           }
@@ -301,7 +415,8 @@
       }
     }
 
-    function startProgressPolling() {
+    function startProgressPolling(mode) {
+      progressMode = mode === 'uninstall' ? 'uninstall' : 'install';
       if (progressActive) return;
       progressActive = true;
       pollProgressOnce();
@@ -311,6 +426,10 @@
       onStateChange(Object.assign({}, state, {
         selectedApps: state.selectedApps.slice(),
         options: Object.assign({}, state.options),
+        uninstall: Object.assign({}, state.uninstall, {
+          progressLogs: state.uninstall.progressLogs.slice(),
+          results: state.uninstall.results.slice(),
+        }),
         progressLogs: state.progressLogs.slice(),
         results: state.results.slice(),
       }));
@@ -459,6 +578,7 @@
 
         state.os = resolved.os || 'windows';
         state.osSource = resolved.osSource;
+        state.activeTab = resolved.tab || 'install';
         state.selectedApps = resolved.selectedApps.slice();
         state.isLauncher = resolved.isLauncher;
         state.phase = computeIdlePhase(state);
@@ -482,6 +602,47 @@
         notify();
       }
       return state;
+    }
+
+    function selectTab(nextTab) {
+      const normalized = Parser.normalizeTab(nextTab);
+      if (state.activeTab === normalized) return;
+      state.activeTab = normalized;
+      if (normalized === 'uninstall') {
+        state.uninstall.step = 1;
+        state.uninstall.confirmChecked = false;
+        state.uninstall.confirmText = '';
+        state.uninstall.errorMessage = null;
+        state.uninstall.bannerMessage = null;
+      }
+      notify();
+    }
+
+    function setUninstallStep(step) {
+      const next = step === 2 ? 2 : 1;
+      state.uninstall.step = next;
+      if (next === 1) {
+        state.uninstall.confirmChecked = false;
+        state.uninstall.confirmText = '';
+      }
+      state.uninstall.errorMessage = null;
+      notify();
+    }
+
+    function setUninstallPurgeData(flag) {
+      state.uninstall.purgeData = Boolean(flag);
+      state.uninstall.confirmChecked = false;
+      notify();
+    }
+
+    function setUninstallConfirmChecked(flag) {
+      state.uninstall.confirmChecked = Boolean(flag);
+      notify();
+    }
+
+    function setUninstallConfirmText(text) {
+      state.uninstall.confirmText = typeof text === 'string' ? text : '';
+      notify();
     }
 
     function selectOs(nextOs) {
@@ -513,6 +674,7 @@
         state.selectedApps = state.selectedApps.filter((id) => id !== key);
       }
       state.errorMessage = null;
+      state.uninstall.confirmChecked = false;
       if (state.phase !== STATES.INSTALLING) {
         state.phase = computeIdlePhase(state);
       }
@@ -574,7 +736,6 @@
       state.progressLogs = [`설치 요청 전송: ${payload.apps.map((a) => a.name).join(', ')}`];
       notify();
 
-      // Mode A: Native Windows WebView2 Install.exe launcher
       const webview = getWebViewBridge();
       if (state.isLauncher && webview && typeof webview.postMessage === 'function') {
         webview.postMessage({
@@ -585,7 +746,6 @@
         return { transport: 'webview', payload };
       }
 
-      // Mode B: Local HTTP agent bridge (127.0.0.1:54321)
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       let timedOut = false;
       const installTimer = controller
@@ -595,7 +755,7 @@
         }, installTimeoutMs)
         : null;
       try {
-        startProgressPolling();
+        startProgressPolling('install');
         const res = await fetchImpl(`${bridgeBaseUrl()}/install`, {
           method: 'POST',
           mode: 'cors',
@@ -629,6 +789,93 @@
       }
     }
 
+    async function startUninstall(opts) {
+      const dryRun = Boolean(opts && opts.dryRun);
+      if (state.uninstall.busy) return null;
+      if (!dryRun && !canExecuteUninstall(state.uninstall, state.selectedApps)) {
+        state.uninstall.errorMessage = '안전 확인(체크박스 및 확인 문구 입력)을 완료한 뒤 실행해 주세요.';
+        notify();
+        return null;
+      }
+
+      let payload;
+      try {
+        payload = buildUninstallPayload(state.selectedApps, {
+          purgeData: state.uninstall.purgeData,
+          dryRun,
+        });
+      } catch (err) {
+        state.uninstall.errorMessage = err.message;
+        notify();
+        return null;
+      }
+
+      stopPolling();
+      state.uninstall.busy = true;
+      state.uninstall.done = false;
+      state.uninstall.errorMessage = null;
+      state.uninstall.bannerMessage = null;
+      state.uninstall.results = [];
+      state.uninstall.progressLogs = [
+        dryRun
+          ? `[Dry-Run] 제거 미리보기 요청: ${payload.apps.join(', ')} (데이터 삭제: ${payload.purgeData ? '예' : '보존'})`
+          : `제거 요청 전송: ${payload.apps.join(', ')} (데이터 삭제: ${payload.purgeData ? '예' : '보존'})`,
+      ];
+      notify();
+
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      let timedOut = false;
+      const timer = controller
+        ? setTimer(() => {
+          timedOut = true;
+          try { controller.abort(); } catch (err) { console.debug('[installer] uninstall abort failed:', err); }
+        }, installTimeoutMs)
+        : null;
+
+      try {
+        startProgressPolling('uninstall');
+        const res = await fetchImpl(`${bridgeBaseUrl()}/uninstall`, {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller ? controller.signal : undefined,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status === 'error') {
+          throw new Error(data.message || data.error || `제거 실패 (HTTP ${res.status})`);
+        }
+        state.uninstall.busy = false;
+        state.uninstall.done = true;
+        state.uninstall.results = Array.isArray(data.results) ? data.results : [];
+        if (dryRun) {
+          state.uninstall.bannerMessage = '미리보기 테스트(Dry-Run)가 완료되었습니다. 실제 파일은 삭제되지 않았습니다.';
+          state.uninstall.progressLogs.push('[Dry-Run 완료] 실제 삭제 없음.');
+        } else {
+          state.uninstall.bannerMessage = payload.purgeData
+            ? '선택한 앱과 사용자 데이터가 제거되었습니다.'
+            : '선택한 앱이 제거되었습니다. (사용자 데이터는 보존됨)';
+          state.uninstall.progressLogs.push('제거가 완료되었습니다. 로컬 에이전트가 자동 종료됩니다.');
+          state.bridgeConnected = false;
+        }
+        notify();
+        return { transport: 'http', payload, response: data };
+      } catch (err) {
+        state.uninstall.busy = false;
+        state.uninstall.errorMessage = timedOut
+          ? '로컬 에이전트 제거 응답 시간이 초과되었습니다.'
+          : (err && err.message ? err.message : '로컬 에이전트와 통신하지 못했습니다.');
+        state.uninstall.progressLogs.push(`[오류] ${state.uninstall.errorMessage}`);
+        notify();
+        return null;
+      } finally {
+        stopProgressPolling();
+        if (timer !== null) clearTimer(timer);
+      }
+    }
+
     function retryAfterError() {
       state.errorMessage = null;
       state.phase = computeIdlePhase(state);
@@ -642,17 +889,84 @@
       STATES,
       getState: () => state,
       boot,
+      selectTab,
       selectOs,
       toggleApp,
       setOption,
+      setUninstallStep,
+      setUninstallPurgeData,
+      setUninstallConfirmChecked,
+      setUninstallConfirmText,
       pingOnce,
       startPolling,
       stopPolling,
       handleVisibilityChange,
       handleLauncherMessage,
       startInstall,
+      startUninstall,
       retryAfterError,
     };
+  }
+
+  function clearChildren(node) {
+    if (!node) return;
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function renderCmdSteps(olNode, os) {
+    if (!olNode) return;
+    clearChildren(olNode);
+    const items = os === 'macos'
+      ? [
+          { prefix: 'Spotlight(⌘ + Space)에서 ', strong: '터미널(Terminal)', suffix: '을 엽니다.' },
+          { prefix: '위 명령어를 복사해 붙여넣고 Enter를 누르면 로컬 에이전트가 시작됩니다.' },
+          { prefix: '연결이 감지되면 이 페이지가 자동으로 설치 옵션 화면으로 전환됩니다.' },
+        ]
+      : [
+          { prefix: '시작 메뉴에서 ', strong: 'PowerShell', suffix: '을 엽니다. (관리자 권한 불필요)' },
+          { prefix: '위 명령어를 복사해 붙여넣고 Enter를 누르면 로컬 에이전트가 시작됩니다.' },
+          { prefix: '연결이 감지되면 이 페이지가 자동으로 설치 옵션 화면으로 전환됩니다.' },
+        ];
+    for (const step of items) {
+      const li = document.createElement('li');
+      if (step.prefix) li.appendChild(document.createTextNode(step.prefix));
+      if (step.strong) {
+        const s = document.createElement('strong');
+        s.textContent = step.strong;
+        li.appendChild(s);
+      }
+      if (step.suffix) li.appendChild(document.createTextNode(step.suffix));
+      olNode.appendChild(li);
+    }
+  }
+
+  function renderTargetList(container, targets) {
+    if (!container) return;
+    clearChildren(container);
+    if (!targets || targets.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'notice notice-warn';
+      empty.textContent = '제거할 앱을 위에서 하나 이상 선택해 주세요.';
+      container.appendChild(empty);
+      return;
+    }
+    for (const t of targets) {
+      const row = document.createElement('div');
+      row.className = 'target-item' + (t.isData ? ' is-data' : '');
+
+      const pathSpan = document.createElement('span');
+      pathSpan.className = 'target-path';
+      pathSpan.textContent = t.path;
+
+      const catSpan = document.createElement('span');
+      catSpan.className = 'target-cat';
+      catSpan.textContent = t.category;
+
+      row.append(pathSpan, catSpan);
+      container.appendChild(row);
+    }
   }
 
   function mountDom() {
@@ -661,6 +975,12 @@
     const el = {
       statusPill: document.getElementById('status-pill'),
       statusText: document.getElementById('status-text'),
+      modeTabs: document.querySelectorAll('[data-mode-tab]'),
+      tabInstall: document.getElementById('tab-install'),
+      tabUninstall: document.getElementById('tab-uninstall'),
+      tabpanelInstall: document.getElementById('tabpanel-install'),
+      tabpanelUninstall: document.getElementById('tabpanel-uninstall'),
+      selectorHeading: document.getElementById('selector-heading'),
       osTabs: document.querySelectorAll('[data-os-tab]'),
       appGrid: document.getElementById('app-grid'),
       panelError: document.getElementById('panel-error'),
@@ -691,6 +1011,30 @@
       installBanner: document.getElementById('install-banner'),
       progressLog: document.getElementById('progress-log'),
       fallbackList: document.getElementById('fallback-list'),
+      // Uninstall elements
+      uninstallAndroidNotice: document.getElementById('uninstall-android-notice'),
+      uninstallStep1Card: document.getElementById('uninstall-step1-card'),
+      uninstallStep2Card: document.getElementById('uninstall-step2-card'),
+      uninstallPreviewList: document.getElementById('uninstall-preview-list'),
+      uninstallConfirmList: document.getElementById('uninstall-confirm-list'),
+      uninstallNextBtn: document.getElementById('uninstall-next-btn'),
+      uninstallBackBtn: document.getElementById('uninstall-back-btn'),
+      uninstallCliBackBtn: document.getElementById('uninstall-cli-back-btn'),
+      optPurgeData: document.getElementById('opt-purge-data'),
+      uninstallBridgeBox: document.getElementById('uninstall-bridge-box'),
+      uninstallCliBox: document.getElementById('uninstall-cli-box'),
+      uninstallConfirmCheck: document.getElementById('uninstall-confirm-check'),
+      uninstallConfirmInput: document.getElementById('uninstall-confirm-input'),
+      uninstallDryrunBtn: document.getElementById('uninstall-dryrun-btn'),
+      uninstallExecBtn: document.getElementById('uninstall-exec-btn'),
+      uninstallBanner: document.getElementById('uninstall-banner'),
+      uninstallProgressLog: document.getElementById('uninstall-progress-log'),
+      uninstallCliCmd: document.getElementById('uninstall-cli-cmd'),
+      uninstallCliCopyBtn: document.getElementById('uninstall-cli-copy-btn'),
+      uninstallCliDryrunCmd: document.getElementById('uninstall-cli-dryrun-cmd'),
+      uninstallCliDryrunCopyBtn: document.getElementById('uninstall-cli-dryrun-copy-btn'),
+      uninstallCliPurgeCmd: document.getElementById('uninstall-cli-purge-cmd'),
+      uninstallCliPurgeCopyBtn: document.getElementById('uninstall-cli-purge-copy-btn'),
     };
 
     let modalDismissed = false;
@@ -698,6 +1042,27 @@
     const controller = createInstallerController({
       onStateChange: render,
     });
+
+    function copyCommandWithFeedback(codeEl, btnEl) {
+      if (!codeEl || !btnEl) return;
+      const text = codeEl.textContent || '';
+      const orig = btnEl.textContent;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(
+          () => {
+            btnEl.textContent = '복사됨 ✓';
+            setTimeout(() => { btnEl.textContent = orig; }, 1800);
+          },
+          () => {
+            btnEl.textContent = '직접 복사해 주세요';
+            setTimeout(() => { btnEl.textContent = orig; }, 1800);
+          }
+        );
+      } else {
+        btnEl.textContent = '직접 복사해 주세요';
+        setTimeout(() => { btnEl.textContent = orig; }, 1800);
+      }
+    }
 
     function render(state) {
       // Status pill
@@ -712,10 +1077,13 @@
         el.statusText.textContent = `로컬 에이전트 연결됨 (${formatOsLabel(state.bridgeOs)})`;
       } else if (state.os === 'android') {
         el.statusPill.dataset.state = 'ready';
-        el.statusText.textContent = 'Android APK 다운로드 모드';
+        el.statusText.textContent = state.activeTab === 'uninstall' ? 'Android 안내 모드' : 'Android APK 다운로드 모드';
       } else if (state.phase === STATES.INSTALLING) {
         el.statusPill.dataset.state = 'ready';
         el.statusText.textContent = '설치 진행 중...';
+      } else if (state.uninstall.busy) {
+        el.statusPill.dataset.state = 'ready';
+        el.statusText.textContent = '제거 진행 중...';
       } else if (state.phase === STATES.DONE) {
         el.statusPill.dataset.state = 'ready';
         el.statusText.textContent = '설치 완료';
@@ -724,13 +1092,33 @@
         el.statusText.textContent = '로컬 에이전트 대기 중 (127.0.0.1:54321)';
       }
 
+      // Top mode tabs
+      const isUninstall = state.activeTab === 'uninstall';
+      if (el.modeTabs) {
+        el.modeTabs.forEach((btn) => {
+          const active = btn.dataset.modeTab === state.activeTab;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-selected', active ? 'true' : 'false');
+          btn.tabIndex = active ? 0 : -1;
+        });
+      }
+      if (el.tabpanelInstall) el.tabpanelInstall.classList.toggle('hidden', isUninstall);
+      if (el.tabpanelUninstall) el.tabpanelUninstall.classList.toggle('hidden', !isUninstall);
+      if (el.selectorHeading) {
+        el.selectorHeading.textContent = isUninstall
+          ? '1. 운영체제 및 제거할 앱 선택'
+          : '1. 운영체제 및 설치할 앱 선택';
+      }
+
       // OS Tabs
       el.osTabs.forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.osTab === state.os);
+        const active = btn.dataset.osTab === state.os;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
       });
 
-      // App Cards
-      el.appGrid.innerHTML = '';
+      // App Cards (DOM nodes only)
+      clearChildren(el.appGrid);
       if (state.manifest && Array.isArray(state.manifest.apps)) {
         for (const app of state.manifest.apps) {
           const supported = Parser.isAppSupportedOnOs(app, state.os);
@@ -746,7 +1134,7 @@
           const cb = document.createElement('input');
           cb.type = 'checkbox';
           cb.checked = selected;
-          cb.disabled = state.phase === STATES.INSTALLING || (!supported && !selected);
+          cb.disabled = state.phase === STATES.INSTALLING || state.uninstall.busy || (!supported && !selected);
           cb.addEventListener('change', () => controller.toggleApp(app.id, cb.checked));
           const titleSpan = document.createElement('span');
           titleSpan.textContent = app.name;
@@ -774,8 +1162,14 @@
         }
       }
 
-      // Hide all mode panels first
+      // Error panel
       el.panelError.classList.add('hidden');
+      if (state.phase === STATES.MANIFEST_ERROR) {
+        el.panelError.classList.remove('hidden');
+        el.panelErrorText.textContent = state.errorMessage || '설치 메타데이터를 불러오지 못했습니다.';
+      }
+
+      // Install tab panels
       el.panelUnsupported.classList.add('hidden');
       el.panelAndroid.classList.add('hidden');
       el.panelCommand.classList.add('hidden');
@@ -786,100 +1180,163 @@
       }
       if (el.guiModalCloseBtn) el.guiModalCloseBtn.classList.add('hidden');
 
-      if (state.phase === STATES.MANIFEST_ERROR) {
-        el.panelError.classList.remove('hidden');
-        el.panelErrorText.textContent = state.errorMessage || '설치 메타데이터를 불러오지 못했습니다.';
-      } else if (state.phase === STATES.UNSUPPORTED) {
-        el.panelUnsupported.classList.remove('hidden');
-        el.panelUnsupportedText.textContent =
-          '선택한 앱은 현재 OS를 지원하지 않습니다. (Codock Studio는 Windows · macOS 전용이며, Android는 Bodock만 지원합니다.)';
-      } else if (state.phase === STATES.ANDROID_DOWNLOAD) {
-        el.panelAndroid.classList.remove('hidden');
-        const bodock = getAppMeta(state.manifest, 'bodock');
-        const apk = bodock && bodock.platforms && bodock.platforms.android;
-        if (apk && apk.downloadUrl) {
-          el.androidDownloadBtn.href = safeHttpsUrl(apk.downloadUrl);
-          el.androidDownloadBtn.textContent = `Bodock Android APK 다운로드 (${apk.fileName})`;
-        }
-        if (bodock && bodock.releasePageUrl) {
-          el.androidReleaseLink.href = safeHttpsUrl(bodock.releasePageUrl);
-        }
-      } else if (state.phase === STATES.WAITING_BRIDGE) {
-        el.panelCommand.classList.remove('hidden');
-        const site = (state.manifest && state.manifest.site) || {};
-        if (state.os === 'macos') {
-          el.cmdTitle.textContent = 'macOS 터미널에서 한 줄 명령어 실행';
-          el.cmdCode.textContent = site.macosCommand || 'curl -fsSL https://install.753210.xyz/install.sh | bash';
-          el.cmdSteps.innerHTML =
-            '<li>Spotlight(⌘ + Space)에서 <strong>터미널(Terminal)</strong>을 엽니다.</li>' +
-            '<li>위 명령어를 복사해 붙여넣고 Enter를 누르면 로컬 에이전트가 시작됩니다.</li>' +
-            '<li>연결이 감지되면 이 페이지가 자동으로 설치 옵션 화면으로 전환됩니다.</li>';
-          el.winExeWrap.classList.add('hidden');
+      if (!isUninstall && state.phase !== STATES.MANIFEST_ERROR) {
+        if (state.phase === STATES.UNSUPPORTED) {
+          el.panelUnsupported.classList.remove('hidden');
+          el.panelUnsupportedText.textContent =
+            '선택한 앱은 현재 OS를 지원하지 않습니다. (Codock Studio는 Windows · macOS 전용이며, Android는 Bodock만 지원합니다.)';
+        } else if (state.phase === STATES.ANDROID_DOWNLOAD) {
+          el.panelAndroid.classList.remove('hidden');
+          const bodock = getAppMeta(state.manifest, 'bodock');
+          const apk = bodock && bodock.platforms && bodock.platforms.android;
+          if (apk && apk.downloadUrl) {
+            el.androidDownloadBtn.href = safeHttpsUrl(apk.downloadUrl);
+            el.androidDownloadBtn.textContent = `Bodock Android APK 다운로드 (${apk.fileName})`;
+          }
+          if (bodock && bodock.releasePageUrl) {
+            el.androidReleaseLink.href = safeHttpsUrl(bodock.releasePageUrl);
+          }
+        } else if (state.phase === STATES.WAITING_BRIDGE) {
+          el.panelCommand.classList.remove('hidden');
+          const site = (state.manifest && state.manifest.site) || {};
+          if (state.os === 'macos') {
+            el.cmdTitle.textContent = 'macOS 터미널에서 한 줄 명령어 실행';
+            el.cmdCode.textContent = site.macosCommand || 'curl -fsSL https://install.753210.xyz/install.sh | bash';
+            renderCmdSteps(el.cmdSteps, 'macos');
+            el.winExeWrap.classList.add('hidden');
+          } else {
+            el.cmdTitle.textContent = 'Windows PowerShell에서 한 줄 명령어 실행';
+            el.cmdCode.textContent = site.windowsCommand || 'irm https://install.753210.xyz/install.ps1 | iex';
+            renderCmdSteps(el.cmdSteps, 'windows');
+            el.winExeWrap.classList.remove('hidden');
+            const selectedWinApps = getSupportedSelectedApps(state.manifest, 'windows', state.selectedApps);
+            const singleWinApp = selectedWinApps.length === 1 ? getAppMeta(state.manifest, selectedWinApps[0]) : null;
+            const resolvedWinLauncherUrl =
+              (singleWinApp && singleWinApp.platforms && singleWinApp.platforms.windows && singleWinApp.platforms.windows.launcherUrl) ||
+              (singleWinApp && singleWinApp.id === 'codock' && site.windowsCodockLauncherUrl) ||
+              site.windowsBodockLauncherUrl ||
+              site.windowsLauncherUrl ||
+              'https://github.com/hiJiwho/Bodock-releases/releases/latest/download/BoDock-Install.exe';
+            el.winExeBtn.href = safeHttpsUrl(resolvedWinLauncherUrl);
+          }
         } else {
-          el.cmdTitle.textContent = 'Windows PowerShell에서 한 줄 명령어 실행';
-          el.cmdCode.textContent = site.windowsCommand || 'irm https://install.753210.xyz/install.ps1 | iex';
-          el.cmdSteps.innerHTML =
-            '<li>시작 메뉴에서 <strong>PowerShell</strong>을 엽니다. (관리자 권한 불필요)</li>' +
-            '<li>위 명령어를 복사해 붙여넣고 Enter를 누르면 로컬 에이전트가 시작됩니다.</li>' +
-            '<li>연결이 감지되면 이 페이지가 자동으로 설치 옵션 화면으로 전환됩니다.</li>';
-          el.winExeWrap.classList.remove('hidden');
-          const selectedWinApps = getSupportedSelectedApps(state.manifest, 'windows', state.selectedApps);
-          const singleWinApp = selectedWinApps.length === 1 ? getAppMeta(state.manifest, selectedWinApps[0]) : null;
-          const resolvedWinLauncherUrl =
-            (singleWinApp && singleWinApp.platforms && singleWinApp.platforms.windows && singleWinApp.platforms.windows.launcherUrl) ||
-            (singleWinApp && singleWinApp.id === 'codock' && site.windowsCodockLauncherUrl) ||
-            site.windowsBodockLauncherUrl ||
-            site.windowsLauncherUrl ||
-            'https://github.com/hiJiwho/Bodock-releases/releases/latest/download/BoDock-Install.exe';
-          el.winExeBtn.href = safeHttpsUrl(resolvedWinLauncherUrl);
-        }
-      } else {
-        // OPTIONS_READY, INSTALLING, DONE, INSTALL_ERROR
-        el.panelGui.classList.remove('hidden');
-        const showAsModal = !state.isLauncher && (state.bridgeConnected || state.phase === STATES.INSTALLING || state.phase === STATES.DONE || state.phase === STATES.INSTALL_ERROR);
-        if (el.guiModalBackdrop) {
-          el.guiModalBackdrop.classList.remove('hidden');
-          el.guiModalBackdrop.classList.toggle('is-modal', showAsModal && !modalDismissed);
-        }
-        if (el.guiModalCloseBtn) {
-          el.guiModalCloseBtn.classList.toggle('hidden', !showAsModal || modalDismissed);
-        }
-        el.guiHeading.textContent = state.isLauncher
-          ? '설치 옵션 설정 (Windows Install.exe)'
-          : `설치 옵션 설정 (${state.os === 'macos' ? 'macOS' : 'Windows'} 로컬 에이전트 연결됨)`;
+          el.panelGui.classList.remove('hidden');
+          const showAsModal = !state.isLauncher && (state.bridgeConnected || state.phase === STATES.INSTALLING || state.phase === STATES.DONE || state.phase === STATES.INSTALL_ERROR);
+          if (el.guiModalBackdrop) {
+            el.guiModalBackdrop.classList.remove('hidden');
+            el.guiModalBackdrop.classList.toggle('is-modal', showAsModal && !modalDismissed);
+          }
+          if (el.guiModalCloseBtn) {
+            el.guiModalCloseBtn.classList.toggle('hidden', !showAsModal || modalDismissed);
+          }
+          el.guiHeading.textContent = state.isLauncher
+            ? '설치 옵션 설정 (Windows Install.exe)'
+            : `설치 옵션 설정 (${state.os === 'macos' ? 'macOS' : 'Windows'} 로컬 에이전트 연결됨)`;
 
-        const isWin = state.os === 'windows';
-        el.optDesktopWrap.classList.toggle('hidden', !isWin);
-        el.optStartWrap.classList.toggle('hidden', !isWin);
-        el.optDesktop.checked = state.options.createDesktopShortcut;
-        el.optStart.checked = state.options.createStartMenuShortcut;
-        el.optLaunch.checked = state.options.launchAfterInstall;
+          const isWin = state.os === 'windows';
+          el.optDesktopWrap.classList.toggle('hidden', !isWin);
+          el.optStartWrap.classList.toggle('hidden', !isWin);
+          el.optDesktop.checked = state.options.createDesktopShortcut;
+          el.optStart.checked = state.options.createStartMenuShortcut;
+          el.optLaunch.checked = state.options.launchAfterInstall;
 
-        const supportedCount = getSupportedSelectedApps(state.manifest, state.os, state.selectedApps).length;
-        el.installStartBtn.disabled = state.phase === STATES.INSTALLING || supportedCount === 0;
-        el.installStartBtn.textContent = state.phase === STATES.INSTALLING ? '설치 진행 중...' : '설치 시작';
-        el.installRetryBtn.classList.toggle('hidden', state.phase !== STATES.INSTALL_ERROR);
+          const supportedCount = getSupportedSelectedApps(state.manifest, state.os, state.selectedApps).length;
+          el.installStartBtn.disabled = state.phase === STATES.INSTALLING || supportedCount === 0;
+          el.installStartBtn.textContent = state.phase === STATES.INSTALLING ? '설치 진행 중...' : '설치 시작';
+          el.installRetryBtn.classList.toggle('hidden', state.phase !== STATES.INSTALL_ERROR);
 
-        el.installBanner.classList.add('hidden');
-        el.installBanner.className = 'notice hidden';
-        if (state.phase === STATES.DONE) {
-          el.installBanner.className = 'notice notice-success';
-          el.installBanner.textContent = '설치가 완료되었습니다! 앱이 자동으로 실행됩니다.';
-        } else if (state.phase === STATES.INSTALL_ERROR && state.errorMessage) {
-          el.installBanner.className = 'notice notice-error';
-          el.installBanner.textContent = state.errorMessage;
-        }
+          el.installBanner.className = 'notice hidden';
+          if (state.phase === STATES.DONE) {
+            el.installBanner.className = 'notice notice-success';
+            el.installBanner.textContent = '설치가 완료되었습니다! 앱이 자동으로 실행됩니다.';
+          } else if (state.phase === STATES.INSTALL_ERROR && state.errorMessage) {
+            el.installBanner.className = 'notice notice-error';
+            el.installBanner.textContent = state.errorMessage;
+          }
 
-        if (state.progressLogs.length > 0) {
-          el.progressLog.classList.remove('hidden');
-          el.progressLog.textContent = state.progressLogs.join('\n');
-        } else {
-          el.progressLog.classList.add('hidden');
+          if (state.progressLogs.length > 0) {
+            el.progressLog.classList.remove('hidden');
+            el.progressLog.textContent = state.progressLogs.join('\n');
+          } else {
+            el.progressLog.classList.add('hidden');
+          }
         }
       }
 
-      // Direct download fallback list
-      el.fallbackList.innerHTML = '';
+      // Uninstall tab rendering
+      if (isUninstall && el.uninstallStep1Card && el.uninstallStep2Card) {
+        const isAndroid = state.os === 'android';
+        if (el.uninstallAndroidNotice) el.uninstallAndroidNotice.classList.toggle('hidden', !isAndroid);
+        el.uninstallStep1Card.classList.toggle('hidden', isAndroid || state.uninstall.step !== 1);
+        el.uninstallStep2Card.classList.toggle('hidden', isAndroid || state.uninstall.step !== 2);
+
+        if (!isAndroid) {
+          const supportedSelected = getSupportedSelectedApps(state.manifest, state.os, state.selectedApps);
+          const step1Targets = buildUninstallTargets(state.os, supportedSelected, false);
+          renderTargetList(el.uninstallPreviewList, step1Targets);
+          if (el.uninstallNextBtn) {
+            el.uninstallNextBtn.disabled = supportedSelected.length === 0;
+          }
+
+          if (el.optPurgeData) {
+            el.optPurgeData.checked = state.uninstall.purgeData;
+            el.optPurgeData.disabled = state.uninstall.busy;
+          }
+
+          const step2Targets = buildUninstallTargets(state.os, supportedSelected, state.uninstall.purgeData);
+          renderTargetList(el.uninstallConfirmList, step2Targets);
+
+          const hasBridge = Boolean(state.bridgeConnected);
+          if (el.uninstallBridgeBox) el.uninstallBridgeBox.classList.toggle('hidden', !hasBridge);
+          if (el.uninstallCliBox) el.uninstallCliBox.classList.toggle('hidden', hasBridge);
+
+          if (hasBridge) {
+            if (el.uninstallConfirmCheck) {
+              el.uninstallConfirmCheck.checked = state.uninstall.confirmChecked;
+              el.uninstallConfirmCheck.disabled = state.uninstall.busy;
+            }
+            if (el.uninstallConfirmInput && el.uninstallConfirmInput.value !== state.uninstall.confirmText) {
+              el.uninstallConfirmInput.value = state.uninstall.confirmText;
+            }
+            if (el.uninstallConfirmInput) {
+              el.uninstallConfirmInput.disabled = state.uninstall.busy;
+            }
+            if (el.uninstallDryrunBtn) {
+              el.uninstallDryrunBtn.disabled = state.uninstall.busy || supportedSelected.length === 0;
+            }
+            if (el.uninstallExecBtn) {
+              el.uninstallExecBtn.disabled = !canExecuteUninstall(state.uninstall, supportedSelected);
+              el.uninstallExecBtn.textContent = state.uninstall.busy ? '제거 진행 중...' : '제거 실행';
+            }
+            if (el.uninstallBanner) {
+              el.uninstallBanner.className = 'notice hidden';
+              if (state.uninstall.errorMessage) {
+                el.uninstallBanner.className = 'notice notice-error';
+                el.uninstallBanner.textContent = state.uninstall.errorMessage;
+              } else if (state.uninstall.bannerMessage) {
+                el.uninstallBanner.className = 'notice notice-success';
+                el.uninstallBanner.textContent = state.uninstall.bannerMessage;
+              }
+            }
+            if (el.uninstallProgressLog) {
+              if (state.uninstall.progressLogs.length > 0) {
+                el.uninstallProgressLog.classList.remove('hidden');
+                el.uninstallProgressLog.textContent = state.uninstall.progressLogs.join('\n');
+              } else {
+                el.uninstallProgressLog.classList.add('hidden');
+              }
+            }
+          } else {
+            const cliSet = state.os === 'macos' ? UNINSTALL_CLI.macos : UNINSTALL_CLI.windows;
+            if (el.uninstallCliCmd) el.uninstallCliCmd.textContent = cliSet.base;
+            if (el.uninstallCliDryrunCmd) el.uninstallCliDryrunCmd.textContent = cliSet.dryRun;
+            if (el.uninstallCliPurgeCmd) el.uninstallCliPurgeCmd.textContent = cliSet.purgeData;
+          }
+        }
+      }
+
+      // Direct download fallback list (DOM nodes only)
+      clearChildren(el.fallbackList);
       const fallbacks = getFallbackDownloads(state.manifest, state.os, state.selectedApps);
       for (const item of fallbacks) {
         const row = document.createElement('div');
@@ -926,28 +1383,71 @@
       }
     }
 
-    // Bind static controls
+    // Mode tabs click + keyboard navigation (ArrowLeft / ArrowRight / Home / End)
+    const modeTabList = Array.from(el.modeTabs || []);
+    modeTabList.forEach((btn, idx) => {
+      btn.addEventListener('click', () => controller.selectTab(btn.dataset.modeTab));
+      btn.addEventListener('keydown', (e) => {
+        let nextIdx = null;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % modeTabList.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + modeTabList.length) % modeTabList.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = modeTabList.length - 1;
+        if (nextIdx !== null) {
+          e.preventDefault();
+          const target = modeTabList[nextIdx];
+          target.focus();
+          controller.selectTab(target.dataset.modeTab);
+        }
+      });
+    });
+
     el.osTabs.forEach((btn) => {
       btn.addEventListener('click', () => controller.selectOs(btn.dataset.osTab));
     });
 
-    el.cmdCopyBtn.addEventListener('click', async () => {
-      const cmd = el.cmdCode.textContent || '';
-      try {
-        await navigator.clipboard.writeText(cmd);
-        const orig = el.cmdCopyBtn.textContent;
-        el.cmdCopyBtn.textContent = '복사됨 ✓';
-        setTimeout(() => { el.cmdCopyBtn.textContent = orig; }, 1800);
-      } catch (_) {
-        el.cmdCopyBtn.textContent = '직접 복사해 주세요';
-      }
-    });
+    el.cmdCopyBtn.addEventListener('click', () => copyCommandWithFeedback(el.cmdCode, el.cmdCopyBtn));
+    if (el.uninstallCliCopyBtn) {
+      el.uninstallCliCopyBtn.addEventListener('click', () => copyCommandWithFeedback(el.uninstallCliCmd, el.uninstallCliCopyBtn));
+    }
+    if (el.uninstallCliDryrunCopyBtn) {
+      el.uninstallCliDryrunCopyBtn.addEventListener('click', () => copyCommandWithFeedback(el.uninstallCliDryrunCmd, el.uninstallCliDryrunCopyBtn));
+    }
+    if (el.uninstallCliPurgeCopyBtn) {
+      el.uninstallCliPurgeCopyBtn.addEventListener('click', () => copyCommandWithFeedback(el.uninstallCliPurgeCmd, el.uninstallCliPurgeCopyBtn));
+    }
 
     el.optDesktop.addEventListener('change', () => controller.setOption('createDesktopShortcut', el.optDesktop.checked));
     el.optStart.addEventListener('change', () => controller.setOption('createStartMenuShortcut', el.optStart.checked));
     el.optLaunch.addEventListener('change', () => controller.setOption('launchAfterInstall', el.optLaunch.checked));
     el.installStartBtn.addEventListener('click', () => controller.startInstall());
     el.installRetryBtn.addEventListener('click', () => controller.retryAfterError());
+
+    if (el.uninstallNextBtn) {
+      el.uninstallNextBtn.addEventListener('click', () => controller.setUninstallStep(2));
+    }
+    if (el.uninstallBackBtn) {
+      el.uninstallBackBtn.addEventListener('click', () => controller.setUninstallStep(1));
+    }
+    if (el.uninstallCliBackBtn) {
+      el.uninstallCliBackBtn.addEventListener('click', () => controller.setUninstallStep(1));
+    }
+    if (el.optPurgeData) {
+      el.optPurgeData.addEventListener('change', () => controller.setUninstallPurgeData(el.optPurgeData.checked));
+    }
+    if (el.uninstallConfirmCheck) {
+      el.uninstallConfirmCheck.addEventListener('change', () => controller.setUninstallConfirmChecked(el.uninstallConfirmCheck.checked));
+    }
+    if (el.uninstallConfirmInput) {
+      el.uninstallConfirmInput.addEventListener('input', () => controller.setUninstallConfirmText(el.uninstallConfirmInput.value));
+    }
+    if (el.uninstallDryrunBtn) {
+      el.uninstallDryrunBtn.addEventListener('click', () => controller.startUninstall({ dryRun: true }));
+    }
+    if (el.uninstallExecBtn) {
+      el.uninstallExecBtn.addEventListener('click', () => controller.startUninstall({ dryRun: false }));
+    }
+
     if (el.guiModalCloseBtn) {
       el.guiModalCloseBtn.addEventListener('click', () => {
         modalDismissed = true;
@@ -978,11 +1478,17 @@
   return {
     STATES,
     DEFAULT_BRIDGE_URL,
+    UNINSTALL_CLI,
+    createInitialState,
     formatOsLabel,
     formatUnsupportedAppMessage,
     resolveInstallerTitle,
     validateManifest,
     buildInstallPayload,
+    buildUninstallTargets,
+    buildUninstallPayload,
+    isValidConfirmText,
+    canExecuteUninstall,
     getFallbackDownloads,
     createInstallerController,
     mountDom,

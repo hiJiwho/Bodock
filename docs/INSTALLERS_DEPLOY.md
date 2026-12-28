@@ -91,6 +91,38 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
        ]
      }
      ```
+4. **`GET /progress`** → `200 OK` (Windows `install.ps1` · macOS `install.sh` 공통)
+   - 설치 또는 제거가 진행 중일 때 스레드 세이프한 실시간 진행 상태를 반환합니다.
+   ```json
+   {
+     "status": "ok",
+     "os": "windows",
+     "version": "1.0.0",
+     "progress": {
+       "phase": "uninstalling",
+       "appId": "bodock",
+       "step": "removing-app",
+       "percent": 65,
+       "message": "Bodock 앱 폴더 제거 중...",
+       "updatedAt": 1798441200
+     }
+   }
+   ```
+   - 제거 단계(`step`): `stopping` → `removing-shortcuts` → `removing-app` → `removing-data` → `done`
+5. **`POST /uninstall`** → `200 OK` (`Host`/`Origin`/동의 가드는 `POST /install`과 동일)
+   - 요청 예시 (`apps`는 문자열 배열 `["bodock"]` 또는 객체 배열 `[{"id":"bodock"}]` 모두 허용, `purgeData` 기본 `false`, `dryRun` 기본 `false`):
+     ```json
+     {
+       "apps": ["bodock"],
+       "purgeData": false,
+       "dryRun": false
+     }
+     ```
+   - `dryRun: true`인 경우 실제 파일 삭제나 프로세스 종료 없이 삭제 예정 항목만 반환하며 로컬 에이전트는 종료하지 않습니다.
+   - `dryRun: false`로 정상 완료되면 로컬 에이전트가 자동 종료됩니다.
+   - 독립 CLI 언인스톨러:
+     - Windows: `irm https://install.753210.xyz/uninstall.ps1 | iex` (`-App`, `-PurgeData`, `-DryRun`, `-Yes`, `-Json`)
+     - macOS/Linux: `curl -fsSL https://install.753210.xyz/uninstall.sh | bash` (`--app`, `--purge-data`, `--dry-run`, `--yes`, `--json`)
 
 ---
 

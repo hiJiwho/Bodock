@@ -6,9 +6,13 @@
     "bridgeUrl": "http://127.0.0.1:54321",
     "windowsScriptUrl": "https://install.753210.xyz/install.ps1",
     "macosScriptUrl": "https://install.753210.xyz/install.sh",
+    "windowsUninstallScriptUrl": "https://install.753210.xyz/uninstall.ps1",
+    "macosUninstallScriptUrl": "https://install.753210.xyz/uninstall.sh",
     "windowsLauncherUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/BoDock-Install.exe",
     "windowsCommand": "irm https://install.753210.xyz/install.ps1 | iex",
     "macosCommand": "curl -fsSL https://install.753210.xyz/install.sh | bash",
+    "windowsUninstallCommand": "irm https://install.753210.xyz/uninstall.ps1 | iex",
+    "macosUninstallCommand": "curl -fsSL https://install.753210.xyz/uninstall.sh | bash",
     "windowsBodockLauncherUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/BoDock-Install.exe",
     "windowsCodockLauncherUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/Codock-Install.exe"
   },

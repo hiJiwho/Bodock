@@ -32,6 +32,52 @@ $AppCatalog = @{
     }
 }
 
+$ProgressState = [hashtable]::Synchronized(@{
+    phase     = 'idle'
+    appId     = $null
+    step      = $null
+    percent   = 0
+    message   = ''
+    updatedAt = $null
+})
+
+$OperationState = [hashtable]::Synchronized(@{
+    active     = $false
+    shouldExit = $false
+})
+
+function Set-BridgeProgress {
+    param(
+        [Parameter(Mandatory)][string]$Phase,
+        [string]$Message = '',
+        [string]$AppId = $null,
+        [string]$Step = $null,
+        [int]$Percent = -1
+    )
+    $ProgressState['phase'] = $Phase
+    if ($null -ne $AppId) { $ProgressState['appId'] = $AppId }
+    if ($null -ne $Step) { $ProgressState['step'] = $Step }
+    if ($Percent -ge 0) {
+        $clamped = [Math]::Max(0, [Math]::Min(100, $Percent))
+        $ProgressState['percent'] = $clamped
+    }
+    if (-not [string]::IsNullOrEmpty($Message)) {
+        $ProgressState['message'] = $Message
+    }
+    $ProgressState['updatedAt'] = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+}
+
+function Get-BridgeProgress {
+    return @{
+        phase     = $ProgressState['phase']
+        appId     = $ProgressState['appId']
+        step      = $ProgressState['step']
+        percent   = $ProgressState['percent']
+        message   = $ProgressState['message']
+        updatedAt = $ProgressState['updatedAt']
+    }
+}
+
 try {
     [Net.ServicePointManager]::SecurityProtocol = `
         [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -483,8 +529,10 @@ function Install-SingleApp {
 
     try {
         $zipPath = Join-Path $tempRoot ($AppId + '.zip')
+        Set-BridgeProgress -Phase 'installing' -Message ("{0}: Downloading..." -f $meta.DisplayName) -AppId $AppId -Step 'download' -Percent 10
         Write-AgentLog -Level 'INFO' -Message ("Downloading {0} from {1}" -f $meta.DisplayName, $DownloadUrl)
         Invoke-VerifiedDownload -Url $DownloadUrl -DestinationPath $zipPath
+        Set-BridgeProgress -Phase 'installing' -Message ("{0}: Verifying archive..." -f $meta.DisplayName) -AppId $AppId -Step 'verify' -Percent 50
         if (-not [string]::IsNullOrWhiteSpace($ExpectedSha256)) {
             $normExpected = $ExpectedSha256.Trim().ToLowerInvariant()
             if ($normExpected -notmatch '^[0-9a-f]{64}$') {
@@ -504,8 +552,10 @@ function Install-SingleApp {
         $backupDir = $installDir + '.bak.' + ([Guid]::NewGuid().ToString('N'))
         $hadExisting = Test-Path -LiteralPath $installDir
         try {
+            Set-BridgeProgress -Phase 'installing' -Message ("{0}: Extracting archive..." -f $meta.DisplayName) -AppId $AppId -Step 'extract' -Percent 65
             Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to staging dir before swapping into {1}" -f $meta.DisplayName, $installDir)
             Expand-ZipSafe -ZipPath $zipPath -TargetDir $stageDir
+            Set-BridgeProgress -Phase 'installing' -Message ("{0}: Installing..." -f $meta.DisplayName) -AppId $AppId -Step 'install' -Percent 80
             # R44: Validate staged payload contains a valid executable BEFORE swapping/deleting backup.
             $null = Find-AppExecutable -InstallDir $stageDir -ExeNames $meta.ExeNames
             if ($hadExisting) {
@@ -571,6 +621,7 @@ function Install-SingleApp {
             $launched = $true
         }
 
+        Set-BridgeProgress -Phase 'done' -Message ("{0}: Installed" -f $meta.DisplayName) -AppId $AppId -Step 'done' -Percent 100
         Write-AgentLog -Level 'OK' -Message ("Installed {0} successfully." -f $meta.DisplayName)
         return @{
             id                = $AppId
@@ -586,6 +637,142 @@ function Install-SingleApp {
         if (Test-Path -LiteralPath $tempRoot) {
             Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
         }
+    }
+}
+
+
+function Uninstall-SingleApp {
+    param(
+        [Parameter(Mandatory)][string]$AppId,
+        [bool]$PurgeData = $false,
+        [bool]$DryRun = $false
+    )
+    $meta = $AppCatalog[$AppId]
+    $programsRoot = Join-Path $env:LOCALAPPDATA 'Programs'
+    $installDir = Join-Path $programsRoot $meta.InstallDir
+    $desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
+    $startDir = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'
+
+    $procNames = if ($AppId -eq 'bodock') {
+        @('launcher3_app', 'Bo-dock', 'bodock', 'bodock_class', 'bodock_cef_helper')
+    } else {
+        @('Codock Studio', 'Codock', 'codock')
+    }
+    $shortcutNames = if ($AppId -eq 'bodock') {
+        @('Bodock.lnk', 'Bo-dock.lnk', 'Bo-dock (Legacy).lnk')
+    } else {
+        @('Codock Studio.lnk', 'Codock.lnk')
+    }
+    $dataDirs = if ($AppId -eq 'bodock') {
+        @(
+            (Join-Path $env:LOCALAPPDATA 'Bodock'),
+            (Join-Path $env:LOCALAPPDATA 'Bo-dock'),
+            (Join-Path $env:APPDATA 'Bo-dock'),
+            (Join-Path $env:APPDATA 'bodock')
+        )
+    } else {
+        @(
+            (Join-Path $env:APPDATA 'Codock Studio'),
+            (Join-Path $env:APPDATA 'codock-studio'),
+            (Join-Path $env:LOCALAPPDATA 'Codock Studio')
+        )
+    }
+
+    $processes = New-Object System.Collections.ArrayList
+    $removed = New-Object System.Collections.ArrayList
+    $skipped = New-Object System.Collections.ArrayList
+    $failed = New-Object System.Collections.ArrayList
+
+    Set-BridgeProgress -Phase 'uninstalling' -Message ("{0}: Stopping running processes..." -f $meta.DisplayName) -AppId $AppId -Step 'stopping' -Percent 15
+    if (Test-Path -LiteralPath $installDir) {
+        $normRoot = ([System.IO.Path]::GetFullPath($installDir)).TrimEnd('\') + '\'
+        foreach ($pName in $procNames) {
+            foreach ($proc in @(Get-Process -Name $pName -ErrorAction SilentlyContinue)) {
+                try {
+                    $exePath = $proc.MainModule.FileName
+                    if ($exePath -and $exePath.StartsWith($normRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        if ($DryRun) {
+                            [void]$processes.Add(@{ id = $proc.Id; name = $proc.ProcessName; path = $exePath; action = 'dry-run'; status = 'would_stop' })
+                        } else {
+                            if (-not $proc.HasExited) {
+                                try { if ($proc.CloseMainWindow()) { $null = $proc.WaitForExit(3000) } } catch {}
+                            }
+                            if (-not $proc.HasExited) {
+                                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                                $null = $proc.WaitForExit(2000)
+                            }
+                            [void]$processes.Add(@{ id = $proc.Id; name = $proc.ProcessName; path = $exePath; action = 'stopped'; status = 'ok' })
+                        }
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    $removeTarget = {
+        param([string]$Category, [string]$TargetPath)
+        if (-not (Test-Path -LiteralPath $TargetPath)) {
+            [void]$skipped.Add(@{ category = $Category; path = $TargetPath; reason = 'not_found' })
+            return
+        }
+        if ($DryRun) {
+            [void]$removed.Add(@{ category = $Category; path = $TargetPath; action = 'dry-run' })
+            return
+        }
+        try {
+            Remove-Item -LiteralPath $TargetPath -Recurse -Force -ErrorAction Stop
+            [void]$removed.Add(@{ category = $Category; path = $TargetPath; action = 'removed' })
+        } catch {
+            [void]$failed.Add(@{ category = $Category; path = $TargetPath; error = $_.Exception.Message })
+        }
+    }
+
+    Set-BridgeProgress -Phase 'uninstalling' -Message ("{0}: Removing shortcuts..." -f $meta.DisplayName) -AppId $AppId -Step 'removing-shortcuts' -Percent 35
+    foreach ($lnk in $shortcutNames) {
+        & $removeTarget 'shortcut' (Join-Path $desktopDir $lnk)
+        & $removeTarget 'shortcut' (Join-Path $startDir $lnk)
+    }
+
+    Set-BridgeProgress -Phase 'uninstalling' -Message ("{0}: Removing app directory..." -f $meta.DisplayName) -AppId $AppId -Step 'removing-app' -Percent 65
+    & $removeTarget 'app' $installDir
+
+    # Check HKCU Uninstall registry entries
+    $regRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (Test-Path -LiteralPath $regRoot) {
+        $regPatterns = if ($AppId -eq 'bodock') { @('Bo-dock', 'Bodock') } else { @('Codock Studio', 'Codock') }
+        foreach ($sub in @(Get-ChildItem -LiteralPath $regRoot -ErrorAction SilentlyContinue)) {
+            try {
+                $props = Get-ItemProperty -LiteralPath $sub.PSPath -ErrorAction SilentlyContinue
+                $disp = if ($null -ne $props -and $null -ne $props.PSObject.Properties['DisplayName']) { [string]$props.DisplayName } else { '' }
+                foreach ($pat in $regPatterns) {
+                    if (($disp -and $disp.IndexOf($pat, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+                        ($sub.PSChildName -and $sub.PSChildName.IndexOf($pat, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+                        & $removeTarget 'registry' $sub.PSPath
+                        break
+                    }
+                }
+            } catch {}
+        }
+    }
+
+    Set-BridgeProgress -Phase 'uninstalling' -Message ($(if ($PurgeData) { "{0}: Removing user data..." } else { "{0}: Preserving user data" }) -f $meta.DisplayName) -AppId $AppId -Step 'removing-data' -Percent 85
+    if ($PurgeData) {
+        foreach ($d in $dataDirs) {
+            & $removeTarget 'data' $d
+        }
+        & $removeTarget 'bridge-config' (Join-Path $env:LOCALAPPDATA 'Bo-dock-Installer')
+    }
+
+    $statusStr = if ($failed.Count -gt 0) { 'partial_error' } elseif ($DryRun) { 'dry-run' } else { 'uninstalled' }
+    return @{
+        id        = $AppId
+        status    = $statusStr
+        purgeData = [bool]$PurgeData
+        dryRun    = [bool]$DryRun
+        processes = @($processes)
+        removed   = @($removed)
+        skipped   = @($skipped)
+        failed    = @($failed)
     }
 }
 
@@ -608,6 +795,7 @@ $async = $null
 
 try {
     while (-not $shouldExit -and $listener.IsListening) {
+        if ($OperationState['shouldExit']) { $shouldExit = $true; break }
         if ([DateTime]::UtcNow -gt $deadline) {
             Write-AgentLog -Level 'WARN' -Message 'Idle timeout reached. Exiting cleanly.'
             break
@@ -677,6 +865,195 @@ try {
                 version = $AgentVersion
                 consent = 'granted'
             }
+            continue
+        }
+
+        if ($method -eq 'GET' -and $path -eq '/progress') {
+            $deadline = [DateTime]::UtcNow.AddSeconds($IdleTimeoutSeconds)
+            Send-JsonResponse -Response $response -StatusCode 200 -AllowedOrigin $allowedOrigin -Payload @{
+                status   = 'ok'
+                os       = 'windows'
+                version  = $AgentVersion
+                progress = (Get-BridgeProgress)
+            }
+            continue
+        }
+
+        if ($method -eq 'POST' -and $path -eq '/uninstall') {
+            if ([string]::IsNullOrEmpty($allowedOrigin) -and (-not [string]::IsNullOrWhiteSpace($rawOrigin))) {
+                Send-JsonResponse -Response $response -StatusCode 403 -Payload @{
+                    status  = 'error'
+                    error   = 'forbidden_origin'
+                    message = 'Origin is not allowed.'
+                }
+                continue
+            }
+            if (-not [string]::IsNullOrEmpty($allowedOrigin) -and (-not (Confirm-OriginConsent -Origin $allowedOrigin))) {
+                Send-JsonResponse -Response $response -StatusCode 403 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'origin_denied'
+                    message = 'User denied local installer bridge consent for this origin.'
+                }
+                continue
+            }
+            if ($request.ContentLength64 -le 0 -or $request.ContentLength64 -gt $MaxRequestBytes) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'invalid_request'
+                    message = 'Request body size is out of bounds.'
+                }
+                continue
+            }
+
+            $rawBody = ''
+            $reader = [System.IO.StreamReader]::new($request.InputStream, $Utf8NoBom, $false)
+            try { $rawBody = $reader.ReadToEnd() } finally { $reader.Dispose() }
+
+            $payload = $null
+            try {
+                $payload = ConvertFrom-Json -InputObject $rawBody
+            } catch {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'invalid_json'
+                    message = 'Failed to parse JSON body.'
+                }
+                continue
+            }
+
+            if ($null -eq $payload -or $null -eq $payload.PSObject.Properties['apps']) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = 'Missing apps array in request body.'
+                }
+                continue
+            }
+
+            $appsRaw = @($payload.apps)
+            if ($appsRaw.Count -eq 0) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = 'At least one app must be selected.'
+                }
+                continue
+            }
+
+            $purgeData = $false
+            if ($null -ne $payload.PSObject.Properties['purgeData']) {
+                $purgeData = [bool]$payload.purgeData
+            }
+            $dryRun = $false
+            if ($null -ne $payload.PSObject.Properties['dryRun']) {
+                $dryRun = [bool]$payload.dryRun
+            }
+
+            $validatedIds = New-Object System.Collections.ArrayList
+            $seenIds = @{}
+            $validationError = $null
+            foreach ($item in $appsRaw) {
+                $rawId = ''
+                if ($item -is [string]) {
+                    $rawId = $item
+                } elseif ($null -ne $item -and $null -ne $item.PSObject.Properties['id']) {
+                    $rawId = [string]$item.id
+                } elseif ($null -ne $item -and $null -ne $item.PSObject.Properties['app']) {
+                    $rawId = [string]$item.app
+                } else {
+                    $validationError = 'Each app entry must be a string or an object with id.'
+                    break
+                }
+                $appId = $rawId.Trim().ToLowerInvariant()
+                if (-not $AppCatalog.ContainsKey($appId)) {
+                    $validationError = ("Unsupported app id: " + $appId)
+                    break
+                }
+                if ($seenIds.ContainsKey($appId)) {
+                    $validationError = ("Duplicate app id: " + $appId)
+                    break
+                }
+                $seenIds[$appId] = $true
+                [void]$validatedIds.Add($appId)
+            }
+
+            if ($null -ne $validationError) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = $validationError
+                }
+                continue
+            }
+
+            if ($OperationState['active']) {
+                Send-JsonResponse -Response $response -StatusCode 409 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'operation_in_progress'
+                    message = 'Another install/uninstall operation is already running.'
+                }
+                continue
+            }
+
+            $OperationState['active'] = $true
+            $deadline = [DateTime]::UtcNow.AddSeconds($IdleTimeoutSeconds)
+            Set-BridgeProgress -Phase 'uninstalling' -Message 'Preparing uninstall...' -AppId $validatedIds[0] -Step 'stopping' -Percent 5
+
+            # Execute uninstall in a background PowerShell runspace so GET /progress stays responsive
+            $worker = [PowerShell]::Create()
+            $uninstallScriptText = (Get-Command Uninstall-SingleApp).ScriptBlock.ToString()
+            $setProgScriptText = (Get-Command Set-BridgeProgress).ScriptBlock.ToString()
+            $sendJsonScriptText = (Get-Command Send-JsonResponse).ScriptBlock.ToString()
+            $setCorsScriptText = (Get-Command Set-CorsHeaders).ScriptBlock.ToString()
+            $writeLogScriptText = (Get-Command Write-AgentLog).ScriptBlock.ToString()
+            [void]$worker.AddScript({
+                param($AppIds, $PurgeDataFlag, $DryRunFlag, $Resp, $Origin, $Ver, $Catalog, $ProgState, $OpState, $Encoding, $FnUninstall, $FnSetProg, $FnSendJson, $FnSetCors, $FnLog)
+                $ProgressState = $ProgState
+                $OperationState = $OpState
+                $AppCatalog = $Catalog
+                $Utf8NoBom = $Encoding
+                Invoke-Expression ("function Write-AgentLog { " + $FnLog + " }")
+                Invoke-Expression ("function Set-CorsHeaders { " + $FnSetCors + " }")
+                Invoke-Expression ("function Send-JsonResponse { " + $FnSendJson + " }")
+                Invoke-Expression ("function Set-BridgeProgress { " + $FnSetProg + " }")
+                Invoke-Expression ("function Uninstall-SingleApp { " + $FnUninstall + " }")
+
+                $results = New-Object System.Collections.ArrayList
+                $hasFailure = $false
+                try {
+                    foreach ($aid in $AppIds) {
+                        $resItem = Uninstall-SingleApp -AppId $aid -PurgeData $PurgeDataFlag -DryRun $DryRunFlag
+                        if ($resItem.failed.Count -gt 0) { $hasFailure = $true }
+                        [void]$results.Add($resItem)
+                    }
+                    Set-BridgeProgress -Phase 'done' -Message $(if ($DryRunFlag) { 'Uninstall dry-run complete' } else { 'Uninstall complete' }) -AppId $AppIds[-1] -Step 'done' -Percent 100
+                    $code = if ($hasFailure) { 500 } else { 200 }
+                    Send-JsonResponse -Response $Resp -StatusCode $code -AllowedOrigin $Origin -Payload @{
+                        status    = if ($hasFailure) { 'partial_error' } else { 'ok' }
+                        os        = 'windows'
+                        version   = $Ver
+                        purgeData = [bool]$PurgeDataFlag
+                        dryRun    = [bool]$DryRunFlag
+                        results   = @($results)
+                    }
+                    if (-not $DryRunFlag -and -not $hasFailure) {
+                        $OpState['shouldExit'] = $true
+                    }
+                } catch {
+                    Set-BridgeProgress -Phase 'error' -Message $_.Exception.Message -Step 'error'
+                    Send-JsonResponse -Response $Resp -StatusCode 500 -AllowedOrigin $Origin -Payload @{
+                        status  = 'error'
+                        os      = 'windows'
+                        version = $Ver
+                        error   = 'uninstall_failed'
+                        message = $_.Exception.Message
+                        results = @($results)
+                    }
+                } finally {
+                    $OpState['active'] = $false
+                }
+            }).AddArgument(@($validatedIds)).AddArgument($purgeData).AddArgument($dryRun).AddArgument($response).AddArgument($allowedOrigin).AddArgument($AgentVersion).AddArgument($AppCatalog).AddArgument($ProgressState).AddArgument($OperationState).AddArgument($Utf8NoBom).AddArgument($uninstallScriptText).AddArgument($setProgScriptText).AddArgument($sendJsonScriptText).AddArgument($setCorsScriptText).AddArgument($writeLogScriptText)
+            $null = $worker.BeginInvoke()
             continue
         }
 

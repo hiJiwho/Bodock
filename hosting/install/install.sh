@@ -601,6 +601,172 @@ def run_install_pipeline(
     }
 
 
+
+
+def _uninstall_target_paths(app_id: str, *, purge_data: bool) -> dict[str, list[Path]]:
+    dest_override = os.environ.get("INSTALL_SH_DEST_DIR", "").strip()
+    root_prefix = os.environ.get("UNINSTALL_SH_ROOT", "").strip().rstrip("/")
+    home_override = os.environ.get("UNINSTALL_SH_HOME", "").strip()
+    user_home = Path(home_override).expanduser() if home_override else Path.home()
+
+    bundle_name = "Bo-dock.app" if app_id == "bodock" else "Codock Studio.app"
+    app_paths: list[Path] = []
+    if dest_override:
+        app_paths.append(Path(dest_override).expanduser() / bundle_name)
+    else:
+        app_paths.append(Path(f"{root_prefix}/Applications") / bundle_name if root_prefix else Path("/Applications") / bundle_name)
+        app_paths.append(user_home / "Applications" / bundle_name)
+
+    data_paths: list[Path] = []
+    if purge_data:
+        if app_id == "bodock":
+            data_paths.extend([
+                user_home / "Library" / "Application Support" / "Bodock",
+                user_home / "Library" / "Caches" / "Bodock",
+                user_home / ".cache" / "bodock",
+                user_home / "Library" / "Application Support" / "Bo-dock",
+                user_home / ".config" / "bodock",
+            ])
+        elif app_id == "codock":
+            data_paths.extend([
+                user_home / "Library" / "Application Support" / "Codock Studio",
+                user_home / "Library" / "Caches" / "Codock Studio",
+                user_home / ".config" / "Codock Studio",
+            ])
+        data_paths.append(user_home / ".config" / "bodock-installer")
+
+    return {"apps": app_paths, "data": data_paths}
+
+
+def _stop_bundle_processes(app_paths: list[Path], *, dry_run: bool) -> list[dict]:
+    stopped: list[dict] = []
+    if os.environ.get("UNINSTALL_SH_SKIP_PROCS") == "1":
+        return stopped
+    pgrep = shutil.which("pgrep")
+    if not pgrep:
+        return stopped
+    my_pid = os.getpid()
+    parent_pid = os.getppid()
+    seen_pids: set[int] = set()
+    for bundle in app_paths:
+        if not bundle.exists():
+            continue
+        res = subprocess.run([pgrep, "-f", "--", str(bundle)], capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            continue
+        for line in (res.stdout or "").splitlines():
+            line = line.strip()
+            if not line.isdigit():
+                continue
+            pid = int(line)
+            if pid in (my_pid, parent_pid) or pid in seen_pids:
+                continue
+            seen_pids.add(pid)
+            if dry_run:
+                stopped.append({"pid": pid, "path": str(bundle), "action": "dry-run", "status": "would_stop"})
+                continue
+            try:
+                os.kill(pid, 15)  # SIGTERM
+                for _ in range(6):
+                    time.sleep(0.5)
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        break
+                try:
+                    os.kill(pid, 0)
+                    os.kill(pid, 9)  # SIGKILL
+                except ProcessLookupError:
+                    pass
+                stopped.append({"pid": pid, "path": str(bundle), "action": "stopped", "status": "ok"})
+            except Exception as exc:
+                stopped.append({"pid": pid, "path": str(bundle), "action": "stop_failed", "status": "failed", "error": str(exc)})
+    return stopped
+
+
+def _path_size_bytes(target: Path) -> int:
+    if not target.exists() and not target.is_symlink():
+        return 0
+    if target.is_symlink():
+        return 0
+    if target.is_file():
+        try:
+            return target.stat().st_size
+        except OSError:
+            return 0
+    total = 0
+    for root, _dirs, files in os.walk(target):
+        for fn in files:
+            try:
+                total += (Path(root) / fn).lstat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def run_uninstall_pipeline(
+    app_id: str,
+    *,
+    purge_data: bool = False,
+    dry_run: bool = False,
+) -> dict:
+    clean_id = validate_app_id(app_id)
+    targets = _uninstall_target_paths(clean_id, purge_data=purge_data)
+
+    set_progress("uninstalling", f"{clean_id} 실행 중인 프로세스 확인 중...", app_id=clean_id, step="stopping", percent=15)
+    processes = _stop_bundle_processes(targets["apps"], dry_run=dry_run)
+
+    set_progress("uninstalling", f"{clean_id} 바로가기 확인 중...", app_id=clean_id, step="removing-shortcuts", percent=35)
+
+    removed: list[dict] = []
+    skipped: list[dict] = []
+    failed: list[dict] = []
+
+    def _handle_path(p: Path, category: str) -> None:
+        if not p.exists() and not p.is_symlink():
+            skipped.append({"category": category, "path": str(p), "reason": "not_found"})
+            return
+        sz = _path_size_bytes(p)
+        if dry_run:
+            removed.append({"category": category, "path": str(p), "sizeBytes": sz, "action": "dry-run"})
+            return
+        try:
+            if p.is_symlink() or p.is_file():
+                p.unlink()
+            else:
+                shutil.rmtree(p)
+            removed.append({"category": category, "path": str(p), "sizeBytes": sz, "action": "removed"})
+        except Exception as exc:
+            failed.append({"category": category, "path": str(p), "error": str(exc)})
+
+    set_progress("uninstalling", f"{clean_id} 앱 번들 제거 중...", app_id=clean_id, step="removing-app", percent=65)
+    for app_path in targets["apps"]:
+        _handle_path(app_path, "app")
+
+    set_progress(
+        "uninstalling",
+        f"{clean_id} 사용자 데이터 정리 중..." if purge_data else f"{clean_id} 사용자 데이터 보존 확인 완료",
+        app_id=clean_id,
+        step="removing-data",
+        percent=85,
+    )
+    if purge_data:
+        for data_path in targets["data"]:
+            _handle_path(data_path, "data")
+
+    status = "partial_error" if failed else ("dry-run" if dry_run else "uninstalled")
+    return {
+        "id": clean_id,
+        "status": status,
+        "purgeData": bool(purge_data),
+        "dryRun": bool(dry_run),
+        "processes": processes,
+        "removed": removed,
+        "skipped": skipped,
+        "failed": failed,
+    }
+
+
 def load_apps_manifest(source: str) -> dict:
     parsed = urllib.parse.urlparse(source)
     if parsed.scheme in ("http", "https"):
@@ -726,9 +892,122 @@ def make_handler(bound_port: int):
                 return
             self._send_json(404, {"status": "error", "error": "not_found", "message": "Endpoint not found."}, allowed_origin)
 
+        def _handle_uninstall_post(self, allowed_origin: str | None) -> None:
+            if allowed_origin and not confirm_origin_consent(allowed_origin):
+                self._send_json(
+                    403,
+                    {
+                        "status": "error",
+                        "error": "origin_denied",
+                        "message": "User denied local installer bridge consent for this origin.",
+                    },
+                    allowed_origin,
+                )
+                return
+
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(400, {"status": "error", "error": "invalid_request", "message": "Invalid Content-Length."}, allowed_origin)
+                return
+
+            if length <= 0 or length > MAX_REQUEST_BYTES:
+                self._send_json(400, {"status": "error", "error": "invalid_request", "message": "Request body size out of bounds."}, allowed_origin)
+                return
+
+            try:
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send_json(400, {"status": "error", "error": "invalid_json", "message": "Invalid JSON body."}, allowed_origin)
+                return
+
+            if not isinstance(payload, dict):
+                self._send_json(400, {"status": "error", "error": "validation_failed", "message": "JSON root must be an object."}, allowed_origin)
+                return
+
+            raw_apps = payload.get("apps")
+            if not isinstance(raw_apps, list) or len(raw_apps) == 0:
+                self._send_json(400, {"status": "error", "error": "validation_failed", "message": "Missing apps array."}, allowed_origin)
+                return
+
+            purge_data = bool(payload.get("purgeData", False))
+            dry_run = bool(payload.get("dryRun", False))
+
+            validated_ids: list[str] = []
+            seen: set[str] = set()
+            try:
+                for item in raw_apps:
+                    if isinstance(item, str):
+                        app_id = validate_app_id(item)
+                    elif isinstance(item, dict):
+                        app_id = validate_app_id(item.get("id") or item.get("app") or "")
+                    else:
+                        raise InstallError("Each app entry must be a string or object with id.", 400, "validation_failed")
+                    if app_id in seen:
+                        raise InstallError(f"Duplicate app id: {app_id}", 400, "validation_failed")
+                    seen.add(app_id)
+                    validated_ids.append(app_id)
+            except InstallError as exc:
+                self._send_json(exc.status_code, {"status": "error", "error": exc.code, "message": exc.message}, allowed_origin)
+                return
+
+            if not _INSTALL_LOCK.acquire(blocking=False):
+                self._send_json(
+                    409,
+                    {"status": "error", "error": "operation_in_progress", "message": "Another install/uninstall operation is already running."},
+                    allowed_origin,
+                )
+                return
+
+            results = []
+            has_failure = False
+            set_progress("uninstalling", "제거 준비 중...", app_id=validated_ids[0], step="stopping", percent=5)
+            try:
+                for app_id in validated_ids:
+                    res = run_uninstall_pipeline(app_id, purge_data=purge_data, dry_run=dry_run)
+                    if res.get("failed"):
+                        has_failure = True
+                    results.append(res)
+                set_progress(
+                    "done",
+                    "제거 미리보기(Dry-Run) 완료" if dry_run else "제거가 완료되었습니다.",
+                    app_id=validated_ids[-1],
+                    step="done",
+                    percent=100,
+                )
+            except InstallError as exc:
+                set_progress("error", exc.message, step="error")
+                self._send_json(exc.status_code, {"status": "error", "error": exc.code, "message": exc.message, "results": results}, allowed_origin)
+                return
+            except Exception as exc:
+                set_progress("error", str(exc), step="error")
+                self._send_json(500, {"status": "error", "error": "uninstall_failed", "message": str(exc), "results": results}, allowed_origin)
+                return
+            finally:
+                _INSTALL_LOCK.release()
+
+            status_code = 500 if has_failure else 200
+            self._send_json(
+                status_code,
+                {
+                    "status": "partial_error" if has_failure else "ok",
+                    "os": "macos",
+                    "version": AGENT_VERSION,
+                    "purgeData": purge_data,
+                    "dryRun": dry_run,
+                    "results": results,
+                },
+                allowed_origin,
+            )
+            if not dry_run and not has_failure:
+                self._schedule_shutdown()
+
         def do_POST(self) -> None:  # noqa: N802
             ok, allowed_origin = self._check_request_guards()
             if not ok:
+                return
+            if self.path == "/uninstall":
+                self._handle_uninstall_post(allowed_origin)
                 return
             if self.path != "/install":
                 self._send_json(404, {"status": "error", "error": "not_found", "message": "Endpoint not found."}, allowed_origin)

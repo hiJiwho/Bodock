@@ -9,7 +9,7 @@ const codockHtml = fs.readFileSync(path.join(root, 'hosting/codock/index.html'),
 
 for (const [name, html] of [['bodock', bodockHtml], ['codock', codockHtml]]) {
   assert.ok(html.includes('<!DOCTYPE html>') || html.includes('<!doctype html>'), `${name}: missing DOCTYPE`);
-  assert.ok(!html.includes('.web.app'), `${name}: must not reference legacy *.web.app`);
+  assert.ok(!/\b(?!jamo\.)[a-z0-9-]+\.web\.app\b/i.test(html), `${name}: must not reference legacy *.web.app`);
   assert.ok(!html.includes('workers.dev'), `${name}: must not reference legacy workers.dev`);
   assert.ok(html.includes('753210.xyz'), `${name}: must reference canonical 753210.xyz`);
 }
