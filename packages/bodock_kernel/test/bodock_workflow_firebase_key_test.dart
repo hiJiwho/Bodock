@@ -60,11 +60,24 @@ void main() {
           contains(r'BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}'),
           reason: '$stepName must bind secrets.BODOCK_FIREBASE_API_KEY via env',
         );
-        expect(
-          block,
-          contains('--dart-define="BODOCK_FIREBASE_API_KEY='),
-          reason: '$stepName must pass --dart-define for BODOCK_FIREBASE_API_KEY',
-        );
+        if (stepName == 'Build Bo-dock Launcher Windows') {
+          // PowerShell (pwsh) hands the value through its argument array without
+          // shell quoting, so the Windows step uses the unquoted form. Adding
+          // literal quotes here would leak them into the flutter.bat argument.
+          expect(
+            block,
+            contains(
+              r'--dart-define=BODOCK_FIREBASE_API_KEY=$env:BODOCK_FIREBASE_API_KEY',
+            ),
+            reason: '$stepName must pass --dart-define for BODOCK_FIREBASE_API_KEY',
+          );
+        } else {
+          expect(
+            block,
+            contains('--dart-define="BODOCK_FIREBASE_API_KEY='),
+            reason: '$stepName must pass --dart-define for BODOCK_FIREBASE_API_KEY',
+          );
+        }
       }
 
       expect(buildYml, isNot(contains('apps/bodock_tools')));
