@@ -3663,30 +3663,47 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
 
-  /// Resolves NEIS `ATPT_OFCDC_SC_CODE`, `SD_SCHUL_CODE`, and `SCHUL_KND_SC_NM` for [schoolName].
-  Future<(String, String, String)?> _resolveNeisSchoolCodes(String schoolName) async {
-    final trimmed = schoolName.trim();
-    if (trimmed.isEmpty) return null;
+  /// Optional HTTP client override for NEIS `schoolInfo` / timetable tests.
+  @visibleForTesting
+  http.Client? neisHttpClientOverride;
+
+  static final RegExp _numericNeisSchoolCodeRe = RegExp(r'^\d{6,10}$');
+
+  /// Test-visible wrapper around [_resolveNeisSchoolCodes].
+  @visibleForTesting
+  Future<(String, String, String)?> resolveNeisSchoolCodesForTest(
+    String schoolName, {
+    String? schoolCodeHint,
+  }) =>
+      _resolveNeisSchoolCodes(schoolName, schoolCodeHint: schoolCodeHint);
+
+  Future<(String, String, String)?> _queryNeisSchoolInfo(
+    Uri uri, {
+    String? preferredSchoolName,
+  }) async {
     try {
-      final uri = Uri.parse(
-        '$_neisBaseUrl/schoolInfo?KEY=$_neisApiKey&Type=json&pIndex=1&pSize=5'
-        '&SCHUL_NM=${Uri.encodeQueryComponent(trimmed)}',
+      final resp = await bodockHttpGet(
+        uri,
+        timeout: const Duration(seconds: 10),
+        client: neisHttpClientOverride,
       );
-      final resp = await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+      final decoded = jsonDecode(resp.body);
+      if (decoded is! Map<String, dynamic>) return null;
       final schoolInfo = decoded['schoolInfo'] as List<dynamic>?;
       if (schoolInfo == null || schoolInfo.length < 2) return null;
       final rows =
           (schoolInfo[1] as Map<String, dynamic>)['row'] as List<dynamic>?;
       if (rows == null || rows.isEmpty) return null;
 
-      // Prefer exact name match if multiple schools are returned.
       Map<String, dynamic>? chosen;
-      for (final r in rows.whereType<Map<String, dynamic>>()) {
-        if ((r['SCHUL_NM']?.toString().trim() ?? '') == trimmed) {
-          chosen = r;
-          break;
+      final pref = (preferredSchoolName ?? '').trim();
+      if (pref.isNotEmpty) {
+        for (final r in rows.whereType<Map<String, dynamic>>()) {
+          if ((r['SCHUL_NM']?.toString().trim() ?? '') == pref) {
+            chosen = r;
+            break;
+          }
         }
       }
       chosen ??= rows.first as Map<String, dynamic>;
@@ -3702,6 +3719,53 @@ class BodockModuleManager extends ChangeNotifier {
       );
       return null;
     }
+  }
+
+  /// Resolves NEIS `ATPT_OFCDC_SC_CODE`, `SD_SCHUL_CODE`, and `SCHUL_KND_SC_NM`
+  /// for [schoolName], falling back to a direct `SD_SCHUL_CODE` query when the
+  /// name lookup fails (e.g. dummy display name) or is empty and a 6~10 digit
+  /// numeric school code (`schoolCodeHint`, `_sdSchulCode`, or `_schoolId`) is available.
+  Future<(String, String, String)?> _resolveNeisSchoolCodes(
+    String schoolName, {
+    String? schoolCodeHint,
+  }) async {
+    final trimmed = schoolName.trim();
+    if (trimmed.isNotEmpty) {
+      final byNameUri = Uri.parse(
+        '$_neisBaseUrl/schoolInfo?KEY=$_neisApiKey&Type=json&pIndex=1&pSize=5'
+        '&SCHUL_NM=${Uri.encodeQueryComponent(trimmed)}',
+      );
+      final byName = await _queryNeisSchoolInfo(
+        byNameUri,
+        preferredSchoolName: trimmed,
+      );
+      if (byName != null) return byName;
+    }
+
+    // Fallback: direct SD_SCHUL_CODE lookup using numeric 6~10 digit code.
+    final codeCandidates = <String>[
+      if ((schoolCodeHint ?? '').trim().isNotEmpty) schoolCodeHint!.trim(),
+      if (_sdSchulCode.trim().isNotEmpty) _sdSchulCode.trim(),
+      if (_schoolId.trim().isNotEmpty) _schoolId.trim(),
+      if (_numericNeisSchoolCodeRe.hasMatch(trimmed)) trimmed,
+    ];
+    final seen = <String>{};
+    for (final code in codeCandidates) {
+      if (!_numericNeisSchoolCodeRe.hasMatch(code) || !seen.add(code)) continue;
+      final byCodeUri = Uri.parse(
+        '$_neisBaseUrl/schoolInfo?KEY=$_neisApiKey&Type=json&pIndex=1&pSize=5'
+        '&SD_SCHUL_CODE=${Uri.encodeQueryComponent(code)}',
+      );
+      final byCode = await _queryNeisSchoolInfo(byCodeUri);
+      if (byCode != null) {
+        _atptCode = byCode.$1;
+        _sdSchulCode = byCode.$2;
+        if (byCode.$3.isNotEmpty) _schoolKind = byCode.$3;
+        await _persistProfile();
+        return byCode;
+      }
+    }
+    return null;
   }
 
   /// Searches Direct Comcigan (`comci.net:4082/st`) FIRST, then Comcigan worker proxy,
@@ -6975,7 +7039,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (officeCode.isEmpty) officeCode = _atptCode;
     if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
 
-    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && (_schoolName.isNotEmpty || _sdSchulCode.isNotEmpty || _schoolId.isNotEmpty)) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
       if (resolved != null) {
         officeCode = resolved.$1;
@@ -7444,7 +7508,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (officeCode.isEmpty) officeCode = _atptCode;
     if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
 
-    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && (_schoolName.isNotEmpty || _sdSchulCode.isNotEmpty || _schoolId.isNotEmpty)) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
       if (resolved != null) {
         officeCode = resolved.$1;
@@ -7703,7 +7767,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (officeCode.isEmpty) officeCode = _atptCode;
     if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
 
-    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && (_schoolName.isNotEmpty || _sdSchulCode.isNotEmpty || _schoolId.isNotEmpty)) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
       if (resolved != null) {
         officeCode = resolved.$1;
@@ -8180,7 +8244,7 @@ class BodockModuleManager extends ChangeNotifier {
 
     // 3. FINAL FALLBACK: Official NEIS Timetable API (hisTimetable / misTimetable / elsTimetable)
 
-    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && (_schoolName.isNotEmpty || _sdSchulCode.isNotEmpty || _schoolId.isNotEmpty)) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
       if (resolved != null) {
         officeCode = resolved.$1;
@@ -8683,6 +8747,27 @@ class BodockModuleManager extends ChangeNotifier {
     return const [];
   }
 
+  static String? _detectVacationOnlyLabel(List<String> subjects) {
+    if (subjects.isEmpty) return null;
+    const keywords = <String>[
+      '겨울방학',
+      '여름방학',
+      '봄방학',
+      '방학',
+      '재량휴업일',
+      '개교기념일',
+      '공휴일',
+      '휴업일',
+    ];
+    String? detected;
+    for (final subj in subjects) {
+      final matched = keywords.any((k) => subj.contains(k));
+      if (!matched) return null;
+      detected ??= subj;
+    }
+    return detected;
+  }
+
   /// Queries official NEIS Timetable API (`hisTimetable` / `misTimetable` / `elsTimetable`)
   /// for the full Mon–Fri school week and returns normalized `days` (5-day list) and `periods`.
   Future<Map<String, dynamic>?> _fetchNeisTimetable({
@@ -8738,8 +8823,11 @@ class BodockModuleManager extends ChangeNotifier {
             '&GRADE=$grade&CLASS_NM=$classNo'
             '&TI_FROM_YMD=$fromYmd&TI_TO_YMD=$toYmd',
           );
-          final resp =
-              await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
+          final resp = await bodockHttpGet(
+            uri,
+            timeout: const Duration(seconds: 12),
+            client: neisHttpClientOverride,
+          );
           if (resp.statusCode < 200 || resp.statusCode >= 300) continue;
 
           final decodedRaw = jsonDecode(resp.body);
@@ -8797,6 +8885,11 @@ class BodockModuleManager extends ChangeNotifier {
           );
 
           if (periods.isNotEmpty) {
+            final allSubjects = <String>[
+              for (final d in days)
+                for (final p in d) (p['subject']?.toString().trim() ?? ''),
+            ].where((s) => s.isNotEmpty).toList();
+            final vacationLabel = _detectVacationOnlyLabel(allSubjects);
             return <String, dynamic>{
               'grade': grade,
               'classNo': classNo,
@@ -8811,6 +8904,8 @@ class BodockModuleManager extends ChangeNotifier {
               'days': days,
               'periods': periods,
               'origin': 'neis',
+              if (vacationLabel != null) 'isVacation': true,
+              if (vacationLabel != null) 'vacationLabel': vacationLabel,
               'updatedAt': DateTime.now().millisecondsSinceEpoch,
             };
           }
