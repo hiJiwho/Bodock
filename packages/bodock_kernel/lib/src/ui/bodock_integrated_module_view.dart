@@ -5924,22 +5924,108 @@ class _BodockIntegratedModuleViewState
     } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
+  Future<void> _confirmDeleteLocalMessage(Map<String, dynamic> m) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_msg_delete_dialog'),
+        title: const Text('쪽지 삭제'),
+        content: const Text('이 쪽지를 삭제할까요?'),
+        actions: [
+          TextButton(
+            key: const Key('bodock_msg_delete_cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('bodock_msg_delete_confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _deleteLocalMessage(m);
+  }
+
   Future<void> _deleteLocalMessage(Map<String, dynamic> m) async {
     final targetClass = (m['targetClass'] ?? 'ALL').toString().trim();
     final resolvedTarget = targetClass.isNotEmpty ? targetClass : 'ALL';
+    final targetId = (m['id'] ?? '').toString().trim();
+    final targetText = (m['text'] ?? '').toString();
+    final targetTime = (m['time'] ?? '').toString();
+    final previousMessages = _localMessages
+        .map((entry) => Map<String, dynamic>.from(entry))
+        .toList();
+
+    int removeIndex = -1;
+    if (targetId.isNotEmpty) {
+      removeIndex = _localMessages.indexWhere(
+        (entry) => (entry['id'] ?? '').toString().trim() == targetId,
+      );
+    }
+    if (removeIndex < 0) {
+      removeIndex = _localMessages.indexOf(m);
+    }
+    if (removeIndex < 0) {
+      removeIndex = _localMessages.indexWhere((entry) {
+        final tc = (entry['targetClass'] ?? 'ALL').toString().trim();
+        final resolved = tc.isNotEmpty ? tc : 'ALL';
+        return (entry['text'] ?? '').toString() == targetText &&
+            (entry['time'] ?? '').toString() == targetTime &&
+            resolved == resolvedTarget;
+      });
+    }
+    if (removeIndex < 0) return;
+
+    // Invalidate any in-flight _loadLocalMessages() so stale KV snapshots cannot
+    // overwrite this optimistic deletion.
+    ++_localMessagesLoadGen;
     setState(() {
-      _localMessages.remove(m);
+      _localMessages.removeAt(removeIndex);
     });
     await _persistLocalMessages();
+
     final remainingForTarget = _localMessages.where((entry) {
       final tc = (entry['targetClass'] ?? 'ALL').toString().trim();
       return (tc.isNotEmpty ? tc : 'ALL') == resolvedTarget;
     }).toList();
+
+    Future<void> rollbackOnFailure() async {
+      ++_localMessagesLoadGen;
+      if (mounted) {
+        setState(() {
+          _localMessages
+            ..clear()
+            ..addAll(previousMessages);
+        });
+      } else {
+        _localMessages
+          ..clear()
+          ..addAll(previousMessages);
+      }
+      await _persistLocalMessages();
+      if (mounted) {
+        _resolveScaffoldMessenger()
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('쪽지 삭제에 실패했습니다. 다시 시도해 주세요.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      }
+    }
+
     try {
+      final dynamic res;
       if (remainingForTarget.isNotEmpty) {
         final nextLatest = remainingForTarget.first;
         final priority = (nextLatest['priority'] ?? '일반').toString();
-        await widget.manager.syscalls.ipcCall(
+        res = await widget.manager.syscalls.ipcCall(
           'sys-rtdb',
           'sendClassMessage',
           <String, dynamic>{
@@ -5958,7 +6044,7 @@ class _BodockIntegratedModuleViewState
           },
         );
       } else {
-        await widget.manager.syscalls.ipcCall(
+        res = await widget.manager.syscalls.ipcCall(
           'sys-rtdb',
           'deleteClassMessage',
           <String, dynamic>{
@@ -5967,7 +6053,13 @@ class _BodockIntegratedModuleViewState
           },
         );
       }
-    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
+      if (res is Map && res['ok'] == false) {
+        await rollbackOnFailure();
+      }
+    } catch (err) {
+      debugPrint('[BodockIntegratedModuleView] _deleteLocalMessage error: $err');
+      await rollbackOnFailure();
+    }
   }
 
   Future<void> _sendLocalClassMessage([String? presetText]) async {
@@ -6424,7 +6516,8 @@ class _BodockIntegratedModuleViewState
                                     IconButton(
                                       tooltip: '삭제',
                                       visualDensity: VisualDensity.compact,
-                                      onPressed: () => _deleteLocalMessage(m),
+                                      onPressed: () =>
+                                          _confirmDeleteLocalMessage(m),
                                       icon: const Icon(
                                         Icons.delete_outline_rounded,
                                         size: 18,
