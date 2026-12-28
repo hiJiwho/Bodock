@@ -223,7 +223,9 @@ class _FakeClassSessionService extends BodockClassSessionService {
 /// R61이 추가할 `teacherAuthIdToken` / `teacherAuthUid` 게터를 미리 가진 매니저
 /// (R60 베이스에서 R61 인터페이스와의 자동 연결을 검증).
 class _R61InterfaceManager extends BodockModuleManager {
+  @override
   String get teacherAuthIdToken => 'r61-teacher-id-token';
+  @override
   String get teacherAuthUid => 'r61-teacher-uid';
 }
 

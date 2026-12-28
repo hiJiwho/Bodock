@@ -287,7 +287,12 @@ void main() {
       // 2. class_sessions: teacher ownership guard, post-end student write block, $other: false
       final sessClass = ((rules['class_sessions'] as Map)[r'$school'] as Map)[r'$class_id']
           as Map<String, dynamic>;
-      expect(sessClass['.read'], 'auth != null');
+      // G5: scoped .read on $class_id, participants, and responses (teacherUid / same school / legacy fallback)
+      final classRead = sessClass['.read'].toString();
+      expect(classRead, contains('auth != null'));
+      expect(classRead, contains("meta/teacherUid').val() == auth.uid"));
+      expect(classRead, contains(r"$school.toLowerCase() + '.bodock.local'"));
+      expect(classRead, contains("!data.child('meta/teacherUid').exists()"));
       expect(sessClass['.write'].toString(), contains('teacherUid'));
       final metaRule = sessClass['meta'] as Map<String, dynamic>;
       expect(metaRule['.read'], isTrue);
@@ -298,14 +303,28 @@ void main() {
       expect(qRule['.read'], isTrue);
       expect(qRule['.write'].toString(), contains('teacherUid'));
       expect((qRule[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
-      final partItem = (sessClass['participants'] as Map)[r'$participant_id'] as Map<String, dynamic>;
+      final partRule = sessClass['participants'] as Map<String, dynamic>;
+      final partRead = partRule['.read'].toString();
+      expect(partRead, contains("meta/teacherUid').val() == auth.uid"));
+      expect(partRead, contains(r"$school.toLowerCase() + '.bodock.local'"));
+      expect(partRead, contains("!data.parent().child('meta/teacherUid').exists()"));
+      final partItem = partRule[r'$participant_id'] as Map<String, dynamic>;
       expect(partItem['.write'].toString(), contains("meta/status').val() == 'active'"));
+      expect(partItem['.write'].toString(), contains("meta/expiresAt').isNumber()"));
+      expect(partItem['.write'].toString(), contains("now < data.parent().parent().child('meta/expiresAt').val()"));
       expect(partItem['.write'].toString(), contains("meta/teacherUid').val() == auth.uid"));
       expect(partItem['.write'].toString(), contains("!data.exists()"));
       expect(partItem['.write'].toString(), contains("newData.child('joinedAt').val() == data.child('joinedAt').val()"));
       expect((partItem[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
-      final respItem = (sessClass['responses'] as Map)[r'$participant_id'] as Map<String, dynamic>;
+      final respRule = sessClass['responses'] as Map<String, dynamic>;
+      final respRead = respRule['.read'].toString();
+      expect(respRead, contains("meta/teacherUid').val() == auth.uid"));
+      expect(respRead, contains(r"$school.toLowerCase() + '.bodock.local'"));
+      expect(respRead, contains("!data.parent().child('meta/teacherUid').exists()"));
+      final respItem = respRule[r'$participant_id'] as Map<String, dynamic>;
       expect(respItem['.write'].toString(), contains("meta/status').val() == 'active'"));
+      expect(respItem['.write'].toString(), contains("meta/expiresAt').isNumber()"));
+      expect(respItem['.write'].toString(), contains("now < data.parent().parent().child('meta/expiresAt').val()"));
       expect(respItem['.write'].toString(), contains("meta/teacherUid').val() == auth.uid"));
       expect(respItem['.write'].toString(), contains("!data.exists()"));
       expect(respItem['.write'].toString(), contains("newData.child('promptId').val() != data.child('promptId').val()"));

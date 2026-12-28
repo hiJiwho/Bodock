@@ -456,7 +456,7 @@
     "class_sessions": {
       "$school": {
         "$class_id": {
-          ".read": "auth != null",
+          ".read": "auth != null && ((!data.child('meta/teacherUid').exists()) || data.child('meta/teacherUid').val() == auth.uid || (auth.token.email != null && auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local')))",
           ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local')) && ((!data.child('meta/teacherUid').exists() && newData.child('meta/teacherUid').val() == auth.uid) || (data.child('meta/teacherUid').val() == auth.uid && (!newData.exists() || newData.child('meta/teacherUid').val() == data.child('meta/teacherUid').val())))",
           "meta": {
             ".read": true,
@@ -522,9 +522,9 @@
             }
           },
           "participants": {
-            ".read": "auth != null",
+            ".read": "auth != null && ((!data.parent().child('meta/teacherUid').exists()) || data.parent().child('meta/teacherUid').val() == auth.uid || (auth.token.email != null && auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local')))",
             "$participant_id": {
-              ".write": "(auth != null && data.parent().parent().child('meta/teacherUid').val() == auth.uid) || (data.parent().parent().child('meta/status').val() == 'active' && newData.exists() && (!data.exists() || (newData.child('nickname').val() == data.child('nickname').val() && newData.child('joinedAt').val() == data.child('joinedAt').val())))",
+              ".write": "(auth != null && data.parent().parent().child('meta/teacherUid').val() == auth.uid) || (data.parent().parent().child('meta/status').val() == 'active' && data.parent().parent().child('meta/expiresAt').isNumber() && now < data.parent().parent().child('meta/expiresAt').val() && newData.exists() && (!data.exists() || (newData.child('nickname').val() == data.child('nickname').val() && newData.child('joinedAt').val() == data.child('joinedAt').val())))",
               ".validate": "!newData.exists() || (newData.hasChildren(['nickname', 'joinedAt']) && newData.child('nickname').isString() && newData.child('nickname').val().length >= 1 && newData.child('nickname').val().length <= 24 && newData.child('joinedAt').isNumber())",
               "nickname": {
                 ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
@@ -544,9 +544,9 @@
             }
           },
           "responses": {
-            ".read": "auth != null",
+            ".read": "auth != null && ((!data.parent().child('meta/teacherUid').exists()) || data.parent().child('meta/teacherUid').val() == auth.uid || (auth.token.email != null && auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local')))",
             "$participant_id": {
-              ".write": "(auth != null && data.parent().parent().child('meta/teacherUid').val() == auth.uid) || (data.parent().parent().child('meta/status').val() == 'active' && newData.exists() && (!data.exists() || (newData.child('nickname').val() == data.child('nickname').val() && newData.child('promptId').val() != data.child('promptId').val())))",
+              ".write": "(auth != null && data.parent().parent().child('meta/teacherUid').val() == auth.uid) || (data.parent().parent().child('meta/status').val() == 'active' && data.parent().parent().child('meta/expiresAt').isNumber() && now < data.parent().parent().child('meta/expiresAt').val() && newData.exists() && (!data.exists() || (newData.child('nickname').val() == data.child('nickname').val() && newData.child('promptId').val() != data.child('promptId').val())))",
               ".validate": "!newData.exists() || (newData.hasChildren(['nickname', 'answer', 'submittedAt']) && newData.child('nickname').isString() && newData.child('nickname').val().length >= 1 && newData.child('nickname').val().length <= 24 && newData.child('answer').isString() && newData.child('answer').val().length >= 1 && newData.child('answer').val().length <= 200 && newData.child('submittedAt').isNumber())",
               "nickname": {
                 ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
