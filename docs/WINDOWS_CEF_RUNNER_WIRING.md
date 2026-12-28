@@ -8,7 +8,7 @@
 |---|---|
 | `apps/bodock_class/windows/CMakeLists.txt` | `BODOCK_ENABLE_CEF` 옵션(환경변수 `BODOCK_ENABLE_CEF=1` 기본값 연동) 추가, `windows_cef` 서브디렉터리 등록, `launcher3_app`에 `bodock_cef_webview` 정적 링크 및 `BODOCK_ENABLE_CEF=1` 매크로 정의, `bodock_cef_helper` 의존성 및 `BODOCK_CEF_BINARY_DIR`/`RESOURCE_DIR`/`BINARY_FILES`/`RESOURCE_FILES` 기반 `install(FILES/DIRECTORY/TARGETS ...)` 규칙 추가(디렉터리 `locales/`, `resources/` 안전 분기 포함). |
 | `apps/bodock_standalone/windows/CMakeLists.txt` | `bodock_standalone` 타깃에 `bodock_class`와 동일한 `BODOCK_ENABLE_CEF` 배선 및 `install()` 규칙 적용. |
-| `scripts/fetch_cef_windows.ps1` *(신규)* | 고정 버전(`131.3.5+g573f9d9+chromium-131.0.6778.205`, `-CefVersion`/`$env:BODOCK_CEF_VERSION` 오버라이드 가능) CEF Minimal Windows x64 배포본을 공식 `cef-builds.spotifycdn.com` URL에서 TLS 1.2로 내려받아 SHA-1 사이드카 검증 후 압축 해제하는 멱등(idempotent) PowerShell 스크립트. 이미 필수 파일과 버전 마커가 존재하면 스킵, 실패 시 비0 종료. |
+| `scripts/fetch_cef_windows.ps1` *(신규)* | 고정 버전(`131.3.5+g573cec5+chromium-131.0.6778.205`, `-CefVersion`/`$env:BODOCK_CEF_VERSION` 오버라이드 가능) CEF Minimal Windows x64 배포본을 공식 `cef-builds.spotifycdn.com` URL에서 TLS 1.2로 내려받아 SHA-1 사이드카 검증 후 압축 해제하는 멱등(idempotent) PowerShell 스크립트. 이미 필수 파일과 버전 마커가 존재하면 스킵, 실패 시 비0 종료. |
 | `windows_cef/CMakeLists.txt` | 기존 `USE_SANDBOX OFF` 강제를 `option(BODOCK_CEF_USE_SANDBOX ... OFF)`로 전환. `ON`일 때 `/MT` + `USE_SANDBOX=ON` + `Release/cef_sandbox.lib` 검증 및 `bodock_cef_webview`/`bodock_cef_helper` 링크·매크로(`CEF_USE_SANDBOX=1`, `BODOCK_CEF_USE_SANDBOX=1`) 분기 추가. |
 | `windows_cef/bodock_cef_webview_plugin.h` | `BodockCefWebviewPluginRegister` 멱등성 문서화 및 표준 registrar 시그니처 호환 래퍼 `BodockCefWebViewPluginRegisterWithRegistrar(FlutterDesktopPluginRegistrarRef)` 선언 추가. |
 | `windows_cef/bodock_cef_webview_plugin.cpp` | `EnsureCefInitialized()`에서 `bodock_cef_helper.exe`, `libcef.dll`, `chrome_elf.dll`, `icudtl.dat`, `locales` 누락을 사전 점검해 구체적 오류 문자열을 반환하도록 강화. `BODOCK_CEF_USE_SANDBOX` 시 `CefScopedSandboxInfo` 적용(`settings.no_sandbox = false`). 동일 엔진 중복 등록 방지 및 `BodockCefWebViewPluginRegisterWithRegistrar` 래퍼 구현. |
@@ -61,6 +61,9 @@ Linux x64 샌드박스 환경에서 Windows MSVC 빌드는 불가하므로 가�
    - `yaml.safe_load` 통과 (`jobs = ['analyze', 'build-android', 'build-windows', 'build-standalone-web', 'build-linux', 'build-macos', 'publish-latest-release']`).
 5. **`git diff --check`**
    - 공백/줄끝 오류 **0건** 통과.
+6. **CEF 다운로드 URL 및 `.sha1` 사이드카 HTTP 200 실검증 (`curl -sSI`)**
+   - `.tar.bz2`: `https://cef-builds.spotifycdn.com/cef_binary_131.3.5%2Bg573cec5%2Bchromium-131.0.6778.205_windows64_minimal.tar.bz2` → **`HTTP/2 200`** (`content-type: application/x-tar`, `190,706,822` bytes)
+   - `.tar.bz2.sha1`: `https://cef-builds.spotifycdn.com/cef_binary_131.3.5%2Bg573cec5%2Bchromium-131.0.6778.205_windows64_minimal.tar.bz2.sha1` → **`HTTP/2 200`** (`40` bytes, SHA-1: `118b108912f934ea0d84a2c746c19a477ae5f3c8`)
 
 ## 5. 남은 리스크 및 Windows 10 LTSC 2021 실기 테스트 항목
 

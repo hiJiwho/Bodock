@@ -23,7 +23,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # Pinned CEF Minimal Windows x64 version (can be overridden via -CefVersion or $env:BODOCK_CEF_VERSION).
-$DefaultCefVersion = "131.3.5+g573f9d9+chromium-131.0.6778.205"
+$DefaultCefVersion = "131.3.5+g573cec5+chromium-131.0.6778.205"
 
 if ([string]::IsNullOrWhiteSpace($CefVersion)) {
   if (-not [string]::IsNullOrWhiteSpace($env:BODOCK_CEF_VERSION)) {

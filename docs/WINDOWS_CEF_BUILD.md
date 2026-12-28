@@ -21,7 +21,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_cef_windows.ps1
 ```
 
 - 기본 저장 경로: `third_party/cef/windows_x64`
-- 멱등(idempotent) 동작: 고정 버전(`131.3.5+g573f9d9+chromium-131.0.6778.205`)과 필수 파일이 이미 존재하면 다운로드를 건너뜁니다.
+- 멱등(idempotent) 동작: 고정 버전(`131.3.5+g573cec5+chromium-131.0.6778.205`)과 필수 파일이 이미 존재하면 다운로드를 건너뜁니다.
 - 다른 경로를 쓰려면 `-OutDir <경로>` 또는 환경변수 `CEF_ROOT`를 지정합니다.
 - CMake 단계에서 자동 내려받기를 원하면 `-DBODOCK_CEF_AUTO_FETCH=ON`을 사용할 수 있습니다.
 
