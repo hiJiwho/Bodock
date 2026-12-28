@@ -193,4 +193,14 @@ for (const keptTarget of ['bodock', 'bdo', 'codock', 'codock-edit', 'bodock-logi
   );
 }
 
+// F4/F5 regression: verify v0.9.8 badge and Bodock-store link on hosting/bodock/index.html
+assert.ok(
+  bodockHtml.includes('id="bodockLatestVersion">v0.9.8</span>'),
+  'hosting/bodock/index.html must show v0.9.8 badge in #bodockLatestVersion',
+);
+assert.ok(
+  bodockHtml.includes('href="https://hijiwho.github.io/Bodock-store/"'),
+  'hosting/bodock/index.html must link module store to https://hijiwho.github.io/Bodock-store/',
+);
+
 console.log('ALL LANDING PAGE & HOSTING REGRESSION TESTS PASSED');
