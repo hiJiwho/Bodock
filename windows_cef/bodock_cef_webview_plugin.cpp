@@ -34,6 +34,9 @@
 #include "include/cef_render_handler.h"
 #include "include/cef_request_handler.h"
 #include "include/cef_values.h"
+#if defined(BODOCK_CEF_USE_SANDBOX) || defined(CEF_USE_SANDBOX)
+#include "include/cef_sandbox_win.h"
+#endif
 
 namespace {
 
@@ -43,6 +46,7 @@ constexpr const char* kCefBindingName = "__bodockCefPostMessage";
 std::mutex g_cef_init_mutex;
 std::atomic<bool> g_cef_initialized{false};
 bool g_cef_init_attempted = false;
+std::string g_cef_last_init_error;
 
 std::wstring GetExecutableDir() {
   wchar_t buf[MAX_PATH * 4] = {0};
@@ -298,15 +302,54 @@ bool EnsureCefInitialized() {
   g_cef_init_attempted = true;
 
   std::wstring exe_dir = GetExecutableDir();
-  if (exe_dir.empty()) return false;
-  std::wstring helper_path = exe_dir + L"\\bodock_cef_helper.exe";
-  if (::GetFileAttributesW(helper_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+  if (exe_dir.empty()) {
+    g_cef_last_init_error = "Failed to resolve runner executable directory.";
     return false;
   }
 
+  struct RequiredCefAsset {
+    const wchar_t* rel_w;
+    const char* label;
+    bool is_dir;
+  };
+  const RequiredCefAsset kRequiredAssets[] = {
+      {L"bodock_cef_helper.exe", "bodock_cef_helper.exe", false},
+      {L"libcef.dll", "libcef.dll", false},
+      {L"chrome_elf.dll", "chrome_elf.dll", false},
+      {L"icudtl.dat", "icudtl.dat", false},
+      {L"locales", "locales/*.pak", true},
+  };
+  std::string missing_assets;
+  for (const auto& asset : kRequiredAssets) {
+    std::wstring path = exe_dir + L"\\" + asset.rel_w;
+    DWORD attrs = ::GetFileAttributesW(path.c_str());
+    bool ok = (attrs != INVALID_FILE_ATTRIBUTES) &&
+              (!asset.is_dir || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0);
+    if (!ok) {
+      if (!missing_assets.empty()) missing_assets += ", ";
+      missing_assets += asset.label;
+    }
+  }
+  if (!missing_assets.empty()) {
+    g_cef_last_init_error =
+        "Missing required CEF runtime files: " + missing_assets;
+    return false;
+  }
+  std::wstring helper_path = exe_dir + L"\\bodock_cef_helper.exe";
+
+  void* sandbox_info = nullptr;
+#if defined(BODOCK_CEF_USE_SANDBOX) || defined(CEF_USE_SANDBOX)
+  static CefScopedSandboxInfo g_scoped_sandbox;
+  sandbox_info = g_scoped_sandbox.sandbox_info();
+#endif
+
   CefMainArgs main_args(::GetModuleHandleW(nullptr));
   CefSettings settings;
+#if defined(BODOCK_CEF_USE_SANDBOX) || defined(CEF_USE_SANDBOX)
+  settings.no_sandbox = false;
+#else
   settings.no_sandbox = true;
+#endif
   settings.multi_threaded_message_loop = true;
   settings.windowless_rendering_enabled = true;
   CefString(&settings.browser_subprocess_path) = helper_path;
@@ -325,9 +368,13 @@ bool EnsureCefInitialized() {
   }
 
   CefRefPtr<BodockCefBrowserApp> app(new BodockCefBrowserApp());
-  if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
+  if (!CefInitialize(main_args, settings, app.get(), sandbox_info)) {
+    g_cef_last_init_error =
+        "CefInitialize returned false (verify libcef.dll, chrome_elf.dll, "
+        "icudtl.dat, bodock_cef_helper.exe, and locales/*.pak).";
     return false;
   }
+  g_cef_last_init_error.clear();
   g_cef_initialized.store(true);
   return true;
 }
@@ -1260,6 +1307,8 @@ class BodockCefPluginHost {
 
   ~BodockCefPluginHost() { ShutdownViews(); }
 
+  flutter::FlutterEngine* engine() const { return engine_; }
+
   void ShutdownViews() {
     if (alive_token_) {
       alive_token_->store(false);
@@ -1357,9 +1406,18 @@ class BodockCefPluginHost {
 
     if (method == "create") {
       if (!EnsureCefInitialized()) {
-        result->Error("CEF_INIT_FAILED",
-                      "Failed to initialize embedded CEF runtime (ensure "
-                      "libcef.dll and bodock_cef_helper.exe are bundled).");
+        std::string detail;
+        {
+          std::lock_guard<std::mutex> lock(g_cef_init_mutex);
+          detail = g_cef_last_init_error;
+        }
+        if (detail.empty()) {
+          detail =
+              "Failed to initialize embedded CEF runtime (ensure libcef.dll, "
+              "chrome_elf.dll, icudtl.dat, bodock_cef_helper.exe, and "
+              "locales/*.pak are bundled).";
+        }
+        result->Error("CEF_INIT_FAILED", detail);
         return;
       }
       int view_id = next_view_id_++;
@@ -1633,7 +1691,19 @@ void BodockCefWebviewPluginRegister(flutter::FlutterEngine* engine,
                                     HWND parent_hwnd) {
   if (engine == nullptr) return;
   std::lock_guard<std::mutex> lock(g_host_mutex);
+  if (g_plugin_host != nullptr && g_plugin_host->engine() == engine) {
+    return;
+  }
   g_plugin_host = std::make_unique<BodockCefPluginHost>(engine, parent_hwnd);
+}
+
+void BodockCefWebViewPluginRegisterWithRegistrar(
+    FlutterDesktopPluginRegistrarRef registrar) {
+  // Primary registration runs via BodockCefWebviewPluginRegister(engine, hwnd)
+  // in FlutterWindow::OnCreate so the plugin has direct FlutterEngine* access
+  // for PostPlatformThreadTask. This registrar-signature entry point is kept
+  // as an idempotent compatibility wrapper.
+  (void)registrar;
 }
 
 bool BodockCefWasInitialized() { return g_cef_initialized.load(); }

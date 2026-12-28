@@ -400,6 +400,30 @@ class BodockCefWindowsController {
     });
   }
 
+  /// Releases the native CEF browser view and closes Dart event streams.
+  /// Safe to call multiple times or when the native channel is unavailable.
+  Future<void> dispose() async {
+    final id = _viewId;
+    _viewId = null;
+    _textureId = null;
+    _initialized = false;
+    if (id != null) {
+      if (identical(_controllersByViewId[id], this)) {
+        _controllersByViewId.remove(id);
+      }
+      try {
+        await _channel.invokeMethod<bool>('dispose', <String, Object?>{
+          'viewId': id,
+        });
+      } on MissingPluginException {
+        // Channel unavailable in tests or non-CEF runner builds.
+      } catch (e) {
+        debugPrint('[BodockCefWindowsController] dispose error: $e');
+      }
+    }
+    closeStreams();
+  }
+
   void closeStreams() {
     final id = _viewId;
     if (id != null && identical(_controllersByViewId[id], this)) {

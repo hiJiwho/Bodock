@@ -27,6 +27,10 @@ option(BODOCK_CEF_AUTO_FETCH
   "Automatically invoke scripts/fetch_cef_windows.ps1 at configure time if CEF_ROOT is missing"
   OFF)
 
+option(BODOCK_CEF_USE_SANDBOX
+  "Enable CEF Windows sandbox (requires Release cef_sandbox.lib and static /MT CRT)"
+  OFF)
+
 if(NOT EXISTS "${CEF_ROOT}/cmake/FindCEF.cmake")
   if(BODOCK_CEF_AUTO_FETCH)
     find_program(BODOCK_PWSH_EXE NAMES pwsh powershell REQUIRED)
@@ -51,14 +55,42 @@ if(NOT EXISTS "${CEF_ROOT}/cmake/FindCEF.cmake")
     "(or set -DCEF_ROOT=<path> / -DBODOCK_CEF_AUTO_FETCH=ON).")
 endif()
 
-# Match Flutter Windows dynamic MSVC runtime (/MD in Release/Profile, /MDd in Debug)
-# and disable cef_sandbox.lib (Minimal CEF ships Release/libcef.lib + libcef.dll).
-set(CEF_RUNTIME_LIBRARY_FLAG "/MD" CACHE STRING "Use dynamic MSVC CRT matching Flutter" FORCE)
-set(USE_SANDBOX OFF CACHE BOOL "Disable CEF static sandbox for Minimal dist /MD compatibility" FORCE)
+# Configure CRT and sandbox mode:
+# - Default (BODOCK_CEF_USE_SANDBOX=OFF): Match Flutter Windows dynamic MSVC
+#   runtime (/MD in Release/Profile, /MDd in Debug) and disable cef_sandbox.lib
+#   (Minimal CEF ships Release/libcef.lib + libcef.dll).
+# - Sandbox enabled (BODOCK_CEF_USE_SANDBOX=ON): Switch to static CRT (/MT) and
+#   link Release/cef_sandbox.lib (see docs/WINDOWS_CEF_BUILD.md).
+if(BODOCK_CEF_USE_SANDBOX)
+  set(CEF_RUNTIME_LIBRARY_FLAG "/MT" CACHE STRING "Use static MSVC CRT required by cef_sandbox.lib" FORCE)
+  set(USE_SANDBOX ON CACHE BOOL "Enable CEF Windows static sandbox" FORCE)
+else()
+  set(CEF_RUNTIME_LIBRARY_FLAG "/MD" CACHE STRING "Use dynamic MSVC CRT matching Flutter" FORCE)
+  set(USE_SANDBOX OFF CACHE BOOL "Disable CEF static sandbox for Minimal dist /MD compatibility" FORCE)
+endif()
 set(USE_ATL OFF CACHE BOOL "Disable ATL requirement on VS Build Tools without ATLMFC" FORCE)
 
 list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
 find_package(CEF REQUIRED)
+
+if(BODOCK_CEF_USE_SANDBOX)
+  if(NOT DEFINED CEF_SANDBOX_LIB_RELEASE OR NOT EXISTS "${CEF_SANDBOX_LIB_RELEASE}")
+    if(EXISTS "${CEF_ROOT}/Release/cef_sandbox.lib")
+      set(CEF_SANDBOX_LIB_RELEASE "${CEF_ROOT}/Release/cef_sandbox.lib")
+    else()
+      message(FATAL_ERROR
+        "BODOCK_CEF_USE_SANDBOX=ON requires '${CEF_ROOT}/Release/cef_sandbox.lib', "
+        "which was not found. Use a CEF distribution containing cef_sandbox.lib "
+        "or disable BODOCK_CEF_USE_SANDBOX (see docs/WINDOWS_CEF_BUILD.md).")
+    endif()
+  endif()
+  if(NOT TARGET cef_sandbox_lib)
+    ADD_LOGICAL_TARGET("cef_sandbox_lib" "${CEF_SANDBOX_LIB_RELEASE}" "${CEF_SANDBOX_LIB_RELEASE}")
+    set_target_properties(cef_sandbox_lib PROPERTIES
+      IMPORTED_LOCATION_PROFILE "${CEF_SANDBOX_LIB_RELEASE}"
+    )
+  endif()
+endif()
 
 # Minimal CEF only ships Release/libcef.lib (no Debug/libcef.lib), so map all
 # configurations (Debug, Profile, Release) to CEF_LIB_RELEASE.
@@ -71,7 +103,7 @@ endif()
 
 if(NOT TARGET libcef_dll_wrapper)
   add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" "${CMAKE_CURRENT_BINARY_DIR}/libcef_dll_wrapper")
-  # Ensure Flutter's Profile configuration receives the same /MD + NDEBUG flags as Release.
+  # Ensure Flutter's Profile configuration receives the same /MD (or /MT) + NDEBUG flags as Release.
   target_compile_options(libcef_dll_wrapper PRIVATE
     $<$<AND:$<COMPILE_LANGUAGE:C>,$<CONFIG:Profile>>:${CEF_COMPILER_FLAGS_RELEASE} ${CEF_C_COMPILER_FLAGS_RELEASE}>
     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Profile>>:${CEF_COMPILER_FLAGS_RELEASE} ${CEF_CXX_COMPILER_FLAGS_RELEASE}>
@@ -98,6 +130,16 @@ if(NOT TARGET bodock_cef_helper)
     libcef_dll_wrapper
     ${CEF_STANDARD_LIBS}
   )
+  if(BODOCK_CEF_USE_SANDBOX)
+    target_compile_definitions(bodock_cef_helper PRIVATE
+      CEF_USE_SANDBOX=1
+      BODOCK_CEF_USE_SANDBOX=1
+    )
+    target_link_libraries(bodock_cef_helper PRIVATE
+      cef_sandbox_lib
+      ${CEF_SANDBOX_STANDARD_LIBS}
+    )
+  endif()
 endif()
 
 # 2. Browser-process Flutter bridge static library linked into the app runner.
@@ -114,6 +156,12 @@ target_compile_definitions(bodock_cef_webview PRIVATE
   __STDC_CONSTANT_MACROS
   __STDC_FORMAT_MACROS
 )
+if(BODOCK_CEF_USE_SANDBOX)
+  target_compile_definitions(bodock_cef_webview PUBLIC
+    CEF_USE_SANDBOX=1
+    BODOCK_CEF_USE_SANDBOX=1
+  )
+endif()
 target_include_directories(bodock_cef_webview PUBLIC
   "${CMAKE_CURRENT_LIST_DIR}"
 )
@@ -128,6 +176,12 @@ target_link_libraries(bodock_cef_webview PUBLIC
   ${CEF_STANDARD_LIBS}
   shell32.lib
 )
+if(BODOCK_CEF_USE_SANDBOX)
+  target_link_libraries(bodock_cef_webview PUBLIC
+    cef_sandbox_lib
+    ${CEF_SANDBOX_STANDARD_LIBS}
+  )
+endif()
 add_dependencies(bodock_cef_webview flutter_assemble bodock_cef_helper)
 
 # Export variables for top-level Windows CMakeLists.txt install() rules.

@@ -10,6 +10,16 @@ set(BINARY_NAME "bodock_standalone")
 # versions of CMake.
 cmake_policy(VERSION 3.14...3.25)
 
+# Optional embedded CEF (Chromium Embedded Framework) Windows WebView support.
+# Can be enabled via -DBODOCK_ENABLE_CEF=ON or environment variable BODOCK_ENABLE_CEF=1.
+set(_bodock_enable_cef_default OFF)
+if(DEFINED ENV{BODOCK_ENABLE_CEF} AND "$ENV{BODOCK_ENABLE_CEF}" MATCHES "^(1|ON|TRUE|true|on)$")
+  set(_bodock_enable_cef_default ON)
+endif()
+option(BODOCK_ENABLE_CEF
+  "Build and bundle embedded CEF Windows x64 WebView plugin (bodock_cef_webview)"
+  ${_bodock_enable_cef_default})
+
 # Define build configuration option.
 get_property(IS_MULTICONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(IS_MULTICONFIG)
@@ -61,6 +71,20 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Embedded CEF WebView static library & subprocess helper wiring.
+if(BODOCK_ENABLE_CEF)
+  get_filename_component(BODOCK_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+  set(BODOCK_WINDOWS_CEF_DIR "${BODOCK_REPO_ROOT}/windows_cef")
+  if(NOT EXISTS "${BODOCK_WINDOWS_CEF_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR
+      "BODOCK_ENABLE_CEF=ON was requested, but '${BODOCK_WINDOWS_CEF_DIR}/CMakeLists.txt' was not found.")
+  endif()
+  add_subdirectory("${BODOCK_WINDOWS_CEF_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/windows_cef")
+  target_link_libraries(${BINARY_NAME} PRIVATE bodock_cef_webview)
+  target_compile_definitions(${BINARY_NAME} PRIVATE BODOCK_ENABLE_CEF=1)
+  add_dependencies(${BINARY_NAME} bodock_cef_helper)
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
@@ -89,6 +113,62 @@ if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
+endif()
+
+# Copy embedded CEF subprocess helper, DLLs, snapshots, and resources (including
+# locales/*.pak and resources/*) into the runner output directory for Release,
+# Profile, and Debug builds when BODOCK_ENABLE_CEF=ON.
+if(BODOCK_ENABLE_CEF)
+  install(TARGETS bodock_cef_helper
+    RUNTIME DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+
+  if(DEFINED BODOCK_CEF_BINARY_DIR AND DEFINED BODOCK_CEF_BINARY_FILES)
+    foreach(_cef_bin IN LISTS BODOCK_CEF_BINARY_FILES)
+      set(_cef_bin_src "${BODOCK_CEF_BINARY_DIR}/${_cef_bin}")
+      if(IS_DIRECTORY "${_cef_bin_src}")
+        install(DIRECTORY "${_cef_bin_src}"
+          DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+          COMPONENT Runtime)
+      elseif(EXISTS "${_cef_bin_src}")
+        install(FILES "${_cef_bin_src}"
+          DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+          COMPONENT Runtime)
+      endif()
+    endforeach()
+  endif()
+
+  if(DEFINED BODOCK_CEF_RESOURCE_DIR AND DEFINED BODOCK_CEF_RESOURCE_FILES)
+    foreach(_cef_res IN LISTS BODOCK_CEF_RESOURCE_FILES)
+      set(_cef_res_src "${BODOCK_CEF_RESOURCE_DIR}/${_cef_res}")
+      if(IS_DIRECTORY "${_cef_res_src}")
+        install(DIRECTORY "${_cef_res_src}"
+          DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+          COMPONENT Runtime)
+      elseif(EXISTS "${_cef_res_src}")
+        install(FILES "${_cef_res_src}"
+          DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+          COMPONENT Runtime)
+      endif()
+    endforeach()
+    # Ensure locales/ and resources/ directories are always installed if present.
+    if(IS_DIRECTORY "${BODOCK_CEF_RESOURCE_DIR}/locales")
+      list(FIND BODOCK_CEF_RESOURCE_FILES "locales" _cef_locales_idx)
+      if(_cef_locales_idx EQUAL -1)
+        install(DIRECTORY "${BODOCK_CEF_RESOURCE_DIR}/locales"
+          DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+          COMPONENT Runtime)
+      endif()
+    endif()
+    if(IS_DIRECTORY "${BODOCK_CEF_RESOURCE_DIR}/resources")
+      list(FIND BODOCK_CEF_RESOURCE_FILES "resources" _cef_resources_idx)
+      if(_cef_resources_idx EQUAL -1)
+        install(DIRECTORY "${BODOCK_CEF_RESOURCE_DIR}/resources"
+          DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+          COMPONENT Runtime)
+      endif()
+    endif()
+  endif()
 endif()
 
 # Copy the native assets provided by the hook/build.dart from all packages.

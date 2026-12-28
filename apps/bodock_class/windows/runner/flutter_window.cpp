@@ -16,6 +16,9 @@
 #include <variant>
 
 #include "flutter/generated_plugin_registrant.h"
+#ifdef BODOCK_ENABLE_CEF
+#include "bodock_cef_webview_plugin.h"
+#endif
 
 namespace {
 
@@ -31,6 +34,7 @@ constexpr int kSubWindowMinLogicalWidth = 960;
 constexpr int kSubWindowMinLogicalHeight = 640;
 constexpr UINT_PTR kFlutterViewSubclassId = 0xB0D0C001;
 std::atomic<bool> g_native_webview_created{false};
+std::atomic<bool> g_cef_was_used{false};
 
 int MinInt(int a, int b) { return a < b ? a : b; }
 int ClampInt(int v, int lo, int hi) {
@@ -419,6 +423,9 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+#ifdef BODOCK_ENABLE_CEF
+  BodockCefWebviewPluginRegister(flutter_controller_->engine(), GetHandle());
+#endif
   HWND flutter_view_hwnd = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(flutter_view_hwnd);
   if (flutter_view_hwnd != nullptr && ::IsWindow(flutter_view_hwnd)) {
@@ -745,11 +752,22 @@ void FlutterWindow::OnDestroy() {
     g_overlay_channel->SetMethodCallHandler(nullptr);
     g_overlay_channel = nullptr;
   }
+#ifdef BODOCK_ENABLE_CEF
+  if (BodockCefWasInitialized()) {
+    g_cef_was_used.store(true);
+  }
+  // Idempotent teardown: releases the CEF plugin host and shuts down CEF if
+  // initialized, without crashing if CEF was never used or already shut down.
+  BodockCefShutdown();
+#endif
   // Sub-windows or any process that created a native WebView2 (PR #180 pool)
   // must skip controller teardown so ~FlutterWindow() / ~WebviewWindowsPlugin()
   // -> ~WebviewBridge() -> UnregisterTexture cannot fault in flutter_windows.dll.
+  // When embedded CEF handled the session without WebView2, allow normal clean
+  // teardown after BodockCefShutdown().
   if (flutter_controller_) {
-    if (is_sub_window_ || g_native_webview_created.load()) {
+    if (g_native_webview_created.load() ||
+        (is_sub_window_ && !g_cef_was_used.load())) {
       flutter_controller_.release();
       ::TerminateProcess(::GetCurrentProcess(), 0);
     } else {
@@ -803,8 +821,18 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
   }
 
+#ifdef BODOCK_ENABLE_CEF
+  if (message == WM_CLOSE || message == WM_QUERYENDSESSION) {
+    if (BodockCefWasInitialized()) {
+      g_cef_was_used.store(true);
+      BodockCefShutdown();
+    }
+  }
+#endif
+
   if ((message == WM_CLOSE || message == WM_QUERYENDSESSION) &&
-      (is_sub_window_ || g_native_webview_created.load())) {
+      (g_native_webview_created.load() ||
+       (is_sub_window_ && !g_cef_was_used.load()))) {
     // Any process with parked WebView2 instances (sub-window or Main Home)
     // must bypass ~WebviewWindowsPlugin() -> ~WebviewBridge() ->
     // UnregisterTexture (0xC0000005 -> 0xC000041D in flutter_windows.dll).

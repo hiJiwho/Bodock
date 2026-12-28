@@ -9,6 +9,9 @@
 
 #include "include/cef_app.h"
 #include "include/cef_render_process_handler.h"
+#if defined(BODOCK_CEF_USE_SANDBOX) || defined(CEF_USE_SANDBOX)
+#include "include/cef_sandbox_win.h"
+#endif
 
 namespace {
 
@@ -46,7 +49,13 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   (void)lpCmdLine;
   (void)nCmdShow;
 
+  void* sandbox_info = nullptr;
+#if defined(BODOCK_CEF_USE_SANDBOX) || defined(CEF_USE_SANDBOX)
+  CefScopedSandboxInfo scoped_sandbox;
+  sandbox_info = scoped_sandbox.sandbox_info();
+#endif
+
   CefMainArgs main_args(hInstance);
   CefRefPtr<BodockCefHelperApp> app(new BodockCefHelperApp());
-  return CefExecuteProcess(main_args, app.get(), nullptr);
+  return CefExecuteProcess(main_args, app.get(), sandbox_info);
 }
