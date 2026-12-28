@@ -21,6 +21,7 @@ import '../features/common/class_session_banner.dart';
 import '../features/student/student_home.dart';
 import '../features/teacher/class_session_panel.dart';
 import '../features/teacher/teacher_home.dart';
+import '../features/teacher/classroom_display_screen.dart';
 import '../theme/boardest_theme.dart';
 import '../utils/responsive.dart';
 import '../widgets/sys_fallback_diag_card.dart';
@@ -3256,7 +3257,19 @@ class _BodockClassShellState extends State<BodockClassShell>
             Navigator.of(ctx).pop();
             _openBodockSettings();
           },
-          onOpenClassScreen: () => Navigator.of(ctx).pop(),
+          onOpenClassScreen: () {
+            Navigator.of(ctx).push(
+              MaterialPageRoute<void>(
+                builder: (_) => Theme(
+                  data: BoardestTokens.darkFor(
+                    highContrast: bodockHighContrastOf(context),
+                    boldText: bodockBoldTextOf(context),
+                  ),
+                  child: ClassroomDisplayScreen(manager: _manager),
+                ),
+              ),
+            );
+          },
         ),
       ),
     ));

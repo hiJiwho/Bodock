@@ -30,19 +30,20 @@ class _TeacherHomeState extends State<TeacherHome> {
 
   Widget _actions() => ListView(padding: const EdgeInsets.all(16), children: [
         for (final e in [
-          (Icons.storefront_rounded, '스토어 / 모듈 실행', widget.onOpenStore),
-          (Icons.tv_rounded, '교실 화면 열기', widget.onOpenClassScreen),
-          (Icons.settings_rounded, '설정', widget.onOpenSettings),
+          (const Key('teacher_home_open_store_tile'), Icons.storefront_rounded, '스토어 / 모듈 실행', widget.onOpenStore),
+          (const Key('teacher_home_open_class_screen_tile'), Icons.tv_rounded, '교실 화면 열기', widget.onOpenClassScreen),
+          (const Key('teacher_home_open_settings_tile'), Icons.settings_rounded, '설정', widget.onOpenSettings),
         ])
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: BoardestCard(
               padding: EdgeInsets.zero,
               child: ListTile(
-                leading: Icon(e.$1, color: BoardestTokens.accent),
-                title: Text(e.$2),
+                key: e.$1,
+                leading: Icon(e.$2, color: BoardestTokens.accent),
+                title: Text(e.$3),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: e.$3,
+                onTap: e.$4,
               ),
             ),
           ),
