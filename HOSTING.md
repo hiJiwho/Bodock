@@ -16,8 +16,8 @@
 | `https://*.mod.bodock.753210.xyz` | 모듈 직링크 라우터 | Worker `bodock-mod-router` (`tools/cf_sites/mod_router/worker.js`) | 직링크 22호스트(급식/쪽지 HTML 302, 일반은 `fast.bodock.753210.xyz/?module=<id>` 302), `*.sys.mod` 21 + `neis.basic.all` = HTTP 410 톰스톤(`SYSTEM_MODULE_API_ONLY` / `DEPRECATED_SYSTEM_HOST`) |
 | `https://store.753210.xyz` | (폐기) 구 모듈 스토어 CDN | Worker 삭제 · DNS **NXDOMAIN** | 모듈 스토어는 `https://hijiwho.github.io/Bodock-store/` (GitHub Pages)에서 서빙 — `docs/INSTALLERS_DEPLOY.md` §9와 동일 |
 | `https://teach.753210.xyz` | 교사 웹 콘솔 / 교사 역할 호스트 | Firebase `bodock-class-753210` | 앱 코드(`bodock_module.dart`)가 `teach` 호스트로 교사 역할을 판별하므로 `fast` 통합 보류 |
-| `https://comcigan.753210.xyz` 등 comcigan 2호스트 | (폐기) 컴시간 JSON API 프록시 | Worker 삭제 · DNS **NXDOMAIN** | 시간표 API는 Firebase Functions `/api/comcigan` 으로 통합, 미배포(404) 시 앱이 오프라인 캐시로 폴백 (`docs/INSTALLERS_DEPLOY.md` §9) |
-| `https://timetable.753210.xyz` | (폐기) 시간표 JSON API Worker | Worker 삭제 · DNS **NXDOMAIN** | 시간표 API는 Firebase Functions `/api/comcigan` 으로 통합, 미배포(404) 시 앱이 오프라인 캐시로 폴백 (`docs/INSTALLERS_DEPLOY.md` §9) |
+| `https://comcigan.753210.xyz` 등 comcigan 2호스트 | (폐기) 컴시간 JSON API 프록시 | Worker 삭제 · DNS **NXDOMAIN** | 시간표 API는 `https://bodock.753210.xyz/api/comcigan/*` (Firebase Functions v2 `comcigan`, 프로젝트 `jiwhosboardest`, `asia-northeast3`)로 통합. Functions 미배포(404) 시 앱이 오프라인 캐시로 폴백 (`docs/INSTALLERS_DEPLOY.md` §9) |
+| `https://timetable.753210.xyz` | (폐기) 시간표 JSON API Worker | Worker 삭제 · DNS **NXDOMAIN** | 시간표 API는 `https://bodock.753210.xyz/api/comcigan/*` (Firebase Functions v2 `comcigan`, 프로젝트 `jiwhosboardest`, `asia-northeast3`)로 통합. Functions 미배포(404) 시 앱이 오프라인 캐시로 폴백 (`docs/INSTALLERS_DEPLOY.md` §9) |
 
 ## 2. 폐기 도메인 정책 (2026-12-19 확정)
 
@@ -54,7 +54,7 @@
   - Flutter 웹 런처: `https://bodock-class-753210.web.app` (외부 별칭 `fast.bodock.753210.xyz`, `teach.753210.xyz`)
   - 통합 OAuth 포털: `https://bodock-login.web.app` (외부 별칭 `login.bodock.753210.xyz`)
   - 단축 CDN / sysmod / 커널 버전: `https://bdo.web.app` (외부 별칭 `bdo.753210.xyz`)
-  - 컴시간 JSON API 프록시: `https://comcigan.753210.xyz` (Cloudflare Workers 전용 API 프록시, Firebase Hosting 미사용)
+  - 컴시간 JSON API 프록시: `https://bodock.753210.xyz/api/comcigan/*` (Firebase Functions v2 `comcigan` — 프로젝트 `jiwhosboardest`, `asia-northeast3`, Firebase Hosting `/api/comcigan/**` rewrite. 구 `comcigan.753210.xyz` Cloudflare Worker는 폐기·DNS NXDOMAIN)
 - **하드코딩 방지 가드**: `packages/bodock_kernel/test/bodock_domains_guard_test.dart`가 `bodock_domains.dart` 외의 앱/커널 Dart 코드에서 `753210.xyz` 또는 `https://*.web.app` URL이 직접 하드코딩되지 않도록 검증합니다.
 - **Google Cloud Console / Firebase Console 수동 설정 필요 항목 (`bodock-login-753210.web.app` 전환 시)**:
   - 현재 `.firebaserc`의 활성 호스팅 타깃은 `bodock-login` (`https://bodock-login.web.app`)이며, `hosting/bodock-login/index.html`은 `authDomain: bodock-4e0af.firebaseapp.com`으로 Firebase Auth Google OAuth를 수행합니다.

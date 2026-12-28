@@ -695,7 +695,11 @@ function Uninstall-SingleApp {
                             [void]$processes.Add(@{ id = $proc.Id; name = $proc.ProcessName; path = $exePath; action = 'dry-run'; status = 'would_stop' })
                         } else {
                             if (-not $proc.HasExited) {
-                                try { if ($proc.CloseMainWindow()) { $null = $proc.WaitForExit(3000) } } catch {}
+                                try {
+                                    if ($proc.CloseMainWindow()) { $null = $proc.WaitForExit(3000) }
+                                } catch {
+                                    Write-Verbose ("Uninstall-SingleApp: graceful close failed for {0} (PID {1}): {2}" -f $proc.ProcessName, $proc.Id, $_.Exception.Message)
+                                }
                             }
                             if (-not $proc.HasExited) {
                                 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
@@ -704,7 +708,9 @@ function Uninstall-SingleApp {
                             [void]$processes.Add(@{ id = $proc.Id; name = $proc.ProcessName; path = $exePath; action = 'stopped'; status = 'ok' })
                         }
                     }
-                } catch {}
+                } catch {
+                    Write-Verbose ("Uninstall-SingleApp: skipping process {0} (PID {1}) after inspection error: {2}" -f $proc.ProcessName, $proc.Id, $_.Exception.Message)
+                }
             }
         }
     }
@@ -751,7 +757,9 @@ function Uninstall-SingleApp {
                         break
                     }
                 }
-            } catch {}
+            } catch {
+                Write-Verbose ("Uninstall-SingleApp: skipping registry key {0} after read error: {1}" -f $sub.PSPath, $_.Exception.Message)
+            }
         }
     }
 
