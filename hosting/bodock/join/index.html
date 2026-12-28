@@ -238,6 +238,24 @@
       justify-content: space-between;
       flex-wrap: wrap;
     }
+    .join-fields {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    #leaveBtn {
+      min-height: 44px;
+      padding: 8px 14px;
+      font-size: 14px;
+    }
+    #shortAnswerForm {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #handBtn {
+      flex: 1;
+    }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -262,7 +280,7 @@
         개인 Google 계정이나 실명·전화번호를 수집하지 않습니다. 선생님이 안내한 6자리 코드와 닉네임(또는 출석 번호)만 입력해 주세요.
       </div>
       <form id="joinForm" novalidate>
-        <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="join-fields">
           <label for="codeInput">
             6자리 참여 코드
             <input
@@ -298,7 +316,7 @@
           <strong id="sessionTitle">실시간 학급 참여</strong>
           <div id="sessionMeta" class="subtitle"></div>
         </div>
-        <button id="leaveBtn" type="button" class="btn-secondary" style="min-height:44px;padding:8px 14px;font-size:14px;">
+        <button id="leaveBtn" type="button" class="btn-secondary">
           나가기
         </button>
       </div>
@@ -307,7 +325,7 @@
 
       <div id="choiceArea" class="option-grid hidden" role="group" aria-label="응답 선택지"></div>
 
-      <form id="shortAnswerForm" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+      <form id="shortAnswerForm" class="hidden">
         <label for="shortAnswerInput">
           단답형 응답 (최대 200자)
           <textarea id="shortAnswerInput" rows="3" maxlength="200" placeholder="여기에 생각을 적어 주세요"></textarea>
@@ -316,12 +334,18 @@
       </form>
 
       <div class="row">
-        <button id="handBtn" type="button" class="btn-hand" aria-pressed="false" style="flex:1;">
+        <button id="handBtn" type="button" class="btn-hand" aria-pressed="false">
           ✋ 손들기 / 확인
         </button>
       </div>
 
       <div id="sessionFeedback" class="feedback" role="status" aria-live="polite"></div>
+    </section>
+
+    <section id="noticeCard" class="card hidden" aria-label="참여 세션 안내" role="alert">
+      <p id="noticeTitle" class="question-box">세션이 종료되었거나 찾을 수 없습니다</p>
+      <p id="noticeDetail" class="subtitle"></p>
+      <button id="reenterBtn" type="button" class="btn-primary">다시 입력</button>
     </section>
   </main>
 
@@ -331,6 +355,7 @@
 
       var RTDB_BASE = 'https://jiwhosboardest-default-rtdb.firebaseio.com';
       var POLL_MS = 3000;
+      var MAX_POLL_BACKOFF_MS = 30000;
       var FETCH_TIMEOUT_MS = 8000;
       var SESSION_STORAGE_KEY = 'bodock_join_session_v1';
 
@@ -363,6 +388,7 @@
         ended: false,
         pollTimer: null,
         pollInFlight: false,
+        pollFailures: 0,
         sessionEpoch: 0,
         submittingAnswer: false,
         togglingHand: false
@@ -387,6 +413,10 @@
       var connectionPill = document.getElementById('connectionPill');
       var connectionDot = document.getElementById('connectionDot');
       var connectionLabel = document.getElementById('connectionLabel');
+      var noticeCard = document.getElementById('noticeCard');
+      var noticeTitle = document.getElementById('noticeTitle');
+      var noticeDetail = document.getElementById('noticeDetail');
+      var reenterBtn = document.getElementById('reenterBtn');
 
       function cleanCode(raw) {
         return String(raw || '').replace(/[^0-9]/g, '').slice(0, 6);
@@ -447,6 +477,10 @@
           return '서버 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.';
         }
         return fallbackMsg || '네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+      }
+
+      function isSessionGoneError(err) {
+        return !!err && (err.status === 401 || err.status === 403 || err.status === 404);
       }
 
       async function rtdbFetch(path, options) {
@@ -572,7 +606,11 @@
           });
           setFeedback(sessionFeedback, '응답이 전송되었습니다: ' + clean, false);
         } catch (err) {
-          setFeedback(sessionFeedback, formatRtdbError(err, '응답을 보내지 못했습니다. 네트워크를 확인해 주세요.'), true);
+          if (isSessionGoneError(err)) {
+            showSessionGone(err.status);
+          } else {
+            setFeedback(sessionFeedback, formatRtdbError(err, '응답을 보내지 못했습니다. 네트워크를 확인해 주세요.'), true);
+          }
         } finally {
           state.submittingAnswer = false;
         }
@@ -604,15 +642,21 @@
           handBtn.textContent = next ? '✋ 손 들었어요 (다시 누르면 내리기)' : '✋ 손들기 / 확인';
           setFeedback(sessionFeedback, next ? '선생님 화면에 손들기가 표시되었습니다.' : '손들기를 내렸습니다.', false);
         } catch (err) {
-          setFeedback(sessionFeedback, formatRtdbError(err, '손들기 상태를 변경하지 못했습니다.'), true);
+          if (isSessionGoneError(err)) {
+            showSessionGone(err.status);
+          } else {
+            setFeedback(sessionFeedback, formatRtdbError(err, '손들기 상태를 변경하지 못했습니다.'), true);
+          }
         } finally {
           state.togglingHand = false;
         }
       }
 
       async function pollSession() {
-        if (!state.schoolCode || !state.classKey || state.pollInFlight) return;
+        if (!state.schoolCode || !state.classKey || state.pollInFlight || state.ended) return;
+        clearPollTimer();
         var epoch = state.sessionEpoch;
+        var nextDelay = POLL_MS;
         state.pollInFlight = true;
         try {
           var meta = await rtdbFetch('class_sessions/' + state.schoolCode + '/' + state.classKey + '/meta');
@@ -639,26 +683,121 @@
           var prompt = await rtdbFetch('class_sessions/' + state.schoolCode + '/' + state.classKey + '/active_question');
           if (epoch !== state.sessionEpoch) return;
           renderPrompt(prompt);
+          if (state.pollFailures > 0) {
+            setFeedback(sessionFeedback, '', false);
+          }
+          state.pollFailures = 0;
+          connectionDot.className = 'status-dot';
+          connectionLabel.textContent = '참여 중';
         } catch (err) {
           if (epoch !== state.sessionEpoch) return;
-          if (err && (err.status === 401 || err.status === 403 || err.status === 404)) {
-            stopPolling();
+          if (isSessionGoneError(err)) {
+            showSessionGone(err.status);
+            return;
           }
+          state.pollFailures += 1;
+          nextDelay = Math.min(POLL_MS * Math.pow(2, state.pollFailures), MAX_POLL_BACKOFF_MS);
+          connectionLabel.textContent = '연결 재시도 중';
           setFeedback(sessionFeedback, formatRtdbError(err, '연결 상태를 다시 확인하는 중입니다...'), true);
         } finally {
-          state.pollInFlight = false;
+          if (epoch === state.sessionEpoch) {
+            state.pollInFlight = false;
+            if (!state.ended) {
+              schedulePoll(nextDelay);
+            }
+          }
         }
+      }
+
+      function clearPollTimer() {
+        if (state.pollTimer) {
+          clearTimeout(state.pollTimer);
+          state.pollTimer = null;
+        }
+      }
+
+      function schedulePoll(delay) {
+        clearPollTimer();
+        if (state.ended) return;
+        var epoch = state.sessionEpoch;
+        state.pollTimer = setTimeout(function () {
+          state.pollTimer = null;
+          if (epoch !== state.sessionEpoch || state.ended) return;
+          pollSession();
+        }, delay);
       }
 
       function stopPolling() {
-        if (state.pollTimer) {
-          clearInterval(state.pollTimer);
-          state.pollTimer = null;
-        }
+        clearPollTimer();
         state.pollInFlight = false;
       }
 
+      function showSessionGone(status) {
+        state.sessionEpoch++;
+        state.ended = true;
+        stopPolling();
+        clearSessionSnapshot();
+        handBtn.disabled = true;
+        Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
+          b.disabled = true;
+        });
+        Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, textarea, button'), function (el) {
+          el.disabled = true;
+        });
+        noticeTitle.textContent = '세션이 종료되었거나 찾을 수 없습니다';
+        noticeDetail.textContent = status === 404
+          ? '진행 중인 세션을 찾을 수 없습니다. 선생님께 참여 코드를 다시 확인해 주세요.'
+          : '세션 접근 권한이 없거나 세션이 종료되었습니다. 선생님께 참여 코드를 다시 확인해 주세요.';
+        sessionCard.classList.add('hidden');
+        connectionPill.classList.add('hidden');
+        noticeCard.classList.remove('hidden');
+        setFeedback(sessionFeedback, '', false);
+        setFeedback(joinFeedback, '', false);
+      }
+
+      function resetToJoinForm() {
+        state.sessionEpoch++;
+        stopPolling();
+        clearSessionSnapshot();
+        state.schoolCode = '';
+        state.classKey = '';
+        state.joinCode = '';
+        state.participantId = '';
+        state.nickname = '';
+        state.promptId = '';
+        state.selectedAnswer = '';
+        state.handRaised = false;
+        state.ended = false;
+        state.pollFailures = 0;
+        shortAnswerInput.value = '';
+        choiceArea.innerHTML = '';
+        choiceArea.classList.add('hidden');
+        shortAnswerForm.classList.add('hidden');
+        questionText.textContent = '선생님의 질문을 불러오는 중입니다...';
+        handBtn.disabled = false;
+        Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
+          b.disabled = false;
+        });
+        Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, textarea, button'), function (el) {
+          el.disabled = false;
+        });
+        handBtn.setAttribute('aria-pressed', 'false');
+        handBtn.textContent = '✋ 손들기 / 확인';
+        sessionCard.classList.add('hidden');
+        noticeCard.classList.add('hidden');
+        connectionPill.classList.add('hidden');
+        joinCard.classList.remove('hidden');
+        setFeedback(sessionFeedback, '', false);
+        setFeedback(joinFeedback, '', false);
+        codeInput.focus();
+        if (typeof codeInput.select === 'function') {
+          codeInput.select();
+        }
+      }
+
       async function enterSessionUi(focusQuestion) {
+        stopPolling();
+        state.pollFailures = 0;
         handBtn.disabled = false;
         Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
           b.disabled = false;
@@ -667,6 +806,7 @@
           el.disabled = false;
         });
         joinCard.classList.add('hidden');
+        noticeCard.classList.add('hidden');
         sessionCard.classList.remove('hidden');
         connectionPill.classList.remove('hidden');
         connectionDot.className = 'status-dot';
@@ -674,10 +814,6 @@
         setFeedback(joinFeedback, '', false);
         saveSessionSnapshot();
         await pollSession();
-        stopPolling();
-        if (!state.ended) {
-          state.pollTimer = setInterval(pollSession, POLL_MS);
-        }
         if (focusQuestion && questionText && typeof questionText.focus === 'function') {
           questionText.focus();
         }
@@ -749,39 +885,8 @@
 
       handBtn.addEventListener('click', toggleHandRaise);
 
-      leaveBtn.addEventListener('click', function () {
-        state.sessionEpoch++;
-        stopPolling();
-        clearSessionSnapshot();
-        state.schoolCode = '';
-        state.classKey = '';
-        state.joinCode = '';
-        state.participantId = '';
-        state.nickname = '';
-        state.promptId = '';
-        state.selectedAnswer = '';
-        state.handRaised = false;
-        state.ended = false;
-        shortAnswerInput.value = '';
-        choiceArea.innerHTML = '';
-        choiceArea.classList.add('hidden');
-        shortAnswerForm.classList.add('hidden');
-        questionText.textContent = '선생님의 질문을 불러오는 중입니다...';
-        handBtn.disabled = false;
-        Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
-          b.disabled = false;
-        });
-        Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, textarea, button'), function (el) {
-          el.disabled = false;
-        });
-        handBtn.setAttribute('aria-pressed', 'false');
-        handBtn.textContent = '✋ 손들기 / 확인';
-        sessionCard.classList.add('hidden');
-        connectionPill.classList.add('hidden');
-        joinCard.classList.remove('hidden');
-        setFeedback(sessionFeedback, '', false);
-        codeInput.focus();
-      });
+      leaveBtn.addEventListener('click', resetToJoinForm);
+      reenterBtn.addEventListener('click', resetToJoinForm);
 
       window.addEventListener('pagehide', stopPolling);
       window.addEventListener('beforeunload', stopPolling);
