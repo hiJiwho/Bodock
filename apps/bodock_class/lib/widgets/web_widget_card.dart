@@ -521,21 +521,9 @@ class WebWidgetCard extends StatelessWidget {
     }
 
     final hasLivePeriods = parsedPeriods.isNotEmpty;
-    final offlineNoTimetableCache =
-        !hasLivePeriods && manager != null && manager!.isOffline;
     final effectivePeriods = hasLivePeriods
         ? parsedPeriods
-        : offlineNoTimetableCache
-            ? const <_LivePeriodEntry>[]
-            : const <_LivePeriodEntry>[
-            _LivePeriodEntry(period: 1, subject: '국어', teacher: ''),
-            _LivePeriodEntry(period: 2, subject: '수학', teacher: ''),
-            _LivePeriodEntry(period: 3, subject: '영어', teacher: ''),
-            _LivePeriodEntry(period: 4, subject: '정보', teacher: ''),
-            _LivePeriodEntry(period: 5, subject: '과학', teacher: ''),
-            _LivePeriodEntry(period: 6, subject: '체육', teacher: ''),
-            _LivePeriodEntry(period: 7, subject: '창체', teacher: ''),
-          ];
+        : const <_LivePeriodEntry>[];
 
     final maxPeriod = effectivePeriods.fold<int>(
       7,
@@ -632,9 +620,11 @@ class WebWidgetCard extends StatelessWidget {
             nextEntry ??
             (effectivePeriods.isNotEmpty
                 ? effectivePeriods.first
-                : const _LivePeriodEntry(
+                : _LivePeriodEntry(
                     period: 0,
-                    subject: '오프라인',
+                    subject: (manager != null && manager!.isOffline)
+                        ? '오프라인'
+                        : '시간표 미연결',
                     teacher: '',
                   )));
 
@@ -1667,17 +1657,71 @@ class WebWidgetCard extends StatelessWidget {
           ),
         );
       }
+      final needsSchoolConfig = manager == null ||
+          (manager!.schoolName.trim().isEmpty &&
+              manager!.schoolId.trim().isEmpty);
       return Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            '등록된 시간표가 없습니다',
-            style: TextStyle(
-              color: style.secondaryTextColor,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              shadows: style.textShadows,
-            ),
+        key: const Key('bodock_timetable_empty_widget_state'),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.calendar_today_outlined,
+                size: veryCompact ? 16 : 20,
+                color: style.secondaryTextColor,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '시간표 미연결',
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: style.primaryTextColor,
+                  fontSize: veryCompact ? 11 : 12.5,
+                  fontWeight: FontWeight.w700,
+                  shadows: style.textShadows,
+                ),
+              ),
+              if (!veryCompact) ...[
+                const SizedBox(height: 2),
+                Text(
+                  needsSchoolConfig
+                      ? '학교 설정이 필요합니다'
+                      : '학교 설정을 확인하거나 다시 시도해 주세요',
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: style.secondaryTextColor,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w500,
+                    shadows: style.textShadows,
+                  ),
+                ),
+              ],
+              if (onRefresh != null) ...[
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  key: const Key('bodock_timetable_empty_retry_button'),
+                  onPressed: onRefresh,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    minimumSize: const Size(0, 28),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 13),
+                  label: const Text(
+                    '다시 시도',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       );
