@@ -2718,31 +2718,60 @@ class _BodockIntegratedModuleViewState
                       ),
                     if (tt?['origin'] != null &&
                         tt!['origin'].toString().trim().isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: BodockSurfaceTokens.accentSoft,
-                          borderRadius: BorderRadius.circular(999),
-                          border:
-                              Border.all(color: BodockSurfaceTokens.outline),
-                        ),
-                        child: Text(
-                          (tt['fallback'] == true || tt['degraded'] == true)
+                      Builder(
+                        builder: (_) {
+                          final origin = tt['origin'].toString().toLowerCase();
+                          final proxyStatus =
+                              tt['comciganProxyStatus']?.toString() ??
+                                  widget.manager.comciganProxyStatus;
+                          final proxyHttp =
+                              (tt['comciganProxyHttpStatus'] as num?)?.toInt() ??
+                                  widget.manager.comciganProxyLastHttpStatus;
+                          final isComciganDownOnNeis =
+                              origin == 'neis' &&
+                              proxyStatus != 'unknown' &&
+                              proxyStatus != 'ok';
+                          final badgeText = (tt['fallback'] == true ||
+                                  tt['degraded'] == true)
                               ? '오프라인 캐시'
-                              : switch (tt['origin'].toString().toLowerCase()) {
-                                  'comcigan' => '컴시간 연동',
-                                  'neis' => 'NEIS 연동',
-                                  _ => '오프라인 캐시',
-                                },
-                          style: const TextStyle(
-                            color: BodockSurfaceTokens.accent,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                              : isComciganDownOnNeis
+                                  ? '컴시간 서버 응답 없음(HTTP ${proxyHttp ?? 404}) — NEIS 데이터로 표시 중'
+                                  : switch (origin) {
+                                      'comcigan' => '컴시간 연동',
+                                      'neis' => 'NEIS 연동',
+                                      _ => '오프라인 캐시',
+                                    };
+                          return Container(
+                            key: isComciganDownOnNeis
+                                ? const Key('bodock_timetable_comcigan_degraded_badge')
+                                : null,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isComciganDownOnNeis
+                                  ? BodockSurfaceTokens.warning.withValues(alpha: 0.16)
+                                  : BodockSurfaceTokens.accentSoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: isComciganDownOnNeis
+                                    ? BodockSurfaceTokens.warning.withValues(alpha: 0.6)
+                                    : BodockSurfaceTokens.outline,
+                              ),
+                            ),
+                            child: Text(
+                              badgeText,
+                              style: TextStyle(
+                                color: isComciganDownOnNeis
+                                    ? BodockSurfaceTokens.warning
+                                    : BodockSurfaceTokens.accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),
@@ -4533,9 +4562,9 @@ class _BodockIntegratedModuleViewState
             const SizedBox(height: 6),
             Text(
               unconfigured
-                  ? '학교와 학년·반 정보를 먼저 설정한 뒤 새로고침을 눌러 시간표를 불러오세요.'
+                  ? '시간표를 불러오지 못했습니다. 학교 설정을 확인하거나 다시 시도해 주세요.'
                   : (hasError
-                      ? '네트워크 연결 또는 학교 시간표 서버 응답을 확인한 뒤 다시 시도해 주세요.'
+                      ? '시간표를 불러오지 못했습니다. 학교 설정을 확인하거나 다시 시도해 주세요.'
                       : '주말·공휴일이거나 아직 학교 시간표가 등록되지 않았습니다.'),
               textAlign: TextAlign.center,
               style: const TextStyle(

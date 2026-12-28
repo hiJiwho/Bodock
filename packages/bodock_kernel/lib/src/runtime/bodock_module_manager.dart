@@ -1653,12 +1653,78 @@ class BodockModuleManager extends ChangeNotifier {
     };
   }
 
+  String _comciganProxyStatus = 'unknown';
+  int? _comciganProxyLastHttpStatus;
+  bool _comciganProxyDegradedWarned = false;
+
+  /// Latest Comcigan proxy health status (`unknown`, `ok`, `http_404`, `non_json_http_<code>`, `http_<code>`).
+  String get comciganProxyStatus => _comciganProxyStatus;
+
+  /// Last HTTP status code returned by the Comcigan proxy, if any.
+  int? get comciganProxyLastHttpStatus => _comciganProxyLastHttpStatus;
+
+  /// True when the Comcigan proxy recently returned HTTP 404, non-2xx, or HTML/non-JSON.
+  bool get isComciganProxyDegraded =>
+      _comciganProxyStatus != 'unknown' && _comciganProxyStatus != 'ok';
+
+  /// Returns `true` only when [resp] is HTTP 2xx with a JSON-compatible
+  /// content-type (when present) and a body whose first non-whitespace
+  /// character is `{` or `[`. Rejects HTML 404/error pages before `jsonDecode`.
+  @visibleForTesting
+  static bool isComciganJsonResponse(http.Response resp) {
+    if (resp.statusCode < 200 || resp.statusCode >= 300) return false;
+    final contentType =
+        (resp.headers['content-type'] ?? resp.headers['Content-Type'] ?? '')
+            .trim()
+            .toLowerCase();
+    if (contentType.isNotEmpty) {
+      final isHtmlOrText = contentType.contains('text/html') ||
+          contentType.contains('application/xhtml') ||
+          contentType.contains('text/plain');
+      if (isHtmlOrText && !contentType.contains('json')) {
+        return false;
+      }
+    }
+    final trimmed = resp.body.trimLeft();
+    if (trimmed.isEmpty) return false;
+    final first = trimmed.codeUnitAt(0);
+    return first == 0x7B /* { */ || first == 0x5B /* [ */;
+  }
+
+  void _recordComciganProxyResponse(Uri uri, http.Response resp) {
+    _comciganProxyLastHttpStatus = resp.statusCode;
+    if (isComciganJsonResponse(resp)) {
+      _comciganProxyStatus = 'ok';
+      _comciganProxyDegradedWarned = false;
+      return;
+    }
+    final trimmed = resp.body.trimLeft().toLowerCase();
+    final looksHtml = trimmed.startsWith('<!doctype') ||
+        trimmed.startsWith('<html') ||
+        trimmed.startsWith('<');
+    if (resp.statusCode == 404) {
+      _comciganProxyStatus = 'http_404';
+    } else if (looksHtml) {
+      _comciganProxyStatus = 'non_json_http_${resp.statusCode}';
+    } else {
+      _comciganProxyStatus = 'http_${resp.statusCode}';
+    }
+    if (!_comciganProxyDegradedWarned) {
+      _comciganProxyDegradedWarned = true;
+      debugPrint(
+        '[BodockModuleManager] Comcigan proxy degraded (${uri.path}): '
+        'HTTP ${resp.statusCode}, nonJson=$looksHtml — falling back to NEIS timetable.',
+      );
+    }
+  }
+
   Future<http.Response> _comciganHttpGet(Uri uri) async {
     final overrideClient = _comciganHttpClientOverride;
-    if (overrideClient != null) {
-      return overrideClient.get(uri).timeout(_comciganTimeout);
-    }
-    return bodockHttpGet(uri, timeout: _comciganTimeout);
+    final resp = overrideClient != null
+        ? await overrideClient.get(uri).timeout(_comciganTimeout)
+        : await bodockHttpGet(uri, timeout: _comciganTimeout);
+    _recordComciganProxyResponse(uri, resp);
+    return resp;
   }
 
   /// Testable entry point for direct Comcigan fetch with cache/empty fallback.
@@ -1697,7 +1763,7 @@ class BodockModuleManager extends ChangeNotifier {
         '&grade=$grade&class=$classNo&offset=$offset',
       );
       final resp = await _comciganHttpGet(uri);
-      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      if (isComciganJsonResponse(resp)) {
         final decoded = jsonDecode(resp.body);
         if (decoded is Map<String, dynamic>) {
           if (decoded['fallback'] == true && _cachedTodayTimetable != null) {
@@ -1710,7 +1776,9 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
       return buildComciganFallbackPayload(
-        warning: 'Comcigan by-neis HTTP ${resp.statusCode}',
+        warning: resp.statusCode == 404
+            ? '컴시간 서버 응답 없음(HTTP 404)'
+            : 'Comcigan by-neis HTTP ${resp.statusCode} (non-JSON or error)',
         cachedFallback: _cachedTodayTimetable,
       );
     } on Object catch (e) {
@@ -1739,7 +1807,7 @@ class BodockModuleManager extends ChangeNotifier {
         '&grade=$grade&class=$classNo&offset=$offset',
       );
       final resp = await _comciganHttpGet(uri);
-      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      if (isComciganJsonResponse(resp)) {
         final decoded = jsonDecode(resp.body);
         if (decoded is Map<String, dynamic>) {
           if (decoded['fallback'] == true && _cachedTodayTimetable != null) {
@@ -1752,7 +1820,9 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
       return buildComciganFallbackPayload(
-        warning: 'Comcigan by-school HTTP ${resp.statusCode}',
+        warning: resp.statusCode == 404
+            ? '컴시간 서버 응답 없음(HTTP 404)'
+            : 'Comcigan by-school HTTP ${resp.statusCode} (non-JSON or error)',
         cachedFallback: _cachedTodayTimetable,
       );
     } on Object catch (e) {
@@ -3650,7 +3720,7 @@ class BodockModuleManager extends ChangeNotifier {
         '$_comciganBaseUrl/api/comcigan/search?school=${Uri.encodeQueryComponent(trimmed)}',
       );
       final resp = await _comciganHttpGet(uri);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return 0;
+      if (!isComciganJsonResponse(resp)) return 0;
       final decoded = jsonDecode(resp.body);
 
       List<dynamic> candidates = const [];
@@ -7958,7 +8028,7 @@ class BodockModuleManager extends ChangeNotifier {
           '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset&grade=$grade&class=$classNo',
         );
         final resp = await _comciganHttpGet(uri);
-        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        if (isComciganJsonResponse(resp)) {
           final decoded = jsonDecode(resp.body);
           final workerIsDegraded = decoded is Map &&
               (decoded['fallback'] == true ||
@@ -8134,11 +8204,17 @@ class BodockModuleManager extends ChangeNotifier {
         offset: offset,
       );
       if (neisResult != null) {
-        await syscalls.kvSet('sys-neis', cacheKey, neisResult);
+        final enrichedNeis = <String, dynamic>{
+          ...neisResult,
+          if (isComciganProxyDegraded) 'comciganProxyStatus': _comciganProxyStatus,
+          if (isComciganProxyDegraded && _comciganProxyLastHttpStatus != null)
+            'comciganProxyHttpStatus': _comciganProxyLastHttpStatus,
+        };
+        await syscalls.kvSet('sys-neis', cacheKey, enrichedNeis);
         if (isOwnCurrentTimetable) {
-          await _storeTimetableCache(neisResult);
+          await _storeTimetableCache(enrichedNeis);
         }
-        return neisResult;
+        return enrichedNeis;
       }
     }
 
@@ -14083,7 +14159,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             '&offset=$offset',
           );
           final resp = await _comciganHttpGet(byTeacherUri);
-          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          if (isComciganJsonResponse(resp)) {
             final decoded = jsonDecode(resp.body);
             if (decoded is Map<String, dynamic> &&
                 decoded['ok'] == true &&
@@ -14133,7 +14209,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
           );
           final resp = await _comciganHttpGet(uri);
-          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          if (isComciganJsonResponse(resp)) {
             final decoded = jsonDecode(resp.body);
             if (decoded is Map<String, dynamic> && decoded['fallback'] != true) {
               final workerData = decoded['data'];

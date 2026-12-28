@@ -242,5 +242,55 @@ void main() {
       expect(res['anonymousMatchKey'], '남궁민');
       expect(res['todayPeriods'], isEmpty);
     });
+
+    test('W2: HTTP 404 HTML sets comciganProxyStatus=http_404 and skips JSON parse', () async {
+      final html404 = http.Response(
+        '<!DOCTYPE html><html><head><title>Page not found</title></head><body>Page not found</body></html>',
+        404,
+        headers: const <String, String>{'content-type': 'text/html; charset=utf-8'},
+      );
+      expect(BodockModuleManager.isComciganJsonResponse(html404), isFalse);
+      expect(
+        BodockModuleManager.isComciganJsonResponse(
+          http.Response(
+            '<html><body>200 HTML</body></html>',
+            200,
+            headers: const <String, String>{'content-type': 'text/html'},
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        BodockModuleManager.isComciganJsonResponse(
+          http.Response(
+            '{"ok":true}',
+            200,
+            headers: const <String, String>{'content-type': 'application/json'},
+          ),
+        ),
+        isTrue,
+      );
+
+      final manager = BodockModuleManager();
+      manager.configureComciganForTest(
+        httpClient: _StaticResponseHttpClient(
+          statusCode: 404,
+          body: '<!DOCTYPE html><html><body>Page not found</body></html>',
+        ),
+        timeout: const Duration(milliseconds: 200),
+      );
+
+      final res = await manager.fetchComciganByNeis(
+        officeCode: 'B10',
+        schoolCode: '7081508',
+        grade: 1,
+        classNo: 1,
+      );
+      expect(res, isNotNull);
+      expect(res!['fallback'], isTrue);
+      expect(manager.comciganProxyStatus, 'http_404');
+      expect(manager.comciganProxyLastHttpStatus, 404);
+      expect(manager.isComciganProxyDegraded, isTrue);
+    });
   });
 }
