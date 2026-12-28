@@ -240,6 +240,72 @@
     let pollTimerId = null;
     let activeAbort = null;
     let pollingActive = false;
+    let progressActive = false;
+    let progressTimerId = null;
+    let progressAbort = null;
+
+    function stopProgressPolling() {
+      progressActive = false;
+      if (progressTimerId !== null) {
+        clearTimer(progressTimerId);
+        progressTimerId = null;
+      }
+      if (progressAbort) {
+        try { progressAbort.abort(); } catch (err) { console.debug('[installer] progress abort failed:', err); }
+        progressAbort = null;
+      }
+    }
+
+    function formatProgressLine(p) {
+      if (!p || typeof p !== 'object') return '';
+      const msg = p.message || p.step || '';
+      if (!msg) return '';
+      const pct = typeof p.percent === 'number' ? ` (${Math.max(0, Math.min(100, Math.round(p.percent)))}%)` : '';
+      return p.appId ? `[${p.appId}] ${msg}${pct}` : `${msg}${pct}`;
+    }
+
+    async function pollProgressOnce() {
+      if (!progressActive || !fetchImpl) return;
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      progressAbort = controller;
+      const timeoutId = controller
+        ? setTimer(() => { try { controller.abort(); } catch (err) { console.debug('[installer] progress abort failed:', err); } }, pingTimeoutMs)
+        : null;
+      try {
+        const res = await fetchImpl(`${bridgeBaseUrl()}/progress`, {
+          method: 'GET',
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-store',
+          signal: controller ? controller.signal : undefined,
+        });
+        if (res && res.ok) {
+          const data = await res.json().catch(() => null);
+          const line = formatProgressLine(data && data.progress);
+          if (line && state.phase === STATES.INSTALLING && state.progressLogs[state.progressLogs.length - 1] !== line) {
+            state.progressLogs.push(line);
+            notify();
+          }
+        }
+      } catch (err) {
+        console.debug('[installer] progress poll failed:', err);
+      } finally {
+        if (timeoutId !== null) clearTimer(timeoutId);
+        if (progressAbort === controller) progressAbort = null;
+      }
+      if (progressActive) {
+        progressTimerId = setTimer(() => {
+          progressTimerId = null;
+          pollProgressOnce();
+        }, 500);
+      }
+    }
+
+    function startProgressPolling() {
+      if (progressActive) return;
+      progressActive = true;
+      pollProgressOnce();
+    }
 
     function notify() {
       onStateChange(Object.assign({}, state, {
@@ -529,6 +595,7 @@
         }, installTimeoutMs)
         : null;
       try {
+        startProgressPolling();
         const res = await fetchImpl(`${bridgeBaseUrl()}/install`, {
           method: 'POST',
           mode: 'cors',
@@ -557,6 +624,7 @@
         notify();
         return null;
       } finally {
+        stopProgressPolling();
         if (installTimer !== null) clearTimer(installTimer);
       }
     }
