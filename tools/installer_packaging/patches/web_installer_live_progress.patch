@@ -1,0 +1,221 @@
+--- a/hosting/install/install.sh
++++ b/hosting/install/install.sh
+@@ -103,6 +103,37 @@
+ _SESSION_ORIGIN_CONSENT: dict[str, bool] = {}
+ _CONSENT_LOCK = threading.Lock()
+ _INSTALL_LOCK = threading.Lock()
++
++# Live progress for the web UI (GET /progress). Read by BridgeHandler while
++# POST /install is still running (it blocks until the pipeline finishes).
++_PROGRESS_LOCK = threading.Lock()
++_PROGRESS_STATE: dict = {
++    "phase": "idle",
++    "appId": None,
++    "step": None,
++    "percent": 0,
++    "message": "",
++    "updatedAt": None,
++}
++
++
++def set_progress(phase: str, message: str = "", *, app_id: str | None = None, step: str | None = None, percent: int | None = None) -> None:
++    with _PROGRESS_LOCK:
++        _PROGRESS_STATE["phase"] = phase
++        if app_id is not None:
++            _PROGRESS_STATE["appId"] = app_id
++        if step is not None:
++            _PROGRESS_STATE["step"] = step
++        if percent is not None:
++            _PROGRESS_STATE["percent"] = max(0, min(100, int(percent)))
++        if message:
++            _PROGRESS_STATE["message"] = message
++        _PROGRESS_STATE["updatedAt"] = time.time()
++
++
++def get_progress() -> dict:
++    with _PROGRESS_LOCK:
++        return dict(_PROGRESS_STATE)
+ 
+ def _trusted_origins_file() -> Path:
+     return Path.home() / ".config" / "bodock-installer" / "trusted-origins.json"
+@@ -261,6 +292,11 @@
+     total = 0
+     try:
+         with opener.open(req, timeout=60) as resp, dest_zip.open("wb") as out:
++            try:
++                expected_total = int(resp.headers.get("Content-Length", "0") or 0)
++            except (TypeError, ValueError):
++                expected_total = 0
++            last_reported_kb = -1
+             while True:
+                 chunk = resp.read(65536)
+                 if not chunk:
+@@ -269,6 +305,16 @@
+                 if total > MAX_DOWNLOAD_BYTES:
+                     raise InstallError("Download exceeds maximum allowed size", 413, "too_large")
+                 out.write(chunk)
++                reported_kb = total // (256 * 1024)
++                if reported_kb != last_reported_kb:
++                    last_reported_kb = reported_kb
++                    pct = 5 + (int(45 * total / expected_total) if expected_total > 0 else 0)
++                    set_progress(
++                        "installing",
++                        f"다운로드 중... ({total // 1024} KB" + (f" / {expected_total // 1024} KB" if expected_total > 0 else "") + ")",
++                        step="download",
++                        percent=min(50, pct),
++                    )
+         if total == 0:
+             raise InstallError("Downloaded archive is empty", 502, "download_failed")
+     except urllib.error.HTTPError as exc:
+@@ -525,20 +571,26 @@
+         extract_dir.mkdir()
+ 
+         print(f"[INFO] Downloading {clean_id}...", flush=True)
++        set_progress("installing", f"{clean_id} 다운로드 준비 중...", app_id=clean_id, step="download", percent=3)
+         download_zip(clean_url, zip_path)
++        set_progress("installing", f"{clean_id} 다운로드 완료 — 무결성 확인 중...", app_id=clean_id, step="verify", percent=52)
+         if expected_sha256:
+             print(f"[INFO] Verifying SHA-256 for {clean_id}...", flush=True)
+             verify_file_sha256(zip_path, expected_sha256)
+         print(f"[INFO] Validating archive for {clean_id}...", flush=True)
+         validate_zip_safety(zip_path)
++        set_progress("installing", f"{clean_id} 압축 해제 중...", app_id=clean_id, step="extract", percent=65)
+         print(f"[INFO] Extracting {clean_id}...", flush=True)
+         extract_zip(zip_path, extract_dir)
+         src_app = locate_app_bundle(extract_dir, clean_id)
+         dest_root = choose_install_root()
++        set_progress("installing", f"{clean_id} 설치 중...", app_id=clean_id, step="install", percent=80)
+         dest_app = install_bundle(src_app, dest_root)
+         clear_quarantine(dest_app)
++        set_progress("installing", f"{dest_app.name} 실행 중...", app_id=clean_id, step="launch", percent=95)
+         launched = launch_app(dest_app, launch_after=launch_after)
+         print(f"[OK] Installed {dest_app.name} -> {dest_app}", flush=True)
++        set_progress("done", f"{clean_id} 설치 완료: {dest_app.name}", app_id=clean_id, step="done", percent=100)
+ 
+     return {
+         "id": clean_id,
+@@ -662,6 +714,13 @@
+                 self._send_json(
+                     200,
+                     {"status": "ready", "os": "macos", "version": AGENT_VERSION, "consent": "granted"},
++                    allowed_origin,
++                )
++                return
++            if self.path == "/progress":
++                self._send_json(
++                    200,
++                    {"status": "ok", "os": "macos", "version": AGENT_VERSION, "progress": get_progress()},
+                     allowed_origin,
+                 )
+                 return
+@@ -747,6 +806,7 @@
+                 )
+                 return
+             results = []
++            set_progress("installing", "설치 시작", app_id=validated_items[0][0], step="start", percent=1)
+             try:
+                 for app_id, dl_url, expected_sha in validated_items:
+                     results.append(
+@@ -758,9 +818,11 @@
+                         )
+                     )
+             except InstallError as exc:
++                set_progress("error", exc.message, step="error")
+                 self._send_json(exc.status_code, {"status": "error", "error": exc.code, "message": exc.message, "results": results}, allowed_origin)
+                 return
+             except Exception as exc:
++                set_progress("error", str(exc), step="error")
+                 self._send_json(500, {"status": "error", "error": "install_failed", "message": str(exc), "results": results}, allowed_origin)
+                 return
+             finally:
+--- a/hosting/install/app.js
++++ b/hosting/install/app.js
+@@ -240,6 +240,72 @@
+     let pollTimerId = null;
+     let activeAbort = null;
+     let pollingActive = false;
++    let progressActive = false;
++    let progressTimerId = null;
++    let progressAbort = null;
++
++    function stopProgressPolling() {
++      progressActive = false;
++      if (progressTimerId !== null) {
++        clearTimer(progressTimerId);
++        progressTimerId = null;
++      }
++      if (progressAbort) {
++        try { progressAbort.abort(); } catch (err) { console.debug('[installer] progress abort failed:', err); }
++        progressAbort = null;
++      }
++    }
++
++    function formatProgressLine(p) {
++      if (!p || typeof p !== 'object') return '';
++      const msg = p.message || p.step || '';
++      if (!msg) return '';
++      const pct = typeof p.percent === 'number' ? ` (${Math.max(0, Math.min(100, Math.round(p.percent)))}%)` : '';
++      return p.appId ? `[${p.appId}] ${msg}${pct}` : `${msg}${pct}`;
++    }
++
++    async function pollProgressOnce() {
++      if (!progressActive || !fetchImpl) return;
++      const controller = typeof AbortController === 'function' ? new AbortController() : null;
++      progressAbort = controller;
++      const timeoutId = controller
++        ? setTimer(() => { try { controller.abort(); } catch (err) { console.debug('[installer] progress abort failed:', err); } }, pingTimeoutMs)
++        : null;
++      try {
++        const res = await fetchImpl(`${bridgeBaseUrl()}/progress`, {
++          method: 'GET',
++          mode: 'cors',
++          credentials: 'omit',
++          cache: 'no-store',
++          signal: controller ? controller.signal : undefined,
++        });
++        if (res && res.ok) {
++          const data = await res.json().catch(() => null);
++          const line = formatProgressLine(data && data.progress);
++          if (line && state.phase === STATES.INSTALLING && state.progressLogs[state.progressLogs.length - 1] !== line) {
++            state.progressLogs.push(line);
++            notify();
++          }
++        }
++      } catch (err) {
++        console.debug('[installer] progress poll failed:', err);
++      } finally {
++        if (timeoutId !== null) clearTimer(timeoutId);
++        if (progressAbort === controller) progressAbort = null;
++      }
++      if (progressActive) {
++        progressTimerId = setTimer(() => {
++          progressTimerId = null;
++          pollProgressOnce();
++        }, 500);
++      }
++    }
++
++    function startProgressPolling() {
++      if (progressActive) return;
++      progressActive = true;
++      pollProgressOnce();
++    }
+ 
+     function notify() {
+       onStateChange(Object.assign({}, state, {
+@@ -529,6 +595,7 @@
+         }, installTimeoutMs)
+         : null;
+       try {
++        startProgressPolling();
+         const res = await fetchImpl(`${bridgeBaseUrl()}/install`, {
+           method: 'POST',
+           mode: 'cors',
+@@ -557,6 +624,7 @@
+         notify();
+         return null;
+       } finally {
++        stopProgressPolling();
+         if (installTimer !== null) clearTimer(installTimer);
+       }
+     }

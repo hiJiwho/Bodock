@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bo-dock MSIX (.appx) manifest — Windows 10 1809+ (LTSC 2019/2021) x64, full-trust Win32.
+  build_appx.ps1 가 <Identity Version> 를 실제 버전(0.9.8.0)으로 치환하고
+  <Identity Publisher> 를 서명 인증서 subject 와 일치시킨다(기본 CN=753210).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <Identity
+    Name="753210.Bodock"
+    Publisher="CN=753210"
+    Version="0.9.8.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Bo-dock</DisplayName>
+    <PublisherDisplayName>753210</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Bo-dock 교실 런처 (Bodock classroom launcher)</Description>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ko-KR" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Bodock"
+                 Executable="Bo-dock\launcher3_app.exe"
+                 EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Bo-dock"
+        Description="Bo-dock 교실 런처"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#0F172A" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
