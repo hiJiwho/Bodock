@@ -807,129 +807,29 @@ class _BodockClassShellState extends State<BodockClassShell>
     }
   }
 
-  Future<void> _openModule(
-    BodockModuleManifest module, {
-    Map<String, dynamic> params = const {},
-  }) async {
-    if (!mounted) return;
-    final normalizedId = BodockModuleLauncher.normalizeModuleId(module.id);
-    try {
-      await BodockModuleLauncher.openById(
-        _launchContext,
-        _manager,
-        normalizedId,
-        params: params,
-        onOpenStore: _openStore,
-        fallbackModule: module,
-      );
-    } catch (e, st) {
-      final safeErr = BodockErrorSanitizer.sanitize(e);
-      debugPrint(
-        '[BodockClassShell] Failed to open module "$normalizedId": $safeErr\n${BodockErrorSanitizer.sanitize(st)}',
-      );
-      if (mounted) {
-        ScaffoldMessenger.maybeOf(_launchContext)?.showSnackBar(
-          SnackBar(
-            content: Text('모듈($normalizedId)을 열지 못했습니다: $safeErr'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
-  }
-
   bool _storeDialogOpen = false;
 
   void _openStore() {
     if (!mounted || _storeDialogOpen) return;
     _storeDialogOpen = true;
-    showDialog<void>(
-      context: _launchContext,
-      barrierDismissible: true,
-      barrierColor: Colors.black54,
-      builder: (storeCtx) {
-        final size = MediaQuery.sizeOf(storeCtx);
-        final dialogW = (size.width * 0.92).clamp(320.0, 1240.0);
-        final dialogH = (size.height * 0.88).clamp(420.0, 820.0);
-        void handleStoreEscape() {
-          if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;
-          final route = ModalRoute.of(storeCtx);
-          if (route != null && !route.isCurrent) return;
-          Navigator.of(storeCtx).maybePop();
-        }
-        return CallbackShortcuts(
-          bindings: <ShortcutActivator, VoidCallback>{
-            const SingleActivator(LogicalKeyboardKey.escape): handleStoreEscape,
-          },
-          child: Focus(
-            autofocus: true,
-            onKeyEvent: (_, event) {
-              if (event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.escape) {
-                handleStoreEscape();
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
-            child: Dialog(
-              backgroundColor: Colors.transparent,
-              insetPadding: const EdgeInsets.all(16),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: SizedBox(
-                  width: dialogW,
-                  height: dialogH,
-                  child: Scaffold(
-                    backgroundColor: BodockSurfaceTokens.bg,
-                    body: Column(
-                      children: [
-                        if (!kIsWeb)
-                          BodockCustomTitleBar(
-                            title: 'Bodock 스토어',
-                            leading: const BodockPluginLogo(
-                              moduleId: 'sys-store',
-                              size: 20,
-                            ),
-                            showMaximize: false,
-                            onClose: () => Navigator.of(storeCtx).maybePop(),
-                          ),
-                        Expanded(
-                          child: BodockStoreView(
-                            manager: _manager,
-                            onClose: () => Navigator.of(storeCtx).maybePop(),
-                            onOpenModule: (mod) {
-                              // R36: Launch target module before closing Store so a failed/unmapped
-                              // module (e.g. team-scoreboard) never vanishes Store to reveal NoiseDock.
-                              final canonicalId = BodockModuleIds.canonicalize(mod.id);
-                              final resolved = _manager.installedModules
-                                  .where((m) =>
-                                      BodockModuleIds.canonicalize(m.id) ==
-                                      canonicalId)
-                                  .firstOrNull ??
-                                  mod;
-                              _openModule(resolved);
-                              if (storeCtx.mounted) {
-                                Navigator.of(storeCtx).maybePop();
-                              }
-                            },
-                            onModuleInstalled: (_) async {
-                              if (mounted) setState(() {});
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    ).whenComplete(() {
-      _storeDialogOpen = false;
-      if (mounted) _restoreShellFocus();
-    });
+    unawaited(
+      BodockModuleLauncher.openById(
+        _launchContext,
+        _manager,
+        'sys-store',
+        onOpenStore: () {},
+        fallbackModule: BodockModuleManifest(
+          id: 'sys-store',
+          name: 'Bodock 스토어',
+          version: BodockModuleManager.kBodockAppVersion,
+          layer: BodockLayer.sysmod,
+          entry: 'logic.js',
+        ),
+      ).whenComplete(() {
+        _storeDialogOpen = false;
+        if (mounted) _restoreShellFocus();
+      }),
+    );
   }
 
   Future<Map<String, dynamic>> _loadSchoolProfileMap() async {

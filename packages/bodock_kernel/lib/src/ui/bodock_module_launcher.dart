@@ -1042,6 +1042,17 @@ abstract final class BodockModuleLauncher {
     return BodockModuleIds.canonicalize(trimmed);
   }
 
+  @visibleForTesting
+  static BodockWindowMode Function()? windowModeOverrideForTest;
+
+  @visibleForTesting
+  static bool Function({
+    required String moduleId,
+    required String title,
+    required bool isSystemModule,
+    VoidCallback? onClosed,
+  })? webPopupOpenerOverrideForTest;
+
   static Future<bool> openById(
     BuildContext context,
     BodockModuleManager manager,
@@ -1053,14 +1064,20 @@ abstract final class BodockModuleLauncher {
     BodockModuleManifest? fallbackModule,
   }) async {
     final canonicalId = normalizeModuleId(moduleId);
-    if (canonicalId == 'store' || canonicalId == 'sys-store') {
-      onOpenStore();
-      return true;
-    }
+    final isStore = canonicalId == 'store' || canonicalId == 'sys-store';
 
     final module = manager.findModuleById(canonicalId) ??
         manager.findModuleById(moduleId.trim()) ??
-        fallbackModule;
+        fallbackModule ??
+        (isStore
+            ? BodockModuleManifest(
+                id: 'sys-store',
+                name: 'Bodock 스토어',
+                version: BodockModuleManager.kBodockAppVersion,
+                layer: BodockLayer.sysmod,
+                entry: 'logic.js',
+              )
+            : null);
 
     if (module == null) {
       debugPrint(
@@ -1103,10 +1120,6 @@ abstract final class BodockModuleLauncher {
     bool openAsFloating = false,
   }) async {
     final canonicalId = normalizeModuleId(module.id);
-    if (canonicalId == 'store' || canonicalId == 'sys-store') {
-      onOpenStore();
-      return;
-    }
 
     var targetModule =
         canonicalId == module.id ? module : (manager.findModuleById(canonicalId) ?? module);
@@ -1138,8 +1151,9 @@ abstract final class BodockModuleLauncher {
       return;
     }
 
-    final windowMode =
-        forceFullScreen ? BodockWindowMode.fullscreen : resolveBodockWindowMode();
+    final windowMode = forceFullScreen
+        ? BodockWindowMode.fullscreen
+        : (windowModeOverrideForTest?.call() ?? resolveBodockWindowMode());
 
     if (windowMode == BodockWindowMode.webPopupWindow) {
       final isSysModule = targetModule.layer == BodockLayer.sysmod &&
@@ -1162,7 +1176,9 @@ abstract final class BodockModuleLauncher {
           canonicalId == 'clouddock' ||
           targetModule.id == 'mod-cloud';
       // Must be called synchronously before any await to avoid popup blockers.
-      final opened = bodockWebOpenModulePopup(
+      final popupOpener =
+          webPopupOpenerOverrideForTest ?? bodockWebOpenModulePopup;
+      final opened = popupOpener(
         moduleId: canonicalId,
         title: displayTitle,
         isSystemModule: isSysModule,

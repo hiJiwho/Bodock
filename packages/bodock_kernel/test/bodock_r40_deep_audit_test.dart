@@ -372,11 +372,24 @@ void main() {
 
 
   group('R40 Slot3 Kernel regressions (S3-02 & S3-03)', () {
-    test('S3-02: BodockNativeWindowLauncher refuses detached OS sub-window for store', () async {
+    test('S3-02: BodockNativeWindowLauncher launches detached OS sub-window for store', () async {
+      final launchedArgs = <List<String>>[];
+      BodockNativeWindowLauncher.executablePathOverride = 'bodock_class.exe';
+      BodockNativeWindowLauncher.processStarterOverride = (
+        executable,
+        arguments, {
+        ProcessStartMode mode = ProcessStartMode.detached,
+      }) async {
+        launchedArgs.add(arguments);
+        return _FakeStoreProcess(pid: 9000 + launchedArgs.length);
+      };
+      addTearDown(BodockNativeWindowLauncher.disposeForTest);
+
       final res1 = await BodockNativeWindowLauncher.launch(moduleId: 'store');
       final res2 = await BodockNativeWindowLauncher.launch(moduleId: 'sys-store');
-      expect(res1.launched, isFalse);
-      expect(res2.launched, isFalse);
+      expect(res1.launched, isTrue);
+      expect(res2.launched, isTrue);
+      expect(launchedArgs.first.join(' '), contains('store'));
     });
 
     test('S3-03: migrateSplitProductPrefsSync migrates R38/R39 Bodock prefs without overwriting existing Bo-dock prefs', () {
@@ -439,3 +452,14 @@ void main() {
     });
   });
 }
+
+class _FakeStoreProcess implements Process {
+  _FakeStoreProcess({required this.pid});
+
+  @override
+  final int pid;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+

@@ -289,9 +289,15 @@ class BodockClassSessionService {
     }
   }
 
-  /// Generates a 6-digit numeric join code (`100000`–`999999`).
-  String generateJoinCode() {
-    final code = 100000 + _random.nextInt(900000);
+  /// Generates a numeric join code (default 6 digits; supports 6–8 digits for G7 hardening).
+  String generateJoinCode({int length = 6}) {
+    final digits = length.clamp(6, 8);
+    var minVal = 1;
+    for (var i = 1; i < digits; i++) {
+      minVal *= 10;
+    }
+    final range = minVal * 9;
+    final code = minVal + _random.nextInt(range);
     return code.toString();
   }
 
@@ -325,10 +331,10 @@ class BodockClassSessionService {
         : collapsed;
   }
 
-  /// Sanitizes a 6-digit join code.
+  /// Sanitizes a 6-to-8 digit join code (matches RTDB `/^[0-9]{6,8}$/`).
   static String sanitizeJoinCode(String raw) {
     final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
-    return digits.length == 6 ? digits : '';
+    return (digits.length >= 6 && digits.length <= 8) ? digits : '';
   }
 
   /// Default options for a given prompt type.
