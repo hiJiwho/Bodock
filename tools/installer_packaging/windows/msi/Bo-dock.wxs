@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Bo-dock per-user MSI (WiX Toolset v3.14)
+  - InstallScope="perUser" -> %LOCALAPPDATA%\Programs\Bo-dock (관리자 권한/UAC 없음)
+  - 파일 목록은 heat.exe 로 생성되는 Harvest.wxs (ComponentGroup Id="AppFiles") 를 참조한다.
+  - 빌드: windows/msi/build_msi.ps1 -App bodock -Version 0.9.8 -SourceZip <bodock-launcher-windows.zip>
+  - UpgradeCode 는 한 번 확정하면 절대 바꾸지 않는다 (자동 업그레이드 키).
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="Bo-dock"
+           Language="1042"
+           Codepage="949"
+           Version="$(var.ProductVersion)"
+           Manufacturer="753210"
+           UpgradeCode="7A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D">
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             Platform="x64"
+             Description="Bo-dock classroom launcher (per-user)"
+             Comments="Bo-dock launcher install (per-user, no admin required)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Bo-dock is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/hiJiwho/Bodock-releases/releases/latest" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/hiJiwho/Bodock-releases" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Bo-dock" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="Bo-dock" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="ShortcutsComponent" Guid="C1A2B3C4-D5E6-4F70-8A9B-0C1D2E3F4A5B" Win64="yes">
+        <Shortcut Id="DesktopShortcut"
+                  Directory="DesktopFolder"
+                  Name="Bodock"
+                  Description="Bo-dock"
+                  Target="[INSTALLDIR]launcher3_app.exe"
+                  WorkingDirectory="INSTALLDIR"
+                  Icon="AppIcon.ico" />
+        <Shortcut Id="StartMenuShortcut"
+                  Directory="ApplicationProgramsFolder"
+                  Name="Bodock"
+                  Description="Bo-dock"
+                  Target="[INSTALLDIR]launcher3_app.exe"
+                  WorkingDirectory="INSTALLDIR"
+                  Icon="AppIcon.ico" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\753210\Bo-dock" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\753210\Bo-dock" Name="InstallDir" Type="string" Value="[INSTALLDIR]" />
+        <RegistryValue Root="HKCU" Key="Software\753210\Bo-dock" Name="Version" Type="string" Value="$(var.ProductVersion)" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="MainFeature" Title="Bo-dock" Description="Bo-dock 런처 및 모듈 파일" Level="1" Display="expand">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="ShortcutsComponent" />
+    </Feature>
+  </Product>
+</Wix>
