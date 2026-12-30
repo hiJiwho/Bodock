@@ -291,8 +291,11 @@ void main() {
           isTrue,
         );
 
-        // Delete message -> calls sys-rtdb deleteClassMessage
+        // Delete message -> shows confirmation dialog, then calls sys-rtdb deleteClassMessage
         await tester.tap(find.byTooltip('삭제'));
+        await tester.pumpAndSettle();
+        expect(find.text('이 쪽지를 삭제할까요?'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('bodock_msg_delete_confirm')));
         await tester.pumpAndSettle();
         expect(find.text('5교시 과학실로 이동하세요'), findsNothing);
         expect(

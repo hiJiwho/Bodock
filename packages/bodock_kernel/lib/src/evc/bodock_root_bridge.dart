@@ -17,6 +17,7 @@ import '../services/bodock_safe_prefs.dart';
 import 'bodock_bdm_spec.dart';
 import '../runtime/bodock_domains.dart';
 import '../services/bodock_url_policy.dart';
+import '../services/bodock_external_browser_launcher.dart';
 import 'bodock_module_crypto.dart';
 import '../standalone/bodock_host_api.dart';
 
@@ -1365,28 +1366,11 @@ class BodockRootBridge {
       return onOpenUrl!(sanitized);
     }
     if (kIsWeb) return false;
-    try {
-      if (Platform.isMacOS) {
-        await Process.start('open', [sanitized], mode: ProcessStartMode.detached);
-        return true;
-      }
-      if (Platform.isWindows) {
-        await Process.start(
-          'rundll32.exe',
-          ['url.dll,FileProtocolHandler', sanitized],
-          runInShell: false,
-          mode: ProcessStartMode.detached,
-        );
-        return true;
-      }
-      if (Platform.isLinux) {
-        await Process.start('xdg-open', [sanitized], mode: ProcessStartMode.detached);
-        return true;
-      }
-    } catch (e) {
-      debugPrint('[BodockRootBridge] osOpenUrl failed: $e');
+    final res = await BodockExternalBrowserLauncher.launchUrl(sanitized);
+    if (!res.launched && res.errorMessage != null) {
+      debugPrint('[BodockRootBridge] osOpenUrl failed: ${res.errorMessage}');
     }
-    return false;
+    return res.launched;
   }
 
   Future<bool> osOpenDeepLink(

@@ -2038,7 +2038,20 @@ class _BodockIntegratedModuleViewState
 
     return _wrapMaterialHost(
       context,
-      Focus(
+      CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            if (_shouldIgnoreEscapeForModal()) {
+              if (BodockModalOverlayRegistry.instance.isEscapeBlocked ||
+                  _tbpDialogOpen) {
+                BodockModalOverlayRegistry.instance.noteBlockedEscape();
+              }
+              return;
+            }
+            _handleClose();
+          },
+        },
+        child: Focus(
         focusNode: _moduleFocusNode,
         autofocus: true,
         onKeyEvent: (_, event) {
@@ -2046,8 +2059,12 @@ class _BodockIntegratedModuleViewState
             return KeyEventResult.ignored;
           }
           if (_shouldIgnoreEscapeForModal()) {
-            BodockModalOverlayRegistry.instance.noteBlockedEscape();
-            return KeyEventResult.handled;
+            if (BodockModalOverlayRegistry.instance.isEscapeBlocked ||
+                _tbpDialogOpen) {
+              BodockModalOverlayRegistry.instance.noteBlockedEscape();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
           }
           if (event is KeyDownEvent) {
             _handleClose();
@@ -2115,6 +2132,7 @@ class _BodockIntegratedModuleViewState
             ),
           ),
         ),
+      ),
     );
   }
 
@@ -2122,7 +2140,12 @@ class _BodockIntegratedModuleViewState
     if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return true;
     if (_tbpDialogOpen) return true;
     final route = ModalRoute.of(context);
-    if (route != null && !route.isCurrent) return true;
+    if (route != null) {
+      // When hosted inside a pushed MaterialPageRoute (e.g., TaskDock/MsgDock/PenDock),
+      // rootNav.canPop() is always true for the module route itself; use route.isCurrent
+      // so ESC closes the module unless a modal/dialog is pushed on top of it.
+      return !route.isCurrent;
+    }
     final rootNav = Navigator.maybeOf(context, rootNavigator: true);
     if (rootNav != null && rootNav.canPop()) return true;
     return false;
@@ -2718,31 +2741,60 @@ class _BodockIntegratedModuleViewState
                       ),
                     if (tt?['origin'] != null &&
                         tt!['origin'].toString().trim().isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: BodockSurfaceTokens.accentSoft,
-                          borderRadius: BorderRadius.circular(999),
-                          border:
-                              Border.all(color: BodockSurfaceTokens.outline),
-                        ),
-                        child: Text(
-                          (tt['fallback'] == true || tt['degraded'] == true)
+                      Builder(
+                        builder: (_) {
+                          final origin = tt['origin'].toString().toLowerCase();
+                          final proxyStatus =
+                              tt['comciganProxyStatus']?.toString() ??
+                                  widget.manager.comciganProxyStatus;
+                          final proxyHttp =
+                              (tt['comciganProxyHttpStatus'] as num?)?.toInt() ??
+                                  widget.manager.comciganProxyLastHttpStatus;
+                          final isComciganDownOnNeis =
+                              origin == 'neis' &&
+                              proxyStatus != 'unknown' &&
+                              proxyStatus != 'ok';
+                          final badgeText = (tt['fallback'] == true ||
+                                  tt['degraded'] == true)
                               ? '오프라인 캐시'
-                              : switch (tt['origin'].toString().toLowerCase()) {
-                                  'comcigan' => '컴시간 연동',
-                                  'neis' => 'NEIS 연동',
-                                  _ => '오프라인 캐시',
-                                },
-                          style: const TextStyle(
-                            color: BodockSurfaceTokens.accent,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                              : isComciganDownOnNeis
+                                  ? '컴시간 서버 응답 없음(HTTP ${proxyHttp ?? 404}) — NEIS 데이터로 표시 중'
+                                  : switch (origin) {
+                                      'comcigan' => '컴시간 연동',
+                                      'neis' => 'NEIS 연동',
+                                      _ => '오프라인 캐시',
+                                    };
+                          return Container(
+                            key: isComciganDownOnNeis
+                                ? const Key('bodock_timetable_comcigan_degraded_badge')
+                                : null,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isComciganDownOnNeis
+                                  ? BodockSurfaceTokens.warning.withValues(alpha: 0.16)
+                                  : BodockSurfaceTokens.accentSoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: isComciganDownOnNeis
+                                    ? BodockSurfaceTokens.warning.withValues(alpha: 0.6)
+                                    : BodockSurfaceTokens.outline,
+                              ),
+                            ),
+                            child: Text(
+                              badgeText,
+                              style: TextStyle(
+                                color: isComciganDownOnNeis
+                                    ? BodockSurfaceTokens.warning
+                                    : BodockSurfaceTokens.accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),
@@ -4533,9 +4585,9 @@ class _BodockIntegratedModuleViewState
             const SizedBox(height: 6),
             Text(
               unconfigured
-                  ? '학교와 학년·반 정보를 먼저 설정한 뒤 새로고침을 눌러 시간표를 불러오세요.'
+                  ? '시간표를 불러오지 못했습니다. 학교 설정을 확인하거나 다시 시도해 주세요.'
                   : (hasError
-                      ? '네트워크 연결 또는 학교 시간표 서버 응답을 확인한 뒤 다시 시도해 주세요.'
+                      ? '시간표를 불러오지 못했습니다. 학교 설정을 확인하거나 다시 시도해 주세요.'
                       : '주말·공휴일이거나 아직 학교 시간표가 등록되지 않았습니다.'),
               textAlign: TextAlign.center,
               style: const TextStyle(
@@ -5872,22 +5924,108 @@ class _BodockIntegratedModuleViewState
     } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
+  Future<void> _confirmDeleteLocalMessage(Map<String, dynamic> m) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_msg_delete_dialog'),
+        title: const Text('쪽지 삭제'),
+        content: const Text('이 쪽지를 삭제할까요?'),
+        actions: [
+          TextButton(
+            key: const Key('bodock_msg_delete_cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('bodock_msg_delete_confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _deleteLocalMessage(m);
+  }
+
   Future<void> _deleteLocalMessage(Map<String, dynamic> m) async {
     final targetClass = (m['targetClass'] ?? 'ALL').toString().trim();
     final resolvedTarget = targetClass.isNotEmpty ? targetClass : 'ALL';
+    final targetId = (m['id'] ?? '').toString().trim();
+    final targetText = (m['text'] ?? '').toString();
+    final targetTime = (m['time'] ?? '').toString();
+    final previousMessages = _localMessages
+        .map((entry) => Map<String, dynamic>.from(entry))
+        .toList();
+
+    int removeIndex = -1;
+    if (targetId.isNotEmpty) {
+      removeIndex = _localMessages.indexWhere(
+        (entry) => (entry['id'] ?? '').toString().trim() == targetId,
+      );
+    }
+    if (removeIndex < 0) {
+      removeIndex = _localMessages.indexOf(m);
+    }
+    if (removeIndex < 0) {
+      removeIndex = _localMessages.indexWhere((entry) {
+        final tc = (entry['targetClass'] ?? 'ALL').toString().trim();
+        final resolved = tc.isNotEmpty ? tc : 'ALL';
+        return (entry['text'] ?? '').toString() == targetText &&
+            (entry['time'] ?? '').toString() == targetTime &&
+            resolved == resolvedTarget;
+      });
+    }
+    if (removeIndex < 0) return;
+
+    // Invalidate any in-flight _loadLocalMessages() so stale KV snapshots cannot
+    // overwrite this optimistic deletion.
+    ++_localMessagesLoadGen;
     setState(() {
-      _localMessages.remove(m);
+      _localMessages.removeAt(removeIndex);
     });
     await _persistLocalMessages();
+
     final remainingForTarget = _localMessages.where((entry) {
       final tc = (entry['targetClass'] ?? 'ALL').toString().trim();
       return (tc.isNotEmpty ? tc : 'ALL') == resolvedTarget;
     }).toList();
+
+    Future<void> rollbackOnFailure() async {
+      ++_localMessagesLoadGen;
+      if (mounted) {
+        setState(() {
+          _localMessages
+            ..clear()
+            ..addAll(previousMessages);
+        });
+      } else {
+        _localMessages
+          ..clear()
+          ..addAll(previousMessages);
+      }
+      await _persistLocalMessages();
+      if (mounted) {
+        _resolveScaffoldMessenger()
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('쪽지 삭제에 실패했습니다. 다시 시도해 주세요.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      }
+    }
+
     try {
+      final dynamic res;
       if (remainingForTarget.isNotEmpty) {
         final nextLatest = remainingForTarget.first;
         final priority = (nextLatest['priority'] ?? '일반').toString();
-        await widget.manager.syscalls.ipcCall(
+        res = await widget.manager.syscalls.ipcCall(
           'sys-rtdb',
           'sendClassMessage',
           <String, dynamic>{
@@ -5906,7 +6044,7 @@ class _BodockIntegratedModuleViewState
           },
         );
       } else {
-        await widget.manager.syscalls.ipcCall(
+        res = await widget.manager.syscalls.ipcCall(
           'sys-rtdb',
           'deleteClassMessage',
           <String, dynamic>{
@@ -5915,7 +6053,13 @@ class _BodockIntegratedModuleViewState
           },
         );
       }
-    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
+      if (res is Map && res['ok'] == false) {
+        await rollbackOnFailure();
+      }
+    } catch (err) {
+      debugPrint('[BodockIntegratedModuleView] _deleteLocalMessage error: $err');
+      await rollbackOnFailure();
+    }
   }
 
   Future<void> _sendLocalClassMessage([String? presetText]) async {
@@ -6372,7 +6516,8 @@ class _BodockIntegratedModuleViewState
                                     IconButton(
                                       tooltip: '삭제',
                                       visualDensity: VisualDensity.compact,
-                                      onPressed: () => _deleteLocalMessage(m),
+                                      onPressed: () =>
+                                          _confirmDeleteLocalMessage(m),
                                       icon: const Icon(
                                         Icons.delete_outline_rounded,
                                         size: 18,

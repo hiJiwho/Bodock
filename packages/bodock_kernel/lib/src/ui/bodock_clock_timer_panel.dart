@@ -52,7 +52,8 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   static const List<String> _weekdays = <String>['월', '화', '수', '목', '금', '토', '일'];
   static const int _stopwatchTickMs = 20;
 
-  late DateTime _now;
+  late final ValueNotifier<DateTime> _nowNotifier;
+  late final ValueNotifier<int> _timerRemainingNotifier;
   Timer? _clockTickTimer;
   Timer? _stopwatchTickTimer;
   Timer? _finishPulseTimer;
@@ -60,6 +61,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   bool _userInteracted = false;
   bool _soundEnabled = true;
   bool _finishPulseHigh = false;
+  bool _resetDialogOpen = false;
 
   _ClockToolMode _mode = _ClockToolMode.timer;
 
@@ -97,27 +99,26 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     _timerBaseSeconds = initial;
     _timerTotalSeconds = initial;
     _timerRemainingSeconds = initial;
-    _now = DateTime.now();
+    _nowNotifier = ValueNotifier<DateTime>(DateTime.now());
+    _timerRemainingNotifier = ValueNotifier<int>(initial);
     _clockTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      var justFinished = false;
-      setState(() {
-        _now = DateTime.now();
-        if (_timerRunning) {
-          if (_timerRemainingSeconds > 1) {
-            _timerRemainingSeconds--;
-            _timerEndEpochMs =
-                DateTime.now().millisecondsSinceEpoch + _timerRemainingSeconds * 1000;
-          } else {
-            _timerRemainingSeconds = 0;
-            _timerRunning = false;
-            _timerEndEpochMs = null;
-            _timerFinished = true;
-            justFinished = true;
-          }
-        }
-      });
-      if (justFinished) {
+      final tickNow = DateTime.now();
+      _nowNotifier.value = tickNow;
+      if (!_timerRunning) return;
+      if (_timerRemainingSeconds > 1) {
+        _timerRemainingSeconds--;
+        _timerEndEpochMs =
+            tickNow.millisecondsSinceEpoch + _timerRemainingSeconds * 1000;
+        _timerRemainingNotifier.value = _timerRemainingSeconds;
+      } else {
+        setState(() {
+          _timerRemainingSeconds = 0;
+          _timerRunning = false;
+          _timerEndEpochMs = null;
+          _timerFinished = true;
+        });
+        _timerRemainingNotifier.value = 0;
         unawaited(_saveState());
         _triggerTimerFinishedAlert();
       }
@@ -221,6 +222,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
         }
         if (savedRemaining != null && savedRemaining >= 0) {
           _timerRemainingSeconds = savedRemaining;
+          _timerRemainingNotifier.value = savedRemaining;
         }
         _timerRunning = savedTimerRunning;
         _timerFinished = savedTimerFinished;
@@ -382,6 +384,8 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     _clockTickTimer?.cancel();
     _stopwatchTickTimer?.cancel();
     _finishPulseTimer?.cancel();
+    _nowNotifier.dispose();
+    _timerRemainingNotifier.dispose();
     _customMinutesController.dispose();
     if (_userInteracted || _timerRunning || _stopwatchRunning) {
       unawaited(_saveState());
@@ -430,6 +434,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
       _timerBaseSeconds = minutes * 60;
       _timerTotalSeconds = minutes * 60;
       _timerRemainingSeconds = minutes * 60;
+      _timerRemainingNotifier.value = _timerRemainingSeconds;
       _timerRunning = false;
       _timerEndEpochMs = null;
       _timerFinished = false;
@@ -473,6 +478,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
         if (_timerRemainingSeconds <= 0) {
           _timerTotalSeconds = _timerBaseSeconds;
           _timerRemainingSeconds = _timerBaseSeconds;
+          _timerRemainingNotifier.value = _timerRemainingSeconds;
         }
         _timerFinished = false;
         _finishAlertTriggered = false;
@@ -485,28 +491,38 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   }
 
   Future<void> _confirmResetTimer() async {
+    if (_resetDialogOpen) return;
     final hasProgress =
         !_timerFinished &&
         (_timerRunning || _timerRemainingSeconds != _timerTotalSeconds);
     if (hasProgress) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('타이머 초기화'),
-          content: const Text('진행 중인 타이머 시간을 초기 설정값으로 되돌릴까요?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              key: const Key('bodock_timer_reset_confirm'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('초기화'),
-            ),
-          ],
-        ),
-      );
+      _resetDialogOpen = true;
+      bool? confirmed;
+      try {
+        confirmed = await showDialog<bool>(
+          context: context,
+          useRootNavigator: true,
+          barrierDismissible: true,
+          builder: (ctx) => AlertDialog(
+            title: const Text('타이머 초기화'),
+            content: const Text('진행 중인 타이머 시간을 초기 설정값으로 되돌릴까요?'),
+            actions: [
+              TextButton(
+                key: const Key('bodock_timer_reset_cancel'),
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('취소'),
+              ),
+              FilledButton(
+                key: const Key('bodock_timer_reset_confirm'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('초기화'),
+              ),
+            ],
+          ),
+        );
+      } finally {
+        _resetDialogOpen = false;
+      }
       if (confirmed != true || !mounted) return;
     }
     _resetTimer();
@@ -523,6 +539,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
       _finishAlertTriggered = false;
       _timerTotalSeconds = _timerBaseSeconds;
       _timerRemainingSeconds = _timerBaseSeconds;
+      _timerRemainingNotifier.value = _timerRemainingSeconds;
     });
     unawaited(_saveState());
   }
@@ -534,6 +551,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     setState(() {
       _timerTotalSeconds += 60;
       _timerRemainingSeconds += 60;
+      _timerRemainingNotifier.value = _timerRemainingSeconds;
       if (_timerRunning) {
         _timerEndEpochMs =
             DateTime.now().millisecondsSinceEpoch + _timerRemainingSeconds * 1000;
@@ -615,24 +633,23 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final livePeriod = BodockBellScheduleCalculator.evaluateNow(
-      _now,
-      widget.timeSettings,
-    );
-    final hh = _formatTwo(_now.hour);
-    final mm = _formatTwo(_now.minute);
-    final ss = _formatTwo(_now.second);
-
-    final timerProgress = _timerTotalSeconds > 0
-        ? (_timerRemainingSeconds / _timerTotalSeconds).clamp(0.0, 1.0)
-        : 0.0;
-
     return ListView(
       key: const Key('bodock_clock_root'),
       padding: const EdgeInsets.only(top: 24, bottom: 24),
       children: [
-        // 1. Boardest Giant Digital Clock Card
-        Container(
+        // 1. Boardest Giant Digital Clock Card (isolated ValueListenableBuilder so
+        // 1-second clock ticks do not rebuild the timer action buttons below).
+        ValueListenableBuilder<DateTime>(
+          valueListenable: _nowNotifier,
+          builder: (context, now, _) {
+            final livePeriod = BodockBellScheduleCalculator.evaluateNow(
+              now,
+              widget.timeSettings,
+            );
+            final hh = _formatTwo(now.hour);
+            final mm = _formatTwo(now.minute);
+            final ss = _formatTwo(now.second);
+            return Container(
           key: const Key('bodock_clock_giant_card'),
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
@@ -666,7 +683,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        _formatDate(_now),
+                        _formatDate(now),
                         style: const TextStyle(
                           color: BodockSurfaceTokens.textPrimary,
                           fontSize: 16,
@@ -796,6 +813,8 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
               ),
             ],
           ),
+        );
+          },
         ),
         const SizedBox(height: 16),
 
@@ -968,92 +987,102 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                 ),
                 const SizedBox(height: 20),
                 Center(
-                  child: AnimatedContainer(
-                    key: const Key('bodock_clock_finished_highlight'),
-                    duration: bodockMotionDuration(context, const Duration(milliseconds: 280)),
-                    width: 226,
-                    height: 226,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _timerFinished
-                          ? BodockSurfaceTokens.danger.withValues(
-                              alpha: _finishPulseHigh ? 0.18 : 0.06,
-                            )
-                          : Colors.transparent,
-                      border: _timerFinished
-                          ? Border.all(
-                              color: BodockSurfaceTokens.danger.withValues(
-                                alpha: _finishPulseHigh ? 0.95 : 0.4,
-                              ),
-                              width: _finishPulseHigh ? 4 : 2,
-                            )
-                          : null,
-                      boxShadow: _timerFinished
-                          ? [
-                              BoxShadow(
-                                color: BodockSurfaceTokens.danger.withValues(
-                                  alpha: _finishPulseHigh ? 0.35 : 0.12,
-                                ),
-                                blurRadius: _finishPulseHigh ? 24 : 8,
-                                spreadRadius: _finishPulseHigh ? 4 : 1,
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        SizedBox(
-                          width: 200,
-                          height: 200,
-                          child: CircularProgressIndicator(
-                            value: timerProgress,
-                            strokeWidth: 10,
-                            backgroundColor: BodockSurfaceTokens.surfaceAlt,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              _timerFinished
-                                  ? BodockSurfaceTokens.danger
-                                  : (_timerRemainingSeconds <= 30 &&
-                                          _timerRunning
-                                      ? BodockSurfaceTokens.warning
-                                      : BodockSurfaceTokens.accent),
-                            ),
-                          ),
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _timerRemainingNotifier,
+                    builder: (context, remainingSeconds, _) {
+                      final timerProgress = _timerTotalSeconds > 0
+                          ? (remainingSeconds / _timerTotalSeconds).clamp(0.0, 1.0)
+                          : 0.0;
+                      return AnimatedContainer(
+                        key: const Key('bodock_clock_finished_highlight'),
+                        duration: bodockMotionDuration(
+                          context,
+                          const Duration(milliseconds: 280),
                         ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
+                        width: 226,
+                        height: 226,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _timerFinished
+                              ? BodockSurfaceTokens.danger.withValues(
+                                  alpha: _finishPulseHigh ? 0.18 : 0.06,
+                                )
+                              : Colors.transparent,
+                          border: _timerFinished
+                              ? Border.all(
+                                  color: BodockSurfaceTokens.danger.withValues(
+                                    alpha: _finishPulseHigh ? 0.95 : 0.4,
+                                  ),
+                                  width: _finishPulseHigh ? 4 : 2,
+                                )
+                              : null,
+                          boxShadow: _timerFinished
+                              ? [
+                                  BoxShadow(
+                                    color: BodockSurfaceTokens.danger.withValues(
+                                      alpha: _finishPulseHigh ? 0.35 : 0.12,
+                                    ),
+                                    blurRadius: _finishPulseHigh ? 24 : 8,
+                                    spreadRadius: _finishPulseHigh ? 4 : 1,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Stack(
+                          alignment: Alignment.center,
                           children: [
-                            Text(
-                              _formatMinSec(_timerRemainingSeconds),
-                              key: const Key('bodock_clock_timer_display'),
-                              style: TextStyle(
-                                color: _timerFinished
-                                    ? BodockSurfaceTokens.danger
-                                    : BodockSurfaceTokens.textPrimary,
-                                fontSize: 42,
-                                fontWeight: FontWeight.w900,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                            SizedBox(
+                              width: 200,
+                              height: 200,
+                              child: CircularProgressIndicator(
+                                value: timerProgress,
+                                strokeWidth: 10,
+                                backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  _timerFinished
+                                      ? BodockSurfaceTokens.danger
+                                      : (remainingSeconds <= 30 && _timerRunning
+                                          ? BodockSurfaceTokens.warning
+                                          : BodockSurfaceTokens.accent),
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _timerFinished
-                                  ? '시간 종료!'
-                                  : (_timerRunning ? '진행 중' : '대기 중'),
-                              style: TextStyle(
-                                color: _timerFinished
-                                    ? BodockSurfaceTokens.danger
-                                    : BodockSurfaceTokens.textSecondary,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _formatMinSec(remainingSeconds),
+                                  key: const Key('bodock_clock_timer_display'),
+                                  style: TextStyle(
+                                    color: _timerFinished
+                                        ? BodockSurfaceTokens.danger
+                                        : BodockSurfaceTokens.textPrimary,
+                                    fontSize: 42,
+                                    fontWeight: FontWeight.w900,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _timerFinished
+                                      ? '시간 종료!'
+                                      : (_timerRunning ? '진행 중' : '대기 중'),
+                                  style: TextStyle(
+                                    color: _timerFinished
+                                        ? BodockSurfaceTokens.danger
+                                        : BodockSurfaceTokens.textSecondary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ),
                 if (_timerFinished) ...[

@@ -29,6 +29,7 @@ import '../standalone/bodock_bdm_package_reader.dart';
 import '../services/bodock_classroom_identity_service.dart';
 import '../services/bodock_class_task_sync.dart';
 import '../services/bodock_url_policy.dart';
+import '../services/bodock_external_browser_launcher.dart';
 import '../services/bodock_connectivity_service.dart';
 import '../services/bodock_error_sanitizer.dart';
 import '../services/bodock_safe_prefs.dart';
@@ -1652,12 +1653,78 @@ class BodockModuleManager extends ChangeNotifier {
     };
   }
 
+  String _comciganProxyStatus = 'unknown';
+  int? _comciganProxyLastHttpStatus;
+  bool _comciganProxyDegradedWarned = false;
+
+  /// Latest Comcigan proxy health status (`unknown`, `ok`, `http_404`, `non_json_http_<code>`, `http_<code>`).
+  String get comciganProxyStatus => _comciganProxyStatus;
+
+  /// Last HTTP status code returned by the Comcigan proxy, if any.
+  int? get comciganProxyLastHttpStatus => _comciganProxyLastHttpStatus;
+
+  /// True when the Comcigan proxy recently returned HTTP 404, non-2xx, or HTML/non-JSON.
+  bool get isComciganProxyDegraded =>
+      _comciganProxyStatus != 'unknown' && _comciganProxyStatus != 'ok';
+
+  /// Returns `true` only when [resp] is HTTP 2xx with a JSON-compatible
+  /// content-type (when present) and a body whose first non-whitespace
+  /// character is `{` or `[`. Rejects HTML 404/error pages before `jsonDecode`.
+  @visibleForTesting
+  static bool isComciganJsonResponse(http.Response resp) {
+    if (resp.statusCode < 200 || resp.statusCode >= 300) return false;
+    final contentType =
+        (resp.headers['content-type'] ?? resp.headers['Content-Type'] ?? '')
+            .trim()
+            .toLowerCase();
+    if (contentType.isNotEmpty) {
+      final isHtmlOrText = contentType.contains('text/html') ||
+          contentType.contains('application/xhtml') ||
+          contentType.contains('text/plain');
+      if (isHtmlOrText && !contentType.contains('json')) {
+        return false;
+      }
+    }
+    final trimmed = resp.body.trimLeft();
+    if (trimmed.isEmpty) return false;
+    final first = trimmed.codeUnitAt(0);
+    return first == 0x7B /* { */ || first == 0x5B /* [ */;
+  }
+
+  void _recordComciganProxyResponse(Uri uri, http.Response resp) {
+    _comciganProxyLastHttpStatus = resp.statusCode;
+    if (isComciganJsonResponse(resp)) {
+      _comciganProxyStatus = 'ok';
+      _comciganProxyDegradedWarned = false;
+      return;
+    }
+    final trimmed = resp.body.trimLeft().toLowerCase();
+    final looksHtml = trimmed.startsWith('<!doctype') ||
+        trimmed.startsWith('<html') ||
+        trimmed.startsWith('<');
+    if (resp.statusCode == 404) {
+      _comciganProxyStatus = 'http_404';
+    } else if (looksHtml) {
+      _comciganProxyStatus = 'non_json_http_${resp.statusCode}';
+    } else {
+      _comciganProxyStatus = 'http_${resp.statusCode}';
+    }
+    if (!_comciganProxyDegradedWarned) {
+      _comciganProxyDegradedWarned = true;
+      debugPrint(
+        '[BodockModuleManager] Comcigan proxy degraded (${uri.path}): '
+        'HTTP ${resp.statusCode}, nonJson=$looksHtml — falling back to NEIS timetable.',
+      );
+    }
+  }
+
   Future<http.Response> _comciganHttpGet(Uri uri) async {
     final overrideClient = _comciganHttpClientOverride;
-    if (overrideClient != null) {
-      return overrideClient.get(uri).timeout(_comciganTimeout);
-    }
-    return bodockHttpGet(uri, timeout: _comciganTimeout);
+    final resp = overrideClient != null
+        ? await overrideClient.get(uri).timeout(_comciganTimeout)
+        : await bodockHttpGet(uri, timeout: _comciganTimeout);
+    _recordComciganProxyResponse(uri, resp);
+    return resp;
   }
 
   /// Testable entry point for direct Comcigan fetch with cache/empty fallback.
@@ -1696,7 +1763,7 @@ class BodockModuleManager extends ChangeNotifier {
         '&grade=$grade&class=$classNo&offset=$offset',
       );
       final resp = await _comciganHttpGet(uri);
-      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      if (isComciganJsonResponse(resp)) {
         final decoded = jsonDecode(resp.body);
         if (decoded is Map<String, dynamic>) {
           if (decoded['fallback'] == true && _cachedTodayTimetable != null) {
@@ -1709,7 +1776,9 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
       return buildComciganFallbackPayload(
-        warning: 'Comcigan by-neis HTTP ${resp.statusCode}',
+        warning: resp.statusCode == 404
+            ? '컴시간 서버 응답 없음(HTTP 404)'
+            : 'Comcigan by-neis HTTP ${resp.statusCode} (non-JSON or error)',
         cachedFallback: _cachedTodayTimetable,
       );
     } on Object catch (e) {
@@ -1738,7 +1807,7 @@ class BodockModuleManager extends ChangeNotifier {
         '&grade=$grade&class=$classNo&offset=$offset',
       );
       final resp = await _comciganHttpGet(uri);
-      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      if (isComciganJsonResponse(resp)) {
         final decoded = jsonDecode(resp.body);
         if (decoded is Map<String, dynamic>) {
           if (decoded['fallback'] == true && _cachedTodayTimetable != null) {
@@ -1751,7 +1820,9 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
       return buildComciganFallbackPayload(
-        warning: 'Comcigan by-school HTTP ${resp.statusCode}',
+        warning: resp.statusCode == 404
+            ? '컴시간 서버 응답 없음(HTTP 404)'
+            : 'Comcigan by-school HTTP ${resp.statusCode} (non-JSON or error)',
         cachedFallback: _cachedTodayTimetable,
       );
     } on Object catch (e) {
@@ -3592,30 +3663,47 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
 
-  /// Resolves NEIS `ATPT_OFCDC_SC_CODE`, `SD_SCHUL_CODE`, and `SCHUL_KND_SC_NM` for [schoolName].
-  Future<(String, String, String)?> _resolveNeisSchoolCodes(String schoolName) async {
-    final trimmed = schoolName.trim();
-    if (trimmed.isEmpty) return null;
+  /// Optional HTTP client override for NEIS `schoolInfo` / timetable tests.
+  @visibleForTesting
+  http.Client? neisHttpClientOverride;
+
+  static final RegExp _numericNeisSchoolCodeRe = RegExp(r'^\d{6,10}$');
+
+  /// Test-visible wrapper around [_resolveNeisSchoolCodes].
+  @visibleForTesting
+  Future<(String, String, String)?> resolveNeisSchoolCodesForTest(
+    String schoolName, {
+    String? schoolCodeHint,
+  }) =>
+      _resolveNeisSchoolCodes(schoolName, schoolCodeHint: schoolCodeHint);
+
+  Future<(String, String, String)?> _queryNeisSchoolInfo(
+    Uri uri, {
+    String? preferredSchoolName,
+  }) async {
     try {
-      final uri = Uri.parse(
-        '$_neisBaseUrl/schoolInfo?KEY=$_neisApiKey&Type=json&pIndex=1&pSize=5'
-        '&SCHUL_NM=${Uri.encodeQueryComponent(trimmed)}',
+      final resp = await bodockHttpGet(
+        uri,
+        timeout: const Duration(seconds: 10),
+        client: neisHttpClientOverride,
       );
-      final resp = await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+      final decoded = jsonDecode(resp.body);
+      if (decoded is! Map<String, dynamic>) return null;
       final schoolInfo = decoded['schoolInfo'] as List<dynamic>?;
       if (schoolInfo == null || schoolInfo.length < 2) return null;
       final rows =
           (schoolInfo[1] as Map<String, dynamic>)['row'] as List<dynamic>?;
       if (rows == null || rows.isEmpty) return null;
 
-      // Prefer exact name match if multiple schools are returned.
       Map<String, dynamic>? chosen;
-      for (final r in rows.whereType<Map<String, dynamic>>()) {
-        if ((r['SCHUL_NM']?.toString().trim() ?? '') == trimmed) {
-          chosen = r;
-          break;
+      final pref = (preferredSchoolName ?? '').trim();
+      if (pref.isNotEmpty) {
+        for (final r in rows.whereType<Map<String, dynamic>>()) {
+          if ((r['SCHUL_NM']?.toString().trim() ?? '') == pref) {
+            chosen = r;
+            break;
+          }
         }
       }
       chosen ??= rows.first as Map<String, dynamic>;
@@ -3631,6 +3719,53 @@ class BodockModuleManager extends ChangeNotifier {
       );
       return null;
     }
+  }
+
+  /// Resolves NEIS `ATPT_OFCDC_SC_CODE`, `SD_SCHUL_CODE`, and `SCHUL_KND_SC_NM`
+  /// for [schoolName], falling back to a direct `SD_SCHUL_CODE` query when the
+  /// name lookup fails (e.g. dummy display name) or is empty and a 6~10 digit
+  /// numeric school code (`schoolCodeHint`, `_sdSchulCode`, or `_schoolId`) is available.
+  Future<(String, String, String)?> _resolveNeisSchoolCodes(
+    String schoolName, {
+    String? schoolCodeHint,
+  }) async {
+    final trimmed = schoolName.trim();
+    if (trimmed.isNotEmpty) {
+      final byNameUri = Uri.parse(
+        '$_neisBaseUrl/schoolInfo?KEY=$_neisApiKey&Type=json&pIndex=1&pSize=5'
+        '&SCHUL_NM=${Uri.encodeQueryComponent(trimmed)}',
+      );
+      final byName = await _queryNeisSchoolInfo(
+        byNameUri,
+        preferredSchoolName: trimmed,
+      );
+      if (byName != null) return byName;
+    }
+
+    // Fallback: direct SD_SCHUL_CODE lookup using numeric 6~10 digit code.
+    final codeCandidates = <String>[
+      if ((schoolCodeHint ?? '').trim().isNotEmpty) schoolCodeHint!.trim(),
+      if (_sdSchulCode.trim().isNotEmpty) _sdSchulCode.trim(),
+      if (_schoolId.trim().isNotEmpty) _schoolId.trim(),
+      if (_numericNeisSchoolCodeRe.hasMatch(trimmed)) trimmed,
+    ];
+    final seen = <String>{};
+    for (final code in codeCandidates) {
+      if (!_numericNeisSchoolCodeRe.hasMatch(code) || !seen.add(code)) continue;
+      final byCodeUri = Uri.parse(
+        '$_neisBaseUrl/schoolInfo?KEY=$_neisApiKey&Type=json&pIndex=1&pSize=5'
+        '&SD_SCHUL_CODE=${Uri.encodeQueryComponent(code)}',
+      );
+      final byCode = await _queryNeisSchoolInfo(byCodeUri);
+      if (byCode != null) {
+        _atptCode = byCode.$1;
+        _sdSchulCode = byCode.$2;
+        if (byCode.$3.isNotEmpty) _schoolKind = byCode.$3;
+        await _persistProfile();
+        return byCode;
+      }
+    }
+    return null;
   }
 
   /// Searches Direct Comcigan (`comci.net:4082/st`) FIRST, then Comcigan worker proxy,
@@ -3649,7 +3784,7 @@ class BodockModuleManager extends ChangeNotifier {
         '$_comciganBaseUrl/api/comcigan/search?school=${Uri.encodeQueryComponent(trimmed)}',
       );
       final resp = await _comciganHttpGet(uri);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return 0;
+      if (!isComciganJsonResponse(resp)) return 0;
       final decoded = jsonDecode(resp.body);
 
       List<dynamic> candidates = const [];
@@ -3768,13 +3903,20 @@ class BodockModuleManager extends ChangeNotifier {
       final authUrl =
           '$oauthBaseUrl/?target=win&port=${server.port}&state=$oauthState';
       final launcher = teacherOAuthBrowserLauncherOverride;
-      final launched = launcher != null
-          ? await launcher(authUrl)
-          : await _launchExternalBrowser(authUrl);
+      bool launched;
+      String? launchError;
+      if (launcher != null) {
+        launched = await launcher(authUrl);
+        launchError = kBodockExternalBrowserUnavailableMessage;
+      } else {
+        final launchRes = await BodockExternalBrowserLauncher.launchUrl(authUrl);
+        launched = launchRes.launched;
+        launchError = launchRes.errorMessage ?? kBodockExternalBrowserUnavailableMessage;
+      }
       if (!launched) {
-        return const BodockTeacherAuthResult(
+        return BodockTeacherAuthResult(
           success: false,
-          error: '외부 브라우저를 실행할 수 없습니다.',
+          error: launchError,
         );
       }
 
@@ -4091,49 +4233,11 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   static Future<bool> _launchExternalBrowser(String url) async {
-    final sanitized = BodockUrlPolicy.sanitizeExternalUrl(url);
-    if (sanitized == null) return false;
-    url = sanitized;
-    try {
-      if (Platform.isWindows) {
-        try {
-          await Process.start(
-            'msedge',
-            [url],
-            runInShell: false,
-            mode: ProcessStartMode.detached,
-          );
-          return true;
-        } catch (_) {
-          await Process.start(
-            'rundll32.exe',
-            ['url.dll,FileProtocolHandler', url],
-            runInShell: false,
-            mode: ProcessStartMode.detached,
-          );
-          return true;
-        }
-      }
-      if (Platform.isAndroid) {
-        await Process.start(
-          'am',
-          ['start', '-a', 'android.intent.action.VIEW', '-d', url],
-          mode: ProcessStartMode.detached,
-        );
-        return true;
-      }
-      if (Platform.isMacOS) {
-        await Process.start('open', [url], mode: ProcessStartMode.detached);
-        return true;
-      }
-      if (Platform.isLinux) {
-        await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
-        return true;
-      }
-    } catch (err) {
-      debugPrint('[BodockModuleManager] suppressed error: $err');
+    final res = await BodockExternalBrowserLauncher.launchUrl(url);
+    if (!res.launched && res.errorMessage != null) {
+      debugPrint('[BodockModuleManager] external browser launch failed: ${res.errorMessage}');
     }
-    return false;
+    return res.launched;
   }
 
   static String _buildOAuthCallbackHtml({
@@ -6935,7 +7039,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (officeCode.isEmpty) officeCode = _atptCode;
     if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
 
-    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && (_schoolName.isNotEmpty || _sdSchulCode.isNotEmpty || _schoolId.isNotEmpty)) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
       if (resolved != null) {
         officeCode = resolved.$1;
@@ -7404,7 +7508,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (officeCode.isEmpty) officeCode = _atptCode;
     if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
 
-    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && (_schoolName.isNotEmpty || _sdSchulCode.isNotEmpty || _schoolId.isNotEmpty)) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
       if (resolved != null) {
         officeCode = resolved.$1;
@@ -7663,7 +7767,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (officeCode.isEmpty) officeCode = _atptCode;
     if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
 
-    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && (_schoolName.isNotEmpty || _sdSchulCode.isNotEmpty || _schoolId.isNotEmpty)) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
       if (resolved != null) {
         officeCode = resolved.$1;
@@ -7988,7 +8092,7 @@ class BodockModuleManager extends ChangeNotifier {
           '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset&grade=$grade&class=$classNo',
         );
         final resp = await _comciganHttpGet(uri);
-        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        if (isComciganJsonResponse(resp)) {
           final decoded = jsonDecode(resp.body);
           final workerIsDegraded = decoded is Map &&
               (decoded['fallback'] == true ||
@@ -8140,7 +8244,7 @@ class BodockModuleManager extends ChangeNotifier {
 
     // 3. FINAL FALLBACK: Official NEIS Timetable API (hisTimetable / misTimetable / elsTimetable)
 
-    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && (_schoolName.isNotEmpty || _sdSchulCode.isNotEmpty || _schoolId.isNotEmpty)) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
       if (resolved != null) {
         officeCode = resolved.$1;
@@ -8164,11 +8268,17 @@ class BodockModuleManager extends ChangeNotifier {
         offset: offset,
       );
       if (neisResult != null) {
-        await syscalls.kvSet('sys-neis', cacheKey, neisResult);
+        final enrichedNeis = <String, dynamic>{
+          ...neisResult,
+          if (isComciganProxyDegraded) 'comciganProxyStatus': _comciganProxyStatus,
+          if (isComciganProxyDegraded && _comciganProxyLastHttpStatus != null)
+            'comciganProxyHttpStatus': _comciganProxyLastHttpStatus,
+        };
+        await syscalls.kvSet('sys-neis', cacheKey, enrichedNeis);
         if (isOwnCurrentTimetable) {
-          await _storeTimetableCache(neisResult);
+          await _storeTimetableCache(enrichedNeis);
         }
-        return neisResult;
+        return enrichedNeis;
       }
     }
 
@@ -8637,6 +8747,27 @@ class BodockModuleManager extends ChangeNotifier {
     return const [];
   }
 
+  static String? _detectVacationOnlyLabel(List<String> subjects) {
+    if (subjects.isEmpty) return null;
+    const keywords = <String>[
+      '겨울방학',
+      '여름방학',
+      '봄방학',
+      '방학',
+      '재량휴업일',
+      '개교기념일',
+      '공휴일',
+      '휴업일',
+    ];
+    String? detected;
+    for (final subj in subjects) {
+      final matched = keywords.any((k) => subj.contains(k));
+      if (!matched) return null;
+      detected ??= subj;
+    }
+    return detected;
+  }
+
   /// Queries official NEIS Timetable API (`hisTimetable` / `misTimetable` / `elsTimetable`)
   /// for the full Mon–Fri school week and returns normalized `days` (5-day list) and `periods`.
   Future<Map<String, dynamic>?> _fetchNeisTimetable({
@@ -8692,8 +8823,11 @@ class BodockModuleManager extends ChangeNotifier {
             '&GRADE=$grade&CLASS_NM=$classNo'
             '&TI_FROM_YMD=$fromYmd&TI_TO_YMD=$toYmd',
           );
-          final resp =
-              await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
+          final resp = await bodockHttpGet(
+            uri,
+            timeout: const Duration(seconds: 12),
+            client: neisHttpClientOverride,
+          );
           if (resp.statusCode < 200 || resp.statusCode >= 300) continue;
 
           final decodedRaw = jsonDecode(resp.body);
@@ -8751,6 +8885,11 @@ class BodockModuleManager extends ChangeNotifier {
           );
 
           if (periods.isNotEmpty) {
+            final allSubjects = <String>[
+              for (final d in days)
+                for (final p in d) (p['subject']?.toString().trim() ?? ''),
+            ].where((s) => s.isNotEmpty).toList();
+            final vacationLabel = _detectVacationOnlyLabel(allSubjects);
             return <String, dynamic>{
               'grade': grade,
               'classNo': classNo,
@@ -8765,6 +8904,8 @@ class BodockModuleManager extends ChangeNotifier {
               'days': days,
               'periods': periods,
               'origin': 'neis',
+              if (vacationLabel != null) 'isVacation': true,
+              if (vacationLabel != null) 'vacationLabel': vacationLabel,
               'updatedAt': DateTime.now().millisecondsSinceEpoch,
             };
           }
@@ -14113,7 +14254,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             '&offset=$offset',
           );
           final resp = await _comciganHttpGet(byTeacherUri);
-          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          if (isComciganJsonResponse(resp)) {
             final decoded = jsonDecode(resp.body);
             if (decoded is Map<String, dynamic> &&
                 decoded['ok'] == true &&
@@ -14163,7 +14304,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
           );
           final resp = await _comciganHttpGet(uri);
-          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          if (isComciganJsonResponse(resp)) {
             final decoded = jsonDecode(resp.body);
             if (decoded is Map<String, dynamic> && decoded['fallback'] != true) {
               final workerData = decoded['data'];
