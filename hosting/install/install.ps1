@@ -32,6 +32,52 @@ $AppCatalog = @{
     }
 }
 
+$ProgressState = [hashtable]::Synchronized(@{
+    phase     = 'idle'
+    appId     = $null
+    step      = $null
+    percent   = 0
+    message   = ''
+    updatedAt = $null
+})
+
+$OperationState = [hashtable]::Synchronized(@{
+    active     = $false
+    shouldExit = $false
+})
+
+function Set-BridgeProgress {
+    param(
+        [Parameter(Mandatory)][string]$Phase,
+        [string]$Message = '',
+        [string]$AppId = $null,
+        [string]$Step = $null,
+        [int]$Percent = -1
+    )
+    $ProgressState['phase'] = $Phase
+    if ($null -ne $AppId) { $ProgressState['appId'] = $AppId }
+    if ($null -ne $Step) { $ProgressState['step'] = $Step }
+    if ($Percent -ge 0) {
+        $clamped = [Math]::Max(0, [Math]::Min(100, $Percent))
+        $ProgressState['percent'] = $clamped
+    }
+    if (-not [string]::IsNullOrEmpty($Message)) {
+        $ProgressState['message'] = $Message
+    }
+    $ProgressState['updatedAt'] = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+}
+
+function Get-BridgeProgress {
+    return @{
+        phase     = $ProgressState['phase']
+        appId     = $ProgressState['appId']
+        step      = $ProgressState['step']
+        percent   = $ProgressState['percent']
+        message   = $ProgressState['message']
+        updatedAt = $ProgressState['updatedAt']
+    }
+}
+
 try {
     [Net.ServicePointManager]::SecurityProtocol = `
         [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -463,6 +509,176 @@ function New-AppShortcut {
     }
 }
 
+function Get-NodeRuntimeInfo {
+    $candidates = New-Object System.Collections.ArrayList
+    $nodeCmd = Get-Command -Name 'node' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $nodeCmd -and -not [string]::IsNullOrWhiteSpace($nodeCmd.Source)) {
+        [void]$candidates.Add($nodeCmd.Source)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        [void]$candidates.Add((Join-Path $env:ProgramFiles 'nodejs\node.exe'))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        [void]$candidates.Add((Join-Path $env:LOCALAPPDATA 'Programs\nodejs\node.exe'))
+    }
+    $requiredMajor = 22
+    foreach ($cand in $candidates) {
+        if ([string]::IsNullOrWhiteSpace($cand)) { continue }
+        if (-not (Test-Path -LiteralPath $cand -PathType Leaf)) { continue }
+        try {
+            $verText = [string](& $cand --version 2>$null | Select-Object -First 1)
+            $verMatch = [regex]::Match($verText.Trim(), '^v?(\d+)\.')
+            if (-not $verMatch.Success) {
+                Write-AgentLog -Level 'WARN' -Message ("codock CLI: unable to parse Node.js version from {0} ({1})" -f $cand, $verText)
+                continue
+            }
+            $major = [int]$verMatch.Groups[1].Value
+            return @{
+                found         = $true
+                ok            = ($major -ge $requiredMajor)
+                path          = $cand
+                version       = $verText.Trim()
+                major         = $major
+                requiredMajor = $requiredMajor
+            }
+        } catch {
+            Write-AgentLog -Level 'WARN' -Message ("codock CLI: Node.js probe failed for {0}: {1}" -f $cand, $_.Exception.Message)
+        }
+    }
+    return @{
+        found         = $false
+        ok            = $false
+        path          = $null
+        version       = $null
+        major         = 0
+        requiredMajor = $requiredMajor
+    }
+}
+
+function Add-UserPathEntry {
+    param([Parameter(Mandatory)][string]$Directory)
+    $normTarget = ([Environment]::ExpandEnvironmentVariables($Directory)).TrimEnd('\')
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ($null -eq $userPath) { $userPath = '' }
+    $entries = New-Object System.Collections.ArrayList
+    $alreadyPresent = $false
+    foreach ($rawEntry in ($userPath -split ';')) {
+        $entryText = $rawEntry.Trim()
+        if ($entryText -eq '') { continue }
+        $expandedEntry = ([Environment]::ExpandEnvironmentVariables($entryText)).TrimEnd('\')
+        if ($expandedEntry.Equals($normTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $alreadyPresent = $true
+        }
+        [void]$entries.Add($entryText)
+    }
+    if ($alreadyPresent) { return $false }
+    [void]$entries.Add($Directory)
+    [Environment]::SetEnvironmentVariable('Path', ($entries -join ';'), 'User')
+    return $true
+}
+
+function Register-CodockCliHook {
+    $nodeInfo = Get-NodeRuntimeInfo
+    if (-not $nodeInfo.ok) {
+        $reason = if ($nodeInfo.found) { 'node_below_22' } else { 'node_missing' }
+        Write-AgentLog -Level 'WARN' -Message ("codock CLI hook skipped ({0}). Install Node.js 22 or later, then re-run the Codock install." -f $reason)
+        return @{
+            status        = 'skipped'
+            reason        = $reason
+            nodeVersion   = $nodeInfo.version
+            requiredMajor = $nodeInfo.requiredMajor
+        }
+    }
+
+    $userHome = $env:USERPROFILE
+    if ([string]::IsNullOrWhiteSpace($userHome)) {
+        $userHome = [Environment]::GetFolderPath('UserProfile')
+    }
+    $binDir = Join-Path (Join-Path $userHome '.codock') 'bin'
+    if (-not (Test-Path -LiteralPath $binDir)) {
+        New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+    }
+
+    $cmdBody = @'
+@echo off
+rem codock-cli-wrapper (managed by Bodock installer) v1.0.0
+setlocal EnableExtensions
+set "CODOCK_CLI_JS_RESOLVED="
+if defined CODOCK_CLI_JS if exist "%CODOCK_CLI_JS%" set "CODOCK_CLI_JS_RESOLVED=%CODOCK_CLI_JS%"
+if not defined CODOCK_CLI_JS_RESOLVED if exist "%CD%\cli\codock-cli.mjs" set "CODOCK_CLI_JS_RESOLVED=%CD%\cli\codock-cli.mjs"
+if not defined CODOCK_CLI_JS_RESOLVED if exist "%LOCALAPPDATA%\Programs\Codock Studio\resources\app.asar.unpacked\cli\codock-cli.mjs" set "CODOCK_CLI_JS_RESOLVED=%LOCALAPPDATA%\Programs\Codock Studio\resources\app.asar.unpacked\cli\codock-cli.mjs"
+if not defined CODOCK_CLI_JS_RESOLVED if exist "%LOCALAPPDATA%\Programs\Codock Studio\resources\cli\codock-cli.mjs" set "CODOCK_CLI_JS_RESOLVED=%LOCALAPPDATA%\Programs\Codock Studio\resources\cli\codock-cli.mjs"
+if not defined CODOCK_CLI_JS_RESOLVED if exist "%USERPROFILE%\.codock\cli\codock-cli.mjs" set "CODOCK_CLI_JS_RESOLVED=%USERPROFILE%\.codock\cli\codock-cli.mjs"
+if not defined CODOCK_CLI_JS_RESOLVED (
+  echo [codock] CLI entry cli\codock-cli.mjs not found. Set CODOCK_CLI_JS or install the latest Codock Studio. 1>&2
+  exit /b 1
+)
+where node >nul 2>nul
+if errorlevel 1 (
+  echo [codock] Node.js 22+ is required. Install Node.js 22 or later and retry. 1>&2
+  exit /b 1
+)
+node "%CODOCK_CLI_JS_RESOLVED%" %*
+exit /b %ERRORLEVEL%
+'@
+    $ps1Body = @'
+# codock-cli-wrapper (managed by Bodock installer) v1.0.0
+$ErrorActionPreference = 'Stop'
+$nodeCmd = Get-Command -Name 'node' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($null -eq $nodeCmd) {
+    [Console]::Error.WriteLine('[codock] Node.js 22+ is required. Install Node.js 22 or later and retry.')
+    exit 1
+}
+$cliCandidates = New-Object System.Collections.ArrayList
+if ($env:CODOCK_CLI_JS) { [void]$cliCandidates.Add($env:CODOCK_CLI_JS) }
+[void]$cliCandidates.Add((Join-Path (Get-Location).Path 'cli\codock-cli.mjs'))
+if ($env:LOCALAPPDATA) {
+    [void]$cliCandidates.Add((Join-Path $env:LOCALAPPDATA 'Programs\Codock Studio\resources\app.asar.unpacked\cli\codock-cli.mjs'))
+    [void]$cliCandidates.Add((Join-Path $env:LOCALAPPDATA 'Programs\Codock Studio\resources\cli\codock-cli.mjs'))
+}
+if ($env:USERPROFILE) {
+    [void]$cliCandidates.Add((Join-Path $env:USERPROFILE '.codock\cli\codock-cli.mjs'))
+}
+$codockCliPath = $null
+foreach ($candPath in $cliCandidates) {
+    if ($candPath -and (Test-Path -LiteralPath $candPath -PathType Leaf)) { $codockCliPath = $candPath; break }
+}
+if ($null -eq $codockCliPath) {
+    [Console]::Error.WriteLine('[codock] CLI entry cli\codock-cli.mjs not found. Set CODOCK_CLI_JS or install the latest Codock Studio.')
+    exit 1
+}
+& $nodeCmd.Source $codockCliPath @args
+exit $LASTEXITCODE
+'@
+    $cmdPath = Join-Path $binDir 'codock.cmd'
+    $ps1Path = Join-Path $binDir 'codock.ps1'
+    $asciiEncoding = New-Object System.Text.ASCIIEncoding
+    $cmdContent = ($cmdBody -replace "`r?`n", "`r`n")
+    $ps1Content = ($ps1Body -replace "`r?`n", "`r`n")
+    [System.IO.File]::WriteAllText($cmdPath, $cmdContent, $asciiEncoding)
+    [System.IO.File]::WriteAllText($ps1Path, $ps1Content, $asciiEncoding)
+
+    $pathEntry = '%USERPROFILE%\.codock\bin'
+    $pathAdded = Add-UserPathEntry -Directory $pathEntry
+    if ($pathAdded) {
+        Write-AgentLog -Level 'OK' -Message ("codock CLI: added {0} to the user PATH (HKCU)." -f $pathEntry)
+    } else {
+        Write-AgentLog -Level 'INFO' -Message ("codock CLI: {0} is already on the user PATH." -f $pathEntry)
+    }
+    Write-AgentLog -Level 'OK' -Message ("codock CLI wrapper installed: {0}" -f $cmdPath)
+    return @{
+        status      = 'registered'
+        command     = 'codock'
+        binDir      = $binDir
+        wrapperCmd  = $cmdPath
+        wrapperPs1  = $ps1Path
+        pathEntry   = $pathEntry
+        pathAdded   = [bool]$pathAdded
+        nodePath    = $nodeInfo.path
+        nodeVersion = $nodeInfo.version
+    }
+}
+
 function Install-SingleApp {
     param(
         [Parameter(Mandatory)][string]$AppId,
@@ -483,8 +699,10 @@ function Install-SingleApp {
 
     try {
         $zipPath = Join-Path $tempRoot ($AppId + '.zip')
+        Set-BridgeProgress -Phase 'installing' -Message ("{0}: Downloading..." -f $meta.DisplayName) -AppId $AppId -Step 'download' -Percent 10
         Write-AgentLog -Level 'INFO' -Message ("Downloading {0} from {1}" -f $meta.DisplayName, $DownloadUrl)
         Invoke-VerifiedDownload -Url $DownloadUrl -DestinationPath $zipPath
+        Set-BridgeProgress -Phase 'installing' -Message ("{0}: Verifying archive..." -f $meta.DisplayName) -AppId $AppId -Step 'verify' -Percent 50
         if (-not [string]::IsNullOrWhiteSpace($ExpectedSha256)) {
             $normExpected = $ExpectedSha256.Trim().ToLowerInvariant()
             if ($normExpected -notmatch '^[0-9a-f]{64}$') {
@@ -504,8 +722,10 @@ function Install-SingleApp {
         $backupDir = $installDir + '.bak.' + ([Guid]::NewGuid().ToString('N'))
         $hadExisting = Test-Path -LiteralPath $installDir
         try {
+            Set-BridgeProgress -Phase 'installing' -Message ("{0}: Extracting archive..." -f $meta.DisplayName) -AppId $AppId -Step 'extract' -Percent 65
             Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to staging dir before swapping into {1}" -f $meta.DisplayName, $installDir)
             Expand-ZipSafe -ZipPath $zipPath -TargetDir $stageDir
+            Set-BridgeProgress -Phase 'installing' -Message ("{0}: Installing..." -f $meta.DisplayName) -AppId $AppId -Step 'install' -Percent 80
             # R44: Validate staged payload contains a valid executable BEFORE swapping/deleting backup.
             $null = Find-AppExecutable -InstallDir $stageDir -ExeNames $meta.ExeNames
             if ($hadExisting) {
@@ -564,6 +784,16 @@ function Install-SingleApp {
             Write-AgentLog -Level 'OK' -Message ("Start Menu shortcut created: " + $startMenuShortcut)
         }
 
+        $codockCli = $null
+        if ($AppId -eq 'codock') {
+            try {
+                $codockCli = Register-CodockCliHook
+            } catch {
+                Write-AgentLog -Level 'WARN' -Message ("codock CLI hook failed (install continues): " + $_.Exception.Message)
+                $codockCli = @{ status = 'error'; error = $_.Exception.Message }
+            }
+        }
+
         $launched = $false
         if ($LaunchAfterInstall) {
             Write-AgentLog -Level 'INFO' -Message ("Launching " + $exePath)
@@ -571,6 +801,7 @@ function Install-SingleApp {
             $launched = $true
         }
 
+        Set-BridgeProgress -Phase 'done' -Message ("{0}: Installed" -f $meta.DisplayName) -AppId $AppId -Step 'done' -Percent 100
         Write-AgentLog -Level 'OK' -Message ("Installed {0} successfully." -f $meta.DisplayName)
         return @{
             id                = $AppId
@@ -580,12 +811,230 @@ function Install-SingleApp {
             desktopShortcut   = $desktopShortcut
             startMenuShortcut = $startMenuShortcut
             launched          = $launched
+            codockCli         = $codockCli
             error             = $null
         }
     } finally {
         if (Test-Path -LiteralPath $tempRoot) {
             Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
         }
+    }
+}
+
+
+function Uninstall-SingleApp {
+    param(
+        [Parameter(Mandatory)][string]$AppId,
+        [bool]$PurgeData = $false,
+        [bool]$DryRun = $false
+    )
+    $meta = $AppCatalog[$AppId]
+    $programsRoot = Join-Path $env:LOCALAPPDATA 'Programs'
+    $installDir = Join-Path $programsRoot $meta.InstallDir
+    $desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
+    $startDir = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'
+
+    $procNames = if ($AppId -eq 'bodock') {
+        @('launcher3_app', 'Bo-dock', 'bodock', 'bodock_class', 'bodock_cef_helper')
+    } else {
+        @('Codock Studio', 'Codock', 'codock')
+    }
+    $shortcutNames = if ($AppId -eq 'bodock') {
+        @('Bodock.lnk', 'Bo-dock.lnk', 'Bo-dock (Legacy).lnk')
+    } else {
+        @('Codock Studio.lnk', 'Codock.lnk')
+    }
+    $dataDirs = if ($AppId -eq 'bodock') {
+        @(
+            (Join-Path $env:LOCALAPPDATA 'Bodock'),
+            (Join-Path $env:LOCALAPPDATA 'Bo-dock'),
+            (Join-Path $env:APPDATA 'Bo-dock'),
+            (Join-Path $env:APPDATA 'bodock')
+        )
+    } else {
+        @(
+            (Join-Path $env:APPDATA 'Codock Studio'),
+            (Join-Path $env:APPDATA 'codock-studio'),
+            (Join-Path $env:LOCALAPPDATA 'Codock Studio')
+        )
+    }
+
+    $processes = New-Object System.Collections.ArrayList
+    $removed = New-Object System.Collections.ArrayList
+    $skipped = New-Object System.Collections.ArrayList
+    $failed = New-Object System.Collections.ArrayList
+
+    Set-BridgeProgress -Phase 'uninstalling' -Message ("{0}: Stopping running processes..." -f $meta.DisplayName) -AppId $AppId -Step 'stopping' -Percent 15
+    if (Test-Path -LiteralPath $installDir) {
+        $normRoot = ([System.IO.Path]::GetFullPath($installDir)).TrimEnd('\') + '\'
+        foreach ($pName in $procNames) {
+            foreach ($proc in @(Get-Process -Name $pName -ErrorAction SilentlyContinue)) {
+                try {
+                    $exePath = $proc.MainModule.FileName
+                    if ($exePath -and $exePath.StartsWith($normRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        if ($DryRun) {
+                            [void]$processes.Add(@{ id = $proc.Id; name = $proc.ProcessName; path = $exePath; action = 'dry-run'; status = 'would_stop' })
+                        } else {
+                            if (-not $proc.HasExited) {
+                                try {
+                                    if ($proc.CloseMainWindow()) { $null = $proc.WaitForExit(3000) }
+                                } catch {
+                                    Write-Verbose ("Uninstall-SingleApp: graceful close failed for {0} (PID {1}): {2}" -f $proc.ProcessName, $proc.Id, $_.Exception.Message)
+                                }
+                            }
+                            if (-not $proc.HasExited) {
+                                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                                $null = $proc.WaitForExit(2000)
+                            }
+                            [void]$processes.Add(@{ id = $proc.Id; name = $proc.ProcessName; path = $exePath; action = 'stopped'; status = 'ok' })
+                        }
+                    }
+                } catch {
+                    Write-Verbose ("Uninstall-SingleApp: skipping process {0} (PID {1}) after inspection error: {2}" -f $proc.ProcessName, $proc.Id, $_.Exception.Message)
+                }
+            }
+        }
+    }
+
+    $removeTarget = {
+        param([string]$Category, [string]$TargetPath)
+        if (-not (Test-Path -LiteralPath $TargetPath)) {
+            [void]$skipped.Add(@{ category = $Category; path = $TargetPath; reason = 'not_found' })
+            return
+        }
+        if ($DryRun) {
+            [void]$removed.Add(@{ category = $Category; path = $TargetPath; action = 'dry-run' })
+            return
+        }
+        try {
+            Remove-Item -LiteralPath $TargetPath -Recurse -Force -ErrorAction Stop
+            [void]$removed.Add(@{ category = $Category; path = $TargetPath; action = 'removed' })
+        } catch {
+            [void]$failed.Add(@{ category = $Category; path = $TargetPath; error = $_.Exception.Message })
+        }
+    }
+
+    Set-BridgeProgress -Phase 'uninstalling' -Message ("{0}: Removing shortcuts..." -f $meta.DisplayName) -AppId $AppId -Step 'removing-shortcuts' -Percent 35
+    foreach ($lnk in $shortcutNames) {
+        & $removeTarget 'shortcut' (Join-Path $desktopDir $lnk)
+        & $removeTarget 'shortcut' (Join-Path $startDir $lnk)
+    }
+
+    Set-BridgeProgress -Phase 'uninstalling' -Message ("{0}: Removing app directory..." -f $meta.DisplayName) -AppId $AppId -Step 'removing-app' -Percent 65
+    & $removeTarget 'app' $installDir
+
+    # Check HKCU Uninstall registry entries
+    $regRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (Test-Path -LiteralPath $regRoot) {
+        $regPatterns = if ($AppId -eq 'bodock') { @('Bo-dock', 'Bodock') } else { @('Codock Studio', 'Codock') }
+        foreach ($sub in @(Get-ChildItem -LiteralPath $regRoot -ErrorAction SilentlyContinue)) {
+            try {
+                $props = Get-ItemProperty -LiteralPath $sub.PSPath -ErrorAction SilentlyContinue
+                $disp = if ($null -ne $props -and $null -ne $props.PSObject.Properties['DisplayName']) { [string]$props.DisplayName } else { '' }
+                foreach ($pat in $regPatterns) {
+                    if (($disp -and $disp.IndexOf($pat, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+                        ($sub.PSChildName -and $sub.PSChildName.IndexOf($pat, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+                        & $removeTarget 'registry' $sub.PSPath
+                        break
+                    }
+                }
+            } catch {
+                Write-Verbose ("Uninstall-SingleApp: skipping registry key {0} after read error: {1}" -f $sub.PSPath, $_.Exception.Message)
+            }
+        }
+    }
+
+    # Codock CLI hook: remove only the managed wrappers in ~/.codock/bin and the HKCU user PATH entry.
+    # NOTE: Uninstall-SingleApp is re-created inside the background runspace by ScriptBlock text, so this
+    # block uses cmdlets/.NET only and must not call script-scope helper functions.
+    if ($AppId -eq 'codock') {
+        $cliMarker = 'codock-cli-wrapper (managed by Bodock installer)'
+        $cliBinDir = Join-Path (Join-Path $env:USERPROFILE '.codock') 'bin'
+        foreach ($wrapperName in @('codock.cmd', 'codock.ps1')) {
+            $wrapperPath = Join-Path $cliBinDir $wrapperName
+            if (-not (Test-Path -LiteralPath $wrapperPath)) {
+                [void]$skipped.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; reason = 'not_found' })
+                continue
+            }
+            $isManaged = $false
+            try {
+                $wrapperText = [System.IO.File]::ReadAllText($wrapperPath)
+                $isManaged = ($wrapperText.IndexOf($cliMarker, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+            } catch {
+                [void]$failed.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; error = $_.Exception.Message })
+                continue
+            }
+            if (-not $isManaged) {
+                [void]$skipped.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; reason = 'not_managed_by_installer' })
+                continue
+            }
+            if ($DryRun) {
+                [void]$removed.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; action = 'dry-run' })
+                continue
+            }
+            try {
+                Remove-Item -LiteralPath $wrapperPath -Force -ErrorAction Stop
+                [void]$removed.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; action = 'removed' })
+            } catch {
+                [void]$failed.Add(@{ category = 'cli-wrapper'; path = $wrapperPath; error = $_.Exception.Message })
+            }
+        }
+        if (-not $DryRun -and (Test-Path -LiteralPath $cliBinDir)) {
+            $remainingCli = @(Get-ChildItem -LiteralPath $cliBinDir -Force -ErrorAction SilentlyContinue)
+            if ($remainingCli.Count -eq 0) {
+                Remove-Item -LiteralPath $cliBinDir -Force -ErrorAction SilentlyContinue
+            }
+        }
+        $cliNormTarget = ([Environment]::ExpandEnvironmentVariables($cliBinDir)).TrimEnd('\')
+        $userPathValue = [Environment]::GetEnvironmentVariable('Path', 'User')
+        if ([string]::IsNullOrEmpty($userPathValue)) {
+            [void]$skipped.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; reason = 'not_found' })
+        } else {
+            $keptEntries = New-Object System.Collections.ArrayList
+            $matchedEntries = New-Object System.Collections.ArrayList
+            foreach ($rawEntry in ($userPathValue -split ';')) {
+                $entryText = $rawEntry.Trim()
+                if ($entryText -eq '') { continue }
+                $expandedEntry = ([Environment]::ExpandEnvironmentVariables($entryText)).TrimEnd('\')
+                if ($expandedEntry.Equals($cliNormTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    [void]$matchedEntries.Add($entryText)
+                } else {
+                    [void]$keptEntries.Add($entryText)
+                }
+            }
+            if ($matchedEntries.Count -eq 0) {
+                [void]$skipped.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; reason = 'not_found' })
+            } elseif ($DryRun) {
+                [void]$removed.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; entries = @($matchedEntries); action = 'dry-run' })
+            } else {
+                try {
+                    [Environment]::SetEnvironmentVariable('Path', ($keptEntries -join ';'), 'User')
+                    [void]$removed.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; entries = @($matchedEntries); action = 'removed' })
+                } catch {
+                    [void]$failed.Add(@{ category = 'cli-path'; path = 'HKCU:\Environment\Path'; error = $_.Exception.Message })
+                }
+            }
+        }
+    }
+
+    Set-BridgeProgress -Phase 'uninstalling' -Message ($(if ($PurgeData) { "{0}: Removing user data..." } else { "{0}: Preserving user data" }) -f $meta.DisplayName) -AppId $AppId -Step 'removing-data' -Percent 85
+    if ($PurgeData) {
+        foreach ($d in $dataDirs) {
+            & $removeTarget 'data' $d
+        }
+        & $removeTarget 'bridge-config' (Join-Path $env:LOCALAPPDATA 'Bo-dock-Installer')
+    }
+
+    $statusStr = if ($failed.Count -gt 0) { 'partial_error' } elseif ($DryRun) { 'dry-run' } else { 'uninstalled' }
+    return @{
+        id        = $AppId
+        status    = $statusStr
+        purgeData = [bool]$PurgeData
+        dryRun    = [bool]$DryRun
+        processes = @($processes)
+        removed   = @($removed)
+        skipped   = @($skipped)
+        failed    = @($failed)
     }
 }
 
@@ -608,6 +1057,7 @@ $async = $null
 
 try {
     while (-not $shouldExit -and $listener.IsListening) {
+        if ($OperationState['shouldExit']) { $shouldExit = $true; break }
         if ([DateTime]::UtcNow -gt $deadline) {
             Write-AgentLog -Level 'WARN' -Message 'Idle timeout reached. Exiting cleanly.'
             break
@@ -677,6 +1127,195 @@ try {
                 version = $AgentVersion
                 consent = 'granted'
             }
+            continue
+        }
+
+        if ($method -eq 'GET' -and $path -eq '/progress') {
+            $deadline = [DateTime]::UtcNow.AddSeconds($IdleTimeoutSeconds)
+            Send-JsonResponse -Response $response -StatusCode 200 -AllowedOrigin $allowedOrigin -Payload @{
+                status   = 'ok'
+                os       = 'windows'
+                version  = $AgentVersion
+                progress = (Get-BridgeProgress)
+            }
+            continue
+        }
+
+        if ($method -eq 'POST' -and $path -eq '/uninstall') {
+            if ([string]::IsNullOrEmpty($allowedOrigin) -and (-not [string]::IsNullOrWhiteSpace($rawOrigin))) {
+                Send-JsonResponse -Response $response -StatusCode 403 -Payload @{
+                    status  = 'error'
+                    error   = 'forbidden_origin'
+                    message = 'Origin is not allowed.'
+                }
+                continue
+            }
+            if (-not [string]::IsNullOrEmpty($allowedOrigin) -and (-not (Confirm-OriginConsent -Origin $allowedOrigin))) {
+                Send-JsonResponse -Response $response -StatusCode 403 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'origin_denied'
+                    message = 'User denied local installer bridge consent for this origin.'
+                }
+                continue
+            }
+            if ($request.ContentLength64 -le 0 -or $request.ContentLength64 -gt $MaxRequestBytes) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'invalid_request'
+                    message = 'Request body size is out of bounds.'
+                }
+                continue
+            }
+
+            $rawBody = ''
+            $reader = [System.IO.StreamReader]::new($request.InputStream, $Utf8NoBom, $false)
+            try { $rawBody = $reader.ReadToEnd() } finally { $reader.Dispose() }
+
+            $payload = $null
+            try {
+                $payload = ConvertFrom-Json -InputObject $rawBody
+            } catch {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'invalid_json'
+                    message = 'Failed to parse JSON body.'
+                }
+                continue
+            }
+
+            if ($null -eq $payload -or $null -eq $payload.PSObject.Properties['apps']) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = 'Missing apps array in request body.'
+                }
+                continue
+            }
+
+            $appsRaw = @($payload.apps)
+            if ($appsRaw.Count -eq 0) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = 'At least one app must be selected.'
+                }
+                continue
+            }
+
+            $purgeData = $false
+            if ($null -ne $payload.PSObject.Properties['purgeData']) {
+                $purgeData = [bool]$payload.purgeData
+            }
+            $dryRun = $false
+            if ($null -ne $payload.PSObject.Properties['dryRun']) {
+                $dryRun = [bool]$payload.dryRun
+            }
+
+            $validatedIds = New-Object System.Collections.ArrayList
+            $seenIds = @{}
+            $validationError = $null
+            foreach ($item in $appsRaw) {
+                $rawId = ''
+                if ($item -is [string]) {
+                    $rawId = $item
+                } elseif ($null -ne $item -and $null -ne $item.PSObject.Properties['id']) {
+                    $rawId = [string]$item.id
+                } elseif ($null -ne $item -and $null -ne $item.PSObject.Properties['app']) {
+                    $rawId = [string]$item.app
+                } else {
+                    $validationError = 'Each app entry must be a string or an object with id.'
+                    break
+                }
+                $appId = $rawId.Trim().ToLowerInvariant()
+                if (-not $AppCatalog.ContainsKey($appId)) {
+                    $validationError = ("Unsupported app id: " + $appId)
+                    break
+                }
+                if ($seenIds.ContainsKey($appId)) {
+                    $validationError = ("Duplicate app id: " + $appId)
+                    break
+                }
+                $seenIds[$appId] = $true
+                [void]$validatedIds.Add($appId)
+            }
+
+            if ($null -ne $validationError) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = $validationError
+                }
+                continue
+            }
+
+            if ($OperationState['active']) {
+                Send-JsonResponse -Response $response -StatusCode 409 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'operation_in_progress'
+                    message = 'Another install/uninstall operation is already running.'
+                }
+                continue
+            }
+
+            $OperationState['active'] = $true
+            $deadline = [DateTime]::UtcNow.AddSeconds($IdleTimeoutSeconds)
+            Set-BridgeProgress -Phase 'uninstalling' -Message 'Preparing uninstall...' -AppId $validatedIds[0] -Step 'stopping' -Percent 5
+
+            # Execute uninstall in a background PowerShell runspace so GET /progress stays responsive
+            $worker = [PowerShell]::Create()
+            $uninstallScriptText = (Get-Command Uninstall-SingleApp).ScriptBlock.ToString()
+            $setProgScriptText = (Get-Command Set-BridgeProgress).ScriptBlock.ToString()
+            $sendJsonScriptText = (Get-Command Send-JsonResponse).ScriptBlock.ToString()
+            $setCorsScriptText = (Get-Command Set-CorsHeaders).ScriptBlock.ToString()
+            $writeLogScriptText = (Get-Command Write-AgentLog).ScriptBlock.ToString()
+            [void]$worker.AddScript({
+                param($AppIds, $PurgeDataFlag, $DryRunFlag, $Resp, $Origin, $Ver, $Catalog, $ProgState, $OpState, $Encoding, $FnUninstall, $FnSetProg, $FnSendJson, $FnSetCors, $FnLog)
+                $ProgressState = $ProgState
+                $OperationState = $OpState
+                $AppCatalog = $Catalog
+                $Utf8NoBom = $Encoding
+                Invoke-Expression ("function Write-AgentLog { " + $FnLog + " }")
+                Invoke-Expression ("function Set-CorsHeaders { " + $FnSetCors + " }")
+                Invoke-Expression ("function Send-JsonResponse { " + $FnSendJson + " }")
+                Invoke-Expression ("function Set-BridgeProgress { " + $FnSetProg + " }")
+                Invoke-Expression ("function Uninstall-SingleApp { " + $FnUninstall + " }")
+
+                $results = New-Object System.Collections.ArrayList
+                $hasFailure = $false
+                try {
+                    foreach ($aid in $AppIds) {
+                        $resItem = Uninstall-SingleApp -AppId $aid -PurgeData $PurgeDataFlag -DryRun $DryRunFlag
+                        if ($resItem.failed.Count -gt 0) { $hasFailure = $true }
+                        [void]$results.Add($resItem)
+                    }
+                    Set-BridgeProgress -Phase 'done' -Message $(if ($DryRunFlag) { 'Uninstall dry-run complete' } else { 'Uninstall complete' }) -AppId $AppIds[-1] -Step 'done' -Percent 100
+                    $code = if ($hasFailure) { 500 } else { 200 }
+                    Send-JsonResponse -Response $Resp -StatusCode $code -AllowedOrigin $Origin -Payload @{
+                        status    = if ($hasFailure) { 'partial_error' } else { 'ok' }
+                        os        = 'windows'
+                        version   = $Ver
+                        purgeData = [bool]$PurgeDataFlag
+                        dryRun    = [bool]$DryRunFlag
+                        results   = @($results)
+                    }
+                    if (-not $DryRunFlag -and -not $hasFailure) {
+                        $OpState['shouldExit'] = $true
+                    }
+                } catch {
+                    Set-BridgeProgress -Phase 'error' -Message $_.Exception.Message -Step 'error'
+                    Send-JsonResponse -Response $Resp -StatusCode 500 -AllowedOrigin $Origin -Payload @{
+                        status  = 'error'
+                        os      = 'windows'
+                        version = $Ver
+                        error   = 'uninstall_failed'
+                        message = $_.Exception.Message
+                        results = @($results)
+                    }
+                } finally {
+                    $OpState['active'] = $false
+                }
+            }).AddArgument(@($validatedIds)).AddArgument($purgeData).AddArgument($dryRun).AddArgument($response).AddArgument($allowedOrigin).AddArgument($AgentVersion).AddArgument($AppCatalog).AddArgument($ProgressState).AddArgument($OperationState).AddArgument($Utf8NoBom).AddArgument($uninstallScriptText).AddArgument($setProgScriptText).AddArgument($sendJsonScriptText).AddArgument($setCorsScriptText).AddArgument($writeLogScriptText)
+            $null = $worker.BeginInvoke()
             continue
         }
 

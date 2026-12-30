@@ -24,7 +24,7 @@ Bo-dock separates **sandboxed in-container module execution** from **external te
 | **In-Container JS SDK (`window.BodockSDK` v2.0.0)** | In-app WebView/iframe bridge (`https://bodock.web.app/sdk/bodock-sdk.js`, CORS `Access-Control-Allow-Origin: *`) | Module sandbox (`first` / `second` / `third`); **no OAuth or RTDB token exposed** | `school.getProfile`, `neis.*`, `timetable.*`, module-scoped `kv`/`storage`, `toast`, `theme`, `widget`, `ui` | `auth`, `cloud-core` (`sys-drive`/`sys-cloud`), `class-messaging`, `fs`, `net`, `zip`, `os.launchProcess`, `os.windowOverlay` |
 | **BDM Cloud Public REST API (`https://bodock.753210.xyz`)** | External HTTPS JSON/binary REST (Cloudflare Worker, allowlisted CORS + `OPTIONS` preflight) | Caller-supplied `Authorization: Bearer <Google OAuth access_token>` (`drive.appdata` via `bodock-login.web.app`) | Teacher `appDataFolder` file list/meta/download/upload, `.tbp` link listing, `.web.BDM`/`.flutter.BDM` metadata inspection, class-shared file queries | Full Google Drive root access (unless caller explicitly holds `drive.file`), unauthenticated access, cross-teacher Drive access |
 | **Firebase RTDB Direct HTTP (`https://jiwhosboardest-default-rtdb.firebaseio.com`)** | Direct Firebase REST / SSE governed by `database.rules.json` | Public `.read` on classroom feeds; Firebase Auth ID token (`?auth=<idToken>`) required on protected writes | Classroom meal calls, class messages, class tasks, timetables, room notices | Unauthenticated writes to `eat_calls`, `meal_calls`, `messages`, `fcm_tokens`, `cloud_notes`, `bodock_teachers` |
-| **Comcigan Timetable Proxy (`https://comcigan.753210.xyz`)** | Public HTTPS JSON proxy (Cloudflare Worker) | Public read-only (no auth) | School search, class/teacher timetable lookup | Any write or user-private data |
+| **Comcigan Timetable Proxy (`https://bodock.753210.xyz/api/comcigan/*`)** | Public HTTPS JSON proxy (Firebase Functions v2 `comcigan`, project `jiwhosboardest`, `asia-northeast3` via Hosting rewrite) | Public read-only (no auth) | School search, class/teacher timetable lookup | Any write or user-private data |
 
 ---
 
@@ -377,7 +377,7 @@ All paths below live under `https://jiwhosboardest-default-rtdb.firebaseio.com` 
 ---
 
 ## 7. External Proxy & Open APIs
-- **Timetable Proxy (`https://comcigan.753210.xyz`)**:
+- **Timetable Proxy (`https://bodock.753210.xyz/api/comcigan/*`)** — Firebase Functions v2 `comcigan` (project `jiwhosboardest`, region `asia-northeast3`) exposed through the Firebase Hosting `/api/comcigan/**` rewrite. Public `GET`/`HEAD`/`OPTIONS`, CORS `*`; upstream failures return HTTP 200 fallback JSON (`{ok:true,fallback:true,degraded:true}`), and rate limiting returns `429`. Legacy `comcigan.753210.xyz` Cloudflare Worker is retired (DNS NXDOMAIN).
   - `GET /api/comcigan/by-neis?office=<office>&neisCode=<code>&grade=<g>&class=<c>`
   - `GET /api/comcigan/by-school?region=<region>&school=<name>&grade=<g>&class=<c>`
   - `GET /api/comcigan/by-teacher?region=<region>&school=<name>&teacher=<name>` (or `?code=<comciganCode>&teacher=<name>`)

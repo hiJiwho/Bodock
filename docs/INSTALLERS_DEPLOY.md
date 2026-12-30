@@ -91,6 +91,38 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
        ]
      }
      ```
+4. **`GET /progress`** → `200 OK` (Windows `install.ps1` · macOS `install.sh` 공통)
+   - 설치 또는 제거가 진행 중일 때 스레드 세이프한 실시간 진행 상태를 반환합니다.
+   ```json
+   {
+     "status": "ok",
+     "os": "windows",
+     "version": "1.0.0",
+     "progress": {
+       "phase": "uninstalling",
+       "appId": "bodock",
+       "step": "removing-app",
+       "percent": 65,
+       "message": "Bodock 앱 폴더 제거 중...",
+       "updatedAt": 1798441200
+     }
+   }
+   ```
+   - 제거 단계(`step`): `stopping` → `removing-shortcuts` → `removing-app` → `removing-data` → `done`
+5. **`POST /uninstall`** → `200 OK` (`Host`/`Origin`/동의 가드는 `POST /install`과 동일)
+   - 요청 예시 (`apps`는 문자열 배열 `["bodock"]` 또는 객체 배열 `[{"id":"bodock"}]` 모두 허용, `purgeData` 기본 `false`, `dryRun` 기본 `false`):
+     ```json
+     {
+       "apps": ["bodock"],
+       "purgeData": false,
+       "dryRun": false
+     }
+     ```
+   - `dryRun: true`인 경우 실제 파일 삭제나 프로세스 종료 없이 삭제 예정 항목만 반환하며 로컬 에이전트는 종료하지 않습니다.
+   - `dryRun: false`로 정상 완료되면 로컬 에이전트가 자동 종료됩니다.
+   - 독립 CLI 언인스톨러:
+     - Windows: `irm https://install.753210.xyz/uninstall.ps1 | iex` (`-App`, `-PurgeData`, `-DryRun`, `-Yes`, `-Json`)
+     - macOS/Linux: `curl -fsSL https://install.753210.xyz/uninstall.sh | bash` (`--app`, `--purge-data`, `--dry-run`, `--yes`, `--json`)
 
 ---
 
@@ -115,12 +147,12 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
 
 > 주의: `bodock.753210.xyz`는 기존 `firebase.bl2.json` 원칙을 그대로 유지하며 이 작업에서 수정하지 않습니다.
 
-### Firebase Hosting 수동 배포 절차
-1. Firebase 콘솔에서 별도 Hosting 사이트(예: `bodock-install`)를 생성합니다.
-2. `.firebaserc`에 타깃을 연결합니다: `"install": ["bodock-install"]`.
-3. `firebase.json`의 `hosting` 배열에 `public: "hosting/install"`, `cleanUrls: false` 설정과 `/install.ps1`·`/install.sh`(`text/plain; charset=utf-8`), `/apps.json`(`application/json; charset=utf-8`) 헤더를 추가합니다. 존재하지 않는 경로가 HTML로 폴백되지 않도록 catch-all rewrite는 넣지 않습니다.
-4. Firebase 콘솔에서 커스텀 도메인 `install.753210.xyz` 및 필요한 서브도메인(`windows.bodock.install.753210.xyz`, `macos.codock.install.753210.xyz`, `android.bodock.install.753210.xyz`, `bodock.install.753210.xyz`, `codock.install.753210.xyz`)을 연결합니다.
-5. 배포 실행: `firebase deploy --only hosting:install`.
+### Firebase Hosting 배포 절차
+레포의 `.firebaserc`(`targets.bodock.hosting.install = ["bodock-install"]`)와 `firebase.json`(`target: "install"`, `public: "hosting/install"`, `cleanUrls: false`, catch-all rewrite 없음)에 `install` 타깃이 미리 연결되어 있습니다.
+> 참고: Firebase Hosting은 정적 디렉터리의 `_headers` 파일을 무시하므로, `hosting/install/_headers`의 모든 경로·보안·캐시·CORS 규칙은 `firebase.json`의 `install` 타깃 `headers`가 담당합니다.
+
+1. (최초 1회) Firebase 콘솔(`bodock` 프로젝트, `bodock-install` 사이트)에서 커스텀 도메인 `install.753210.xyz` 및 필요한 서브도메인(`windows.bodock.install.753210.xyz`, `macos.codock.install.753210.xyz`, `android.bodock.install.753210.xyz`, `bodock.install.753210.xyz`, `codock.install.753210.xyz`) 연결 상태를 확인합니다.
+2. 배포 실행: `firebase deploy --project bodock --only hosting:install`.
 
 ### CI 자동 빌드 (`Install.exe`)
 - `.github/workflows/build.yml`의 `build-windows` 잡이 `tools/windows_installer/BodockInstaller.csproj`를 `.NET 8` `win-x64` 자체 포함(`--self-contained true`) 단일 실행 파일(`PublishSingleFile=true`, `PublishTrimmed=false`)로 퍼블리시해 별도 .NET 데스크톱 런타임 없이 실행 가능한 `release-assets/Install.exe`로 업로드하고, `publish-latest-release` 잡이 `hiJiwho/Bodock-releases` 최신 릴리스에 자동 게시합니다.
@@ -135,5 +167,30 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
 
 - `.github/workflows/deploy-web.yml`은 매 푸시마다 웹 번들(`bodock_class`, `bodock_teacher_web`, `hosting/*`, `Codock/dist`)을 빌드하고 `bodock-codock-web-builds` 아티팩트로 업로드합니다.
 - 단, GitHub Repository Secret **`FIREBASE_SERVICE_ACCOUNT_BODOCK`** 이 미등록된 상태에서는 라이브 `firebase deploy` 단계가 `::warning::` 및 `$GITHUB_STEP_SUMMARY` 안내와 함께 안전하게 건너뛰어집니다(아티팩트만 생성되고 라이브 사이트는 자동 갱신되지 않음).
-- 또한 `hosting/install`은 현재 `.firebaserc` / `firebase.json` 타깃 외부에서 관리되므로 인스톨러 호스팅 변경 시 수동 배포 또는 `hosting:install` 타깃 추가가 필요합니다.
+- `hosting/install`은 `.firebaserc`와 `firebase.json`의 `install` 타깃(`bodock-install`)으로 연결되어 있으며 Firebase Hosting 헤더도 `firebase.json` `install` 타깃이 직접 담당합니다(`_headers`는 Firebase에서 적용되지 않음). 단, CI(`.github/workflows/deploy-web.yml`)는 여전히 `bdmsys`, `bdmmod`, `bodock-by-jiwho`만 배포하므로 `hosting/install` 변경 사항은 CI로 자동 반영되지 않으며 `firebase deploy --project bodock --only hosting:install`로 수동 배포해야 합니다.
 - Cloudflare Workers 삭제 이후(`store.753210.xyz`, `timetable.753210.xyz`, `comcigan.753210.xyz`, `board.753210.xyz`, `*.mod.bodock.753210.xyz` NXDOMAIN), 백엔드 API는 Firebase Functions(`/api/bdm-cloud`, `/api/comcigan`, `/api/auth`)로 통합되었으며, Functions 미배포(404) 시 클라이언트는 오프라인 캐시 및 한국어 안내 메시지로 안전하게 폴백합니다.
+
+---
+
+## 10. Codock CLI 전역 명령 연동 (installer hook)
+
+`codock` 앱을 설치할 때 Codock CLI(`Codock` 저장소 `cli/codock-cli.mjs`, `package.json` `bin.codock`)를 전역 명령으로 쓸 수 있도록 래퍼와 `PATH`를 등록합니다. `bodock` 설치에는 아무 영향이 없습니다.
+
+### 동작 요약
+| OS | 인스톨러 | 등록 대상 | 해제 |
+|---|---|---|---|
+| Windows | `install.ps1` (`Install-SingleApp`, app `codock`) | Node.js 22+ 감지 후 `%USERPROFILE%\.codock\bin\codock.cmd` · `codock.ps1` 생성, HKCU 사용자 `Path`에 `%USERPROFILE%\.codock\bin`을 중복 없이 추가 | `uninstall.ps1` 및 `install.ps1`의 `Uninstall-SingleApp`이 **설치기가 생성한 표식(`codock-cli-wrapper (managed by Bodock installer)`)이 있는 래퍼만** 삭제, HKCU `Path`에서 `~/.codock/bin`으로 확장되는 항목만 제거, 비어 있으면 `.codock\bin` 폴더만 제거(`~/.codock` 자체는 보존) |
+| macOS/Linux | `install.sh` (`run_install_pipeline`, app `codock`) | Node.js 22+ 감지 후 `~/.local/bin/codock` (`#!/usr/bin/env bash`, `0755`) 생성 + 기존 셸 rc(`.zshrc`, `.zprofile`, `.bashrc`, `.bash_profile`, `.profile`, 없으면 기본 rc 하나 생성)에 `PATH` 가드 블록 추가 | `uninstall.sh` 및 `install.sh`의 `/uninstall` 파이프라인이 표식이 있는 `~/.local/bin/codock`과 `# >>> codock CLI ... >>>` 블록만 제거(관리 블록 밖 내용·사용자 파일은 보존) |
+
+- Node.js 22+가 없거나 버전이 낮으면 hook은 **건너뛰고 설치 자체는 계속 성공**합니다. 설치 응답 `results[].codockCli`에 `status: "skipped"`, `reason: "node_missing" | "node_below_22"`가 기록되고, 성공 시 `status: "registered"`, `wrapperPath`, `binDir`, `rcFiles`, `nodeVersion`이 반환됩니다.
+- 래퍼는 실행 시 다음 순서로 `cli/codock-cli.mjs`를 찾아 `node`로 실행합니다: ① 환경변수 `CODOCK_CLI_JS` ② 현재 디렉터리에서 위로 최대 8단계 올라가며 `cli/codock-cli.mjs`(bash) / `%CD%\cli\codock-cli.mjs`(cmd) ③ 설치된 Codock Studio 리소스(`resources/app.asar.unpacked/cli/codock-cli.mjs`, `resources/cli/codock-cli.mjs` 또는 macOS `Contents/Resources/...`) ④ `~/.codock/cli/codock-cli.mjs`. 찾지 못하면 안내 메시지와 함께 종료 코드 1을 반환합니다.
+- 셸 rc 블록은 `case ":$PATH:"` 가드로 중복 추가를 막고 재실행 시 같은 블록을 갱신하므로 멱등합니다.
+
+### 격리 테스트용 환경변수
+- `UNINSTALL_SH_HOME`(또는 `HOME`), `UNINSTALL_SH_ROOT`, `UNINSTALL_SH_SKIP_PROCS=1` — `install.sh`/`uninstall.sh` hook 경로와 동일합니다.
+- PowerShell: `-RootOverride <dir>` 또는 `UNINSTALL_PS1_ROOT` 지정 시 실제 HKCU `Path`는 건드리지 않고 `cli-path`를 `skipped(isolated_root)`로 보고합니다.
+
+### 현재 한계
+- Node 없는 PC용 단독 바이너리(pkg/SEA 번들)는 포함하지 않습니다(별도 과제). 대상 PC에 Node.js 22+가 필요합니다.
+- Codock Studio 릴리스가 `cli/codock-cli.mjs`를 `app.asar` 밖(`app.asar.unpacked/cli/`)에 동봉하거나 `CODOCK_CLI_JS`를 지정해야 래퍼가 바로 동작합니다. `app.asar` 내부 경로는 일반 `node`가 읽지 못합니다.
+- Windows 실제 레지스트리/래퍼 실행은 Windows 환경에서 검증해야 합니다(PowerShell AST 정적 계약과 bash/Python 기능 테스트는 `hosting/install/tests/test_codock_cli_hook.py`에서 확인).

@@ -15,6 +15,9 @@
         ],
         "bodock-by-jiwho": [
           "bodock-by-jiwho"
+        ],
+        "install": [
+          "bodock-install"
         ]
       }
     },

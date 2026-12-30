@@ -8,6 +8,7 @@
   'use strict';
 
   const ALLOWED_OS = new Set(['windows', 'macos', 'android']);
+  const ALLOWED_TABS = new Set(['install', 'uninstall']);
   const DEFAULT_BASE_DOMAIN = 'install.753210.xyz';
   const LAUNCHER_UA_RE = /(?:^|[\s;/()])bodock-inst(?:$|[\s;/(),])/i;
 
@@ -18,6 +19,13 @@
     if (v === 'mac' || v === 'darwin' || v === 'osx' || v === 'macos') return 'macos';
     if (v === 'android' || v === 'apk') return 'android';
     return ALLOWED_OS.has(v) ? v : null;
+  }
+
+  function normalizeTab(raw) {
+    if (typeof raw !== 'string') return 'install';
+    const v = raw.trim().toLowerCase();
+    if (v === 'uninstall' || v === 'remove') return 'uninstall';
+    return ALLOWED_TABS.has(v) ? v : 'install';
   }
 
   function detectOsFromUserAgent(ua) {
@@ -53,16 +61,6 @@
     return set;
   }
 
-  /**
-   * Parse hostname labels preceding the base domain (default: install.753210.xyz).
-   * Examples:
-   *   windows.bodock.install.753210.xyz -> { os: 'windows', app: 'bodock' }
-   *   macos.codock.install.753210.xyz   -> { os: 'macos',   app: 'codock' }
-   *   android.bodock.install.753210.xyz -> { os: 'android', app: 'bodock' }
-   *   bodock.install.753210.xyz         -> { os: null,      app: 'bodock' }
-   *   install.753210.xyz                -> { os: null,      app: null }
-   *   foo.bar.install.753210.xyz        -> { os: null,      app: null } (unknown labels ignored)
-   */
   function parseHostname(hostname, appsCatalog, baseDomain) {
     const base = (baseDomain || DEFAULT_BASE_DOMAIN).toLowerCase().replace(/^\.+|\.+$/g, '');
     const allowedApps = buildAllowedAppsSet(appsCatalog);
@@ -95,7 +93,6 @@
     }
 
     const labels = prefix.split('.').filter(Boolean);
-    // Scan right-to-left (closest to base domain first: <os>.<app>.install.753210.xyz)
     for (let i = labels.length - 1; i >= 0; i -= 1) {
       const label = labels[i];
       if (!result.app && allowedApps.has(label)) {
@@ -114,6 +111,7 @@
     const allowedApps = buildAllowedAppsSet(appsCatalog);
     const params = new URLSearchParams(typeof search === 'string' ? search : '');
     const os = normalizeOs(params.get('os'));
+    const tab = normalizeTab(params.get('tab'));
 
     const rawApp = params.get('app') || params.get('apps') || '';
     const apps = [];
@@ -130,7 +128,7 @@
       }
     }
 
-    return { os, apps, unknownApps };
+    return { os, tab, apps, unknownApps };
   }
 
   function getAppById(appsCatalog, id) {
@@ -147,12 +145,6 @@
     return Boolean(appMeta.platforms && appMeta.platforms[os]);
   }
 
-  /**
-   * Resolve complete initial context from hostname, query string, User-Agent, and apps catalog.
-   * Precedence:
-   *   OS:   subdomain > query (?os=) > User-Agent > null
-   *   Apps: subdomain > query (?app=) > defaultApps (filtered by valid catalog ids)
-   */
   function resolveInstallContext(input) {
     const opts = input || {};
     const appsCatalog = Array.isArray(opts.apps) ? opts.apps : [];
@@ -197,7 +189,6 @@
       appSource = 'default';
     }
 
-    // Check unsupported combinations (e.g., codock on android)
     const unsupportedApps = [];
     const supportedSelectedApps = [];
     if (os) {
@@ -227,6 +218,7 @@
     return {
       os,
       osSource,
+      tab: queryParsed.tab,
       selectedApps,
       supportedSelectedApps,
       unsupportedApps,
@@ -240,8 +232,10 @@
 
   return {
     ALLOWED_OS,
+    ALLOWED_TABS,
     DEFAULT_BASE_DOMAIN,
     normalizeOs,
+    normalizeTab,
     detectOsFromUserAgent,
     isWebViewLauncherUa,
     parseHostname,
