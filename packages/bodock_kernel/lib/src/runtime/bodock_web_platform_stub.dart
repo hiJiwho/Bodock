@@ -104,8 +104,9 @@ Future<String?> bodockWebLoadModulePackage(String moduleId) async =>
     _stubMemModPackages[moduleId];
 
 /// Removes a persisted module package payload from browser storage.
-Future<void> bodockWebDeleteModulePackage(String moduleId) async {
+Future<bool> bodockWebDeleteModulePackage(String moduleId) async {
   _stubMemModPackages.remove(moduleId);
+  return true;
 }
 
 /// Lists all module IDs stored in browser storage.
