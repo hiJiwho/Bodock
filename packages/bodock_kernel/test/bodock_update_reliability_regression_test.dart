@@ -1872,4 +1872,437 @@ void main() {
       },
     );
   });
+
+  group('15. Local third-party archive install transactional rollback (Bytes & LocalFile)', () {
+    Uint8List buildZip(Map<String, List<int>> files) {
+      final archive = Archive();
+      for (final e in files.entries) {
+        archive.addFile(ArchiveFile(e.key, e.value.length, e.value));
+      }
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    Uint8List buildWebBdmZip(String id, String version, String htmlBody) {
+      return buildZip({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': id,
+          'name': 'Local $id',
+          'version': version,
+          'layer': 'secondmod',
+          'format': 'web.BDM',
+          'entry': 'index.html',
+        })),
+        'index.html': utf8.encode('<html><body>$htmlBody</body></html>'),
+      });
+    }
+
+    test(
+      'installThirdPartyFromBytes rolls back disk bytes, A/B slot, metadata, runnable state & availableUpdates on setString==false, prefs exception, and archive failure',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_local_bytes_tx_');
+        addTearDown(() async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tempDir.path,
+        );
+
+        final abStore = BodockAbSlotStore(Directory('${tempDir.path}/ab_slots'));
+        final bridge = BodockRootBridge();
+        await abStore.init();
+        await bridge.init();
+        final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+
+        final v1Bytes = buildWebBdmZip('local-bytes-app', '1.0.0', 'BYTES_V1_TRUSTED');
+        final v2Bytes = buildWebBdmZip('local-bytes-app', '2.0.0', 'BYTES_V2_CANDIDATE');
+        final v2Sha = BodockModuleCrypto.sha256Hex(v2Bytes);
+        final slipBytes = buildZip({
+          'manifest.json': utf8.encode(jsonEncode({
+            'id': 'local-bytes-app',
+            'name': 'Local local-bytes-app',
+            'version': '2.0.0',
+            'layer': 'secondmod',
+            'format': 'web.BDM',
+            'entry': 'index.html',
+          })),
+          '../escape.txt': utf8.encode('ZIP_SLIP_ATTACK'),
+        });
+
+        final httpClient = MockClient((req) async {
+          if (req.url.toString().contains('registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T09:00:00Z',
+              'modules': [
+                {
+                  'id': 'local-bytes-app',
+                  'name': 'Local local-bytes-app',
+                  'version': '2.0.0',
+                  'layer': 'secondmod',
+                  'format': 'web.BDM',
+                  'entry': 'index.html',
+                  'url': 'https://bdo.753210.xyz/mod/local-bytes-app-v2.web.BDM',
+                  'sha256': v2Sha,
+                },
+              ],
+            });
+          }
+          return http.Response('not found', 404);
+        });
+
+        final manager = BodockModuleManager()
+          ..attachEvcRuntime(runtime)
+          ..configureModuleHttpClientForTest(httpClient);
+        addTearDown(manager.dispose);
+
+        // Install v1 cleanly via real public installThirdPartyFromBytes()
+        final installedV1 = await manager.installThirdPartyFromBytes(
+          v1Bytes,
+          fileName: 'local-bytes-app-v1.web.BDM',
+        );
+        final modDirPath = installedV1.localPath!;
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>BYTES_V1_TRUSTED</body></html>',
+        );
+        expect(abStore.getRecord('local-bytes-app')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('local-bytes-app')?.version, '1.0.0');
+        expect(manager.isModuleRunnable('local-bytes-app'), isTrue);
+
+        // Populate availableUpdates via real checkAllUpdates()
+        await manager.checkAllUpdates();
+        expect(manager.getAvailableUpdate('local-bytes-app')?.version, '2.0.0');
+
+        // Failure A: prefs.setString == false
+        manager.persistInstalledOverride = (_, __) async => false;
+        await expectLater(
+          manager.installThirdPartyFromBytes(
+            v2Bytes,
+            fileName: 'local-bytes-app-v2.web.BDM',
+          ),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>BYTES_V1_TRUSTED</body></html>',
+        );
+        expect(abStore.getRecord('local-bytes-app')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('local-bytes-app')?.version, '1.0.0');
+        expect(manager.isModuleRunnable('local-bytes-app'), isTrue);
+        expect(manager.getAvailableUpdate('local-bytes-app')?.version, '2.0.0');
+
+        // Failure B: prefs throws exception
+        manager.persistInstalledOverride =
+            (_, __) async => throw Exception('simulated prefs write failure');
+        await expectLater(
+          manager.installThirdPartyFromBytes(
+            v2Bytes,
+            fileName: 'local-bytes-app-v2.web.BDM',
+          ),
+          throwsA(isA<Exception>()),
+        );
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>BYTES_V1_TRUSTED</body></html>',
+        );
+        expect(abStore.getRecord('local-bytes-app')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('local-bytes-app')?.version, '1.0.0');
+        expect(manager.isModuleRunnable('local-bytes-app'), isTrue);
+        expect(manager.getAvailableUpdate('local-bytes-app')?.version, '2.0.0');
+
+        // Failure C: zip-slip archive failure
+        manager.persistInstalledOverride = null;
+        await expectLater(
+          manager.installThirdPartyFromBytes(
+            slipBytes,
+            fileName: 'local-bytes-app-bad.web.BDM',
+          ),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>BYTES_V1_TRUSTED</body></html>',
+        );
+        expect(abStore.getRecord('local-bytes-app')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('local-bytes-app')?.version, '1.0.0');
+        expect(manager.isModuleRunnable('local-bytes-app'), isTrue);
+        expect(manager.getAvailableUpdate('local-bytes-app')?.version, '2.0.0');
+
+        // Verify zero leftover staging/backup/rollback_discard directories
+        final leftovers = Directory(modDirPath).parent.listSync().where(
+          (e) =>
+              e.path.contains('.backup_') ||
+              e.path.contains('.staging_') ||
+              e.path.contains('.rollback_discard_'),
+        );
+        expect(leftovers, isEmpty);
+      },
+    );
+
+    test(
+      'installThirdPartyFromLocalFile rolls back disk bytes, A/B slot, metadata, runnable state & availableUpdates on setString==false, prefs exception, missing file, and zip-slip, then succeeds cleanly on retry',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_local_file_tx_');
+        addTearDown(() async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tempDir.path,
+        );
+
+        final abStore = BodockAbSlotStore(Directory('${tempDir.path}/ab_slots'));
+        final bridge = BodockRootBridge();
+        await abStore.init();
+        await bridge.init();
+        final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+
+        final v1Bytes = buildWebBdmZip('local-file-app', '1.0.0', 'FILE_V1_TRUSTED');
+        final v2Bytes = buildWebBdmZip('local-file-app', '2.0.0', 'FILE_V2_PROMOTED');
+        final v2Sha = BodockModuleCrypto.sha256Hex(v2Bytes);
+        final slipBytes = buildZip({
+          'manifest.json': utf8.encode(jsonEncode({
+            'id': 'local-file-app',
+            'name': 'Local local-file-app',
+            'version': '2.0.0',
+            'layer': 'secondmod',
+            'format': 'web.BDM',
+            'entry': 'index.html',
+          })),
+          '../escape.txt': utf8.encode('ZIP_SLIP_FILE_ATTACK'),
+        });
+
+        final v1File = File('${tempDir.path}/local-file-app-v1.web.BDM')
+          ..writeAsBytesSync(v1Bytes);
+        final v2File = File('${tempDir.path}/local-file-app-v2.web.BDM')
+          ..writeAsBytesSync(v2Bytes);
+        final slipFile = File('${tempDir.path}/local-file-app-bad.web.BDM')
+          ..writeAsBytesSync(slipBytes);
+
+        final httpClient = MockClient((req) async {
+          if (req.url.toString().contains('registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T09:00:00Z',
+              'modules': [
+                {
+                  'id': 'local-file-app',
+                  'name': 'Local local-file-app',
+                  'version': '2.0.0',
+                  'layer': 'secondmod',
+                  'format': 'web.BDM',
+                  'entry': 'index.html',
+                  'url': 'https://bdo.753210.xyz/mod/local-file-app-v2.web.BDM',
+                  'sha256': v2Sha,
+                },
+              ],
+            });
+          }
+          return http.Response('not found', 404);
+        });
+
+        final manager = BodockModuleManager()
+          ..attachEvcRuntime(runtime)
+          ..configureModuleHttpClientForTest(httpClient);
+        addTearDown(manager.dispose);
+
+        // Install v1 cleanly via real public installThirdPartyFromLocalFile()
+        final installedV1 = await manager.installThirdPartyFromLocalFile(v1File.path);
+        final modDirPath = installedV1.localPath!;
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>FILE_V1_TRUSTED</body></html>',
+        );
+        expect(abStore.getRecord('local-file-app')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('local-file-app')?.version, '1.0.0');
+        expect(manager.isModuleRunnable('local-file-app'), isTrue);
+
+        // Populate availableUpdates via real checkAllUpdates()
+        await manager.checkAllUpdates();
+        expect(manager.getAvailableUpdate('local-file-app')?.version, '2.0.0');
+
+        // Failure A: prefs.setString == false
+        manager.persistInstalledOverride = (_, __) async => false;
+        await expectLater(
+          manager.installThirdPartyFromLocalFile(v2File.path),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>FILE_V1_TRUSTED</body></html>',
+        );
+        expect(abStore.getRecord('local-file-app')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('local-file-app')?.version, '1.0.0');
+        expect(manager.isModuleRunnable('local-file-app'), isTrue);
+        expect(manager.getAvailableUpdate('local-file-app')?.version, '2.0.0');
+
+        // Failure B: prefs throws exception
+        manager.persistInstalledOverride =
+            (_, __) async => throw Exception('simulated local file prefs failure');
+        await expectLater(
+          manager.installThirdPartyFromLocalFile(v2File.path),
+          throwsA(isA<Exception>()),
+        );
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>FILE_V1_TRUSTED</body></html>',
+        );
+        expect(abStore.getRecord('local-file-app')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('local-file-app')?.version, '1.0.0');
+        expect(manager.isModuleRunnable('local-file-app'), isTrue);
+        expect(manager.getAvailableUpdate('local-file-app')?.version, '2.0.0');
+
+        // Failure C: missing file and zip-slip file
+        manager.persistInstalledOverride = null;
+        await expectLater(
+          manager.installThirdPartyFromLocalFile('${tempDir.path}/nonexistent.web.BDM'),
+          throwsA(isA<Object>()),
+        );
+        await expectLater(
+          manager.installThirdPartyFromLocalFile(slipFile.path),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>FILE_V1_TRUSTED</body></html>',
+        );
+        expect(abStore.getRecord('local-file-app')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('local-file-app')?.version, '1.0.0');
+        expect(manager.isModuleRunnable('local-file-app'), isTrue);
+        expect(manager.getAvailableUpdate('local-file-app')?.version, '2.0.0');
+
+        // Control: normal retry succeeds cleanly and updates disk + A/B slot + metadata
+        final installedV2 = await manager.installThirdPartyFromLocalFile(v2File.path);
+        expect(installedV2.version, '2.0.0');
+        expect(
+          File('$modDirPath/index.html').readAsStringSync(),
+          '<html><body>FILE_V2_PROMOTED</body></html>',
+        );
+        expect(abStore.getRecord('local-file-app')?.activeVersion, '2.0.0');
+        expect(manager.getInstalled('local-file-app')?.version, '2.0.0');
+        expect(manager.isModuleRunnable('local-file-app'), isTrue);
+        expect(manager.getAvailableUpdate('local-file-app'), isNull);
+
+        // Verify zero leftover staging/backup/rollback_discard directories
+        final leftovers = Directory(modDirPath).parent.listSync().where(
+          (e) =>
+              e.path.contains('.backup_') ||
+              e.path.contains('.staging_') ||
+              e.path.contains('.rollback_discard_'),
+        );
+        expect(leftovers, isEmpty);
+      },
+    );
+  });
+
+  group('16. Current main 32-module base + 37-module external snapshot merge vs offline fallback', () {
+    test(
+      'merges real repo 32-module hosting/bodock/store/registry.json with 37-module external snapshot into 38 modules + pending oobe, and falls back to 32 modules + oobe when external is offline',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+
+        // Load actual current-main registry from the repository (32 modules incl. pending oobe)
+        final repoRegistryFile = File('../../hosting/bodock/store/registry.json');
+        expect(repoRegistryFile.existsSync(), isTrue);
+        final mainRegistryJson =
+            jsonDecode(repoRegistryFile.readAsStringSync()) as Map<String, dynamic>;
+        final mainModules =
+            (mainRegistryJson['modules'] as List).cast<Map<String, dynamic>>();
+        expect(mainModules.length, 32);
+        expect(mainModules.any((m) => m['id'] == 'oobe' && m['pending'] == true), isTrue);
+
+        // Construct external 37-module snapshot: 31 common (without oobe) + 6 external-only modules
+        const externalOnlyIds = <String>[
+          'class-routine-timer',
+          'drive-manager',
+          'files',
+          'pdf-pen',
+          'pomodoro-timer',
+          'timer-web',
+        ];
+        final externalModules = <Map<String, dynamic>>[
+          for (final m in mainModules)
+            if (m['id'] != 'oobe') Map<String, dynamic>.from(m),
+          for (final id in externalOnlyIds)
+            {
+              'id': id,
+              'name': id,
+              'version': '2.0.0',
+              'layer': 'firstmod',
+              'format': 'flutter.BDM',
+              'url': 'https://bdo.753210.xyz/mod/$id.flutter.BDM',
+              'sha256': _shaB,
+              'entry': 'main.evc',
+            },
+        ];
+        expect(externalModules.length, 37);
+        expect(externalModules.any((m) => m['id'] == 'oobe'), isFalse);
+
+        // Case A: Both current-main (32) and external (37) reachable -> 38 modules + pending oobe
+        final bothReachableClient = MockClient((req) async {
+          final url = req.url.toString();
+          if (url.contains('Bodock/main/hosting/bodock/store/registry.json')) {
+            return _jsonResp(mainRegistryJson);
+          }
+          if (url.contains('Bodock-store/main/registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T10:00:00Z',
+              'modules': externalModules,
+            });
+          }
+          return http.Response('not found', 404);
+        });
+
+        final mgrOnline = BodockModuleManager()
+          ..configureModuleHttpClientForTest(bothReachableClient);
+        addTearDown(mgrOnline.dispose);
+
+        final mergedOnline = await mgrOnline.fetchRegistry(force: true);
+        expect(mergedOnline.modules.length, 38);
+        expect(mergedOnline.modules.any((m) => m.id == 'oobe' && m.isPending), isTrue);
+        for (final extId in externalOnlyIds) {
+          expect(mergedOnline.modules.any((m) => m.id == extId), isTrue);
+        }
+
+        // Case B: External mirror down (503) on current 32-module main -> 32 modules + pending oobe
+        final externalOfflineClient = MockClient((req) async {
+          final url = req.url.toString();
+          if (url.contains('Bodock/main/hosting/bodock/store/registry.json')) {
+            return _jsonResp(mainRegistryJson);
+          }
+          return http.Response('service unavailable', 503);
+        });
+
+        final mgrOffline = BodockModuleManager()
+          ..configureModuleHttpClientForTest(externalOfflineClient);
+        addTearDown(mgrOffline.dispose);
+
+        final fallbackOffline = await mgrOffline.fetchRegistry(force: true);
+        expect(fallbackOffline.modules.length, 32);
+        expect(fallbackOffline.modules.any((m) => m.id == 'oobe' && m.isPending), isTrue);
+      },
+    );
+  });
 }

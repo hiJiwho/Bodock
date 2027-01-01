@@ -11290,7 +11290,8 @@ class BodockModuleManager extends ChangeNotifier {
       final extractedWidgetHtml =
           extractWidgetHtmlFromWebBdmBytes(parsedManifest, rawBytes);
       final widgetEntry = parsedManifest.widget?.entry?.trim() ?? '';
-      await bodockWebSaveModulePackage(
+      final previousWebPackage = await bodockWebLoadModulePackage(safeId);
+      final savedWeb = await bodockWebSaveModulePackage(
         safeId,
         jsonEncode({
           'id': safeId,
@@ -11305,29 +11306,72 @@ class BodockModuleManager extends ChangeNotifier {
             'widgetHtml': extractedWidgetHtml,
         }),
       );
-      if (extractedHtml != null) {
-        final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
-        if (rt != null) {
-          final payloadBytes = buildWebBdmRuntimePayloadBytes(
-            parsedManifest,
-            rawBytes,
-            extractedHtml: extractedHtml,
-          );
-          final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
-          await rt.abStore.silentAbUpdate(
-            moduleId: safeId,
-            tier: BodockModKind.web.tier,
-            version: parsedManifest.version,
-            encryptedBytes: payloadBytes,
-            expectedSha256: payloadSha,
-            masterKey: rt.masterKey,
-            skipIfInUse: false,
-          );
-        }
+      if (!savedWeb) {
+        throw StateError(
+          '웹 저장소(IndexedDB/localStorage)에 모듈($safeId)을 저장하지 못했습니다. 기존 설치된 모듈은 유지됩니다.',
+        );
       }
+      BodockEvcRuntime? abRuntime;
+      var hadPriorAbRecord = false;
+      var swappedAbSlot = false;
+      var abRolledBack = false;
       final installed = _withBodockBrandName(parsedManifest);
-      _commitInstalledModule(installed);
-      await _persistInstalled();
+      try {
+        if (extractedHtml != null) {
+          final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+          if (rt != null) {
+            abRuntime = rt;
+            hadPriorAbRecord = rt.abStore.getRecord(safeId) != null;
+            final payloadBytes = buildWebBdmRuntimePayloadBytes(
+              parsedManifest,
+              rawBytes,
+              extractedHtml: extractedHtml,
+            );
+            final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
+            swappedAbSlot = await rt.abStore.silentAbUpdate(
+              moduleId: safeId,
+              tier: BodockModKind.web.tier,
+              version: parsedManifest.version,
+              encryptedBytes: payloadBytes,
+              expectedSha256: payloadSha,
+              masterKey: rt.masterKey,
+              skipIfInUse: false,
+            );
+          }
+        }
+        try {
+          await _commitAndPersistInstalledModule(
+            installed,
+            abRuntime: swappedAbSlot ? abRuntime : null,
+            hadPriorAbRecord: hadPriorAbRecord,
+          );
+        } on Object {
+          abRolledBack = true;
+          rethrow;
+        }
+      } catch (e) {
+        if (swappedAbSlot && abRuntime != null && !abRolledBack) {
+          try {
+            if (hadPriorAbRecord) {
+              await abRuntime.abStore.rollback(safeId);
+            } else {
+              await abRuntime.abStore.removeModule(safeId);
+            }
+          } catch (abErr) {
+            debugPrint('[BodockModuleManager] web A/B rollback error: $abErr');
+          }
+        }
+        try {
+          if (previousWebPackage != null) {
+            await bodockWebSaveModulePackage(safeId, previousWebPackage);
+          } else {
+            await bodockWebDeleteModulePackage(safeId);
+          }
+        } catch (webRbErr) {
+          debugPrint('[BodockModuleManager] web storage rollback error: $webRbErr');
+        }
+        rethrow;
+      }
       notifyListeners();
       return installed;
     }
@@ -11382,37 +11426,128 @@ class BodockModuleManager extends ChangeNotifier {
       }
 
       Directory? backupDir;
-      if (await modDir.exists()) {
-        backupDir = Directory(
-          '${root.path}${Platform.pathSeparator}.backup_${safeId}_$ts',
-        );
-        await modDir.rename(backupDir.path);
-      }
-
+      var swappedModDir = false;
+      BodockEvcRuntime? abRuntime;
+      var hadPriorAbRecord = false;
+      var swappedAbSlot = false;
+      var abRolledBack = false;
       try {
+        if (await modDir.exists()) {
+          backupDir = Directory(
+            '${root.path}${Platform.pathSeparator}.backup_${safeId}_$ts',
+          );
+          await modDir.rename(backupDir.path);
+        }
+
         await stagingDir.rename(modDir.path);
+        swappedModDir = true;
+
+        if (extractedHtml != null) {
+          final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+          if (rt != null) {
+            abRuntime = rt;
+            hadPriorAbRecord = rt.abStore.getRecord(safeId) != null;
+            final payloadBytes = buildWebBdmRuntimePayloadBytes(
+              parsedManifest,
+              rawBytes,
+              extractedHtml: extractedHtml,
+            );
+            final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
+            swappedAbSlot = await rt.abStore.silentAbUpdate(
+              moduleId: safeId,
+              tier: BodockModKind.web.tier,
+              version: parsedManifest.version,
+              encryptedBytes: payloadBytes,
+              expectedSha256: payloadSha,
+              masterKey: rt.masterKey,
+              skipIfInUse: false,
+            );
+          }
+        }
+
+        final installed =
+            _withBodockBrandName(parsedManifest).copyWith(localPath: modDir.path);
+        // Keep backupDir intact until durable prefs commit succeeds so any
+        // persistence or A/B staging failure restores exact prior disk bytes,
+        // A/B slot, metadata, active state, and availableUpdates.
+        try {
+          await _commitAndPersistInstalledModule(
+            installed,
+            abRuntime: swappedAbSlot ? abRuntime : null,
+            hadPriorAbRecord: hadPriorAbRecord,
+          );
+        } on Object {
+          abRolledBack = true;
+          rethrow;
+        }
+
+        if (backupDir != null && await backupDir.exists()) {
+          try {
+            await backupDir.delete(recursive: true);
+          } catch (err) {
+            debugPrint('[BodockModuleManager] backup cleanup error: $err');
+          }
+        }
+
+        notifyListeners();
+        return installed;
       } catch (e) {
         debugPrint(
           '[BodockModuleManager] staging rename failed for $safeId: ${BodockErrorSanitizer.sanitize(e)}',
         );
-        if (backupDir != null &&
+        if (swappedAbSlot && abRuntime != null && !abRolledBack) {
+          try {
+            if (hadPriorAbRecord) {
+              await abRuntime.abStore.rollback(safeId);
+            } else {
+              await abRuntime.abStore.removeModule(safeId);
+            }
+          } catch (abErr) {
+            debugPrint('[BodockModuleManager] A/B rollback error: $abErr');
+          }
+        }
+        if (swappedModDir && await modDir.exists()) {
+          final discardDir = Directory(
+            '${root.path}${Platform.pathSeparator}.rollback_discard_${safeId}_$ts',
+          );
+          var movedAside = false;
+          try {
+            await modDir.rename(discardDir.path);
+            movedAside = true;
+          } catch (err) {
+            debugPrint('[BodockModuleManager] rollback move-aside failed: $err');
+            try {
+              await modDir.delete(recursive: true);
+            } catch (delErr) {
+              debugPrint('[BodockModuleManager] rollback delete failed: $delErr');
+            }
+          }
+          if (backupDir != null &&
+              await backupDir.exists() &&
+              !await modDir.exists()) {
+            try {
+              await backupDir.rename(modDir.path);
+            } catch (err) {
+              debugPrint('[BodockModuleManager] rollback restore failed: $err');
+            }
+          }
+          if (movedAside && await discardDir.exists()) {
+            try {
+              await discardDir.delete(recursive: true);
+            } catch (err) {
+              debugPrint('[BodockModuleManager] discard cleanup failed: $err');
+            }
+          }
+        } else if (backupDir != null &&
             await backupDir.exists() &&
             !await modDir.exists()) {
           try {
             await backupDir.rename(modDir.path);
           } catch (err) {
-            debugPrint('[BodockModuleManager] suppressed error: $err');
+            debugPrint('[BodockModuleManager] backup restore failed: $err');
           }
         }
         rethrow;
-      }
-
-      if (backupDir != null && await backupDir.exists()) {
-        try {
-          await backupDir.delete(recursive: true);
-        } catch (err) {
-          debugPrint('[BodockModuleManager] suppressed error: $err');
-        }
       }
     } catch (e) {
       debugPrint(
@@ -11427,34 +11562,6 @@ class BodockModuleManager extends ChangeNotifier {
       }
       rethrow;
     }
-
-    if (extractedHtml != null) {
-      final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
-      if (rt != null) {
-        final payloadBytes = buildWebBdmRuntimePayloadBytes(
-          parsedManifest,
-          rawBytes,
-          extractedHtml: extractedHtml,
-        );
-        final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
-        await rt.abStore.silentAbUpdate(
-          moduleId: safeId,
-          tier: BodockModKind.web.tier,
-          version: parsedManifest.version,
-          encryptedBytes: payloadBytes,
-          expectedSha256: payloadSha,
-          masterKey: rt.masterKey,
-          skipIfInUse: false,
-        );
-      }
-    }
-
-    final installed =
-        _withBodockBrandName(parsedManifest).copyWith(localPath: modDir.path);
-    _commitInstalledModule(installed);
-    await _persistInstalled();
-    notifyListeners();
-    return installed;
   }
 
   Future<void> uninstallModule(String id) {
