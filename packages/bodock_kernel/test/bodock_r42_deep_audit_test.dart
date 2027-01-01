@@ -147,8 +147,8 @@ void main() {
         manager.ensureWebViewHostSystemModuleOnce(),
         manager.ensureWebViewHostSystemModuleOnce(),
       ]);
-      // 1 fetchStoreRegistry cycle checks at most primary + fallback mirror (<=2), not 3x concurrent cycles (6)
-      expect(registryCalls, lessThanOrEqualTo(2));
+      // 1 deduplicated cycle checks primary sysmod mirrors (<=2) + primary store mirrors (<=2) = <=4, not 3x concurrent cycles (12)
+      expect(registryCalls, lessThanOrEqualTo(4));
     });
   });
 
