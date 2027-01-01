@@ -68,6 +68,7 @@ jobs:
           node --test tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs
           node --test tools/installer_tests/test_round32_deep_audit.mjs
           node --test tools/installer_tests/test_cicd_split_guard.mjs
+          node --test tools/installer_tests/test_cd_bodock_hosting.mjs
 
       - name: Build Bo-dock Web (static bundle verification only; zero deploy)
         working-directory: apps/bodock_class

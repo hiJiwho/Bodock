@@ -1,47 +1,47 @@
 name: CD - Bodock Hosting (Fail-Closed Draft)
 
 # ==============================================================================
-# FAIL-CLOSED DRAFT NOTICE (Pickle seq 33 + PR #383 blocker hardening)
+# FAIL-CLOSED DRAFT NOTICE (Real Implementation Draft — Zero Live Deploys)
 # ==============================================================================
-# 1. ALL Preview and Live deployment jobs in this draft are HARD FAIL-CLOSED
-#    (`if: ${{ false && ... }}`). Neither push, pull_request, nor manual
-#    workflow_dispatch can execute any Firebase Hosting deployment or touch
-#    Firebase APIs in this draft.
-# 2. GitHub UI limitation: Until a workflow file is merged into the default
-#    branch (`main`), GitHub does NOT expose the manual `workflow_dispatch`
-#    "Run workflow" button.
-# 3. Governance limitation of `workflow_dispatch`: Manual dispatch alone is NOT
-#    an enforced independent approval control — any user with write/Actions
-#    permission can trigger it without a separate reviewer.
-# 4. Unprotected Environment trap: When a workflow references a GitHub
-#    Environment that does not yet exist, GitHub auto-creates an UNPROTECTED
-#    environment with zero required reviewers. Therefore `environment:` keys
-#    are intentionally COMMENTED OUT in this draft and MUST NOT be treated as
-#    approval gates until protected environments (`Required reviewers`,
-#    `Deployment branches: main`) are explicitly configured and reviewed.
-# 5. Concurrency & Queue Caveats (Blocker #1):
+# 1. HARD FAIL-CLOSED PROTECTION:
+#    - `draft-fail-closed-guard` unconditionally exits 1 on `workflow_dispatch`.
+#    - ALL execution/deployment jobs (`verify-ci-artifact`, `deploy-preview`,
+#      `deploy-live`) are hard-disabled via `if: ${{ false && ... }}`.
+#    - Neither `push`, `pull_request`, nor `workflow_dispatch` can invoke
+#      Firebase CLI/APIs or touch any Hosting site in this draft.
+#    - Zero `FIREBASE_SERVICE_ACCOUNT_*` secrets are bound in this draft.
+# 2. GOVERNANCE & APPROVAL BLOCKERS (NOT YET ENFORCED IN REPO):
+#    - `workflow_dispatch` alone is NOT an independent approval control; any
+#      contributor with write/Actions permission can dispatch it.
+#    - `environment:` keys remain COMMENTED OUT so GitHub does NOT auto-create
+#      unprotected Environments with zero required reviewers.
+#    - Independent reviewer approval requires creating protected GitHub
+#      Environments (`bodock-preview`, `bodock-live` with `Required reviewers`
+#      and `Deployment branches: main`) AND enabling `main` branch protection.
+#    - Artifact provenance verification is only as strong as `main` branch
+#      protection + protected Environment secret scoping.
+# 3. CONCURRENCY & QUEUE CAVEATS:
 #    - CI concurrency (`ci-bodock-web-*`, `ci-codock-web-*`) and CD concurrency
 #      (`cd-bodock-hosting-<target_site>`) are strictly separated.
 #    - CD concurrency is scoped by `target_site` ONLY (NOT by `stage`), so
 #      Preview and Live dispatches for the SAME site serialize rather than
 #      running concurrently or cancelling each other.
 #    - Pending queue limit of 1: With `cancel-in-progress: false`, GitHub
-#      Actions permits at most 1 running + 1 pending workflow run per
-#      concurrency group. If a 3rd dispatch arrives for the same `target_site`
-#      while 1 is running and 1 is pending, GitHub cancels the older pending
-#      run (never the in-progress run).
+#      Actions permits at most 1 running + 1 pending run per concurrency group
+#      (a 3rd dispatch cancels the older pending run, never the running one).
 #    - No multi-site atomicity: Site-scoped serialization does NOT guarantee
 #      atomic deployment across multiple sites or prevent partial state on
 #      mid-run failure.
-# 6. Pre-config blockers (marked [BLOCKED] below):
-#    - Protected Environments + independent reviewer approval gate
-#    - Artifact provenance verification (unimplemented / disabled in draft)
-#    - Preview -> Live same-artifact QA verification linkage (`qa_verification_ref`)
-#    - Preview environment write isolation from live production `bodock` RTDB/Firestore
+# 4. REMAINING [BLOCKED] PRE-CONFIG ITEMS BEFORE ACTIVATION:
+#    - Protected GitHub Environments (`bodock-preview`, `bodock-live`) & `main`
+#      branch protection (currently 0 Environments, `main` unprotected).
+#    - Preview DB write isolation from live production `bodock` RTDB/Firestore.
 #    - `.firebaserc` / `firebase.json` target mapping for `bodock-landing-753210`
-#      and `bodock-class-753210` (intentionally NOT modified in this draft)
-# 7. Exclusions: NO `jiwhosboardest` deployment, NO `hiJiwho/Codock`, NO
-#    Cloudflare Workers, NO Firebase billing/Blaze changes, NO Step 17 patch.
+#      and `bodock-class-753210` (intentionally NOT modified in this draft).
+# 5. EXCLUSIONS:
+#    - Strictly `bodock` project ONLY. NO `jiwhosboardest` contact/deploy,
+#      NO `hiJiwho/Codock`, NO Cloudflare Workers, NO Spark->Blaze change,
+#      NO Step 17 / ALLOWED_ORIGINS edits.
 # ==============================================================================
 
 on:
@@ -56,7 +56,7 @@ on:
           - preview
           - live
       target_site:
-        description: 'Single Bodock Hosting site to serialize across preview & live (no .firebaserc edits in draft)'
+        description: 'Single Bodock Hosting site to serialize across preview & live (bodock project ONLY)'
         required: true
         type: choice
         default: bodock-landing-753210
@@ -64,12 +64,17 @@ on:
           - bodock-landing-753210
           - bodock-class-753210
           - bodock-by-jiwho
+          - bodock-install
       ci_run_id:
-        description: 'Passed ci-bodock-web.yml run_id on refs/heads/main (no untrusted PR artifacts)'
+        description: 'Passed ci-bodock-web.yml run_id on refs/heads/main (no PR/feature-branch artifacts)'
+        required: true
+        type: string
+      ci_artifact_id:
+        description: 'Exact GitHub Actions artifact_id of bodock-web-ci-artifact from ci_run_id'
         required: true
         type: string
       expected_commit_sha:
-        description: 'Exact 40-char main commit SHA matching ci_run_id (PR head SHA rejected for live)'
+        description: 'Exact 40-char main commit SHA matching ci_run_id (PR head SHA rejected)'
         required: true
         type: string
       expected_artifact_sha256:
@@ -77,7 +82,12 @@ on:
         required: true
         type: string
       qa_verification_ref:
-        description: '[BLOCKED] Same-artifact Preview QA sign-off reference (required before live activation)'
+        description: 'Required for live: Preview CD run_id that produced preview-qa-attestation.json for the SAME artifact'
+        required: false
+        type: string
+        default: ''
+      expected_preview_attestation_sha256:
+        description: 'Required for live: Exact 64-char SHA-256 of preview-qa-attestation.json from qa_verification_ref'
         required: false
         type: string
         default: ''
@@ -104,13 +114,13 @@ jobs:
     steps:
       - name: Block Execution in Fail-Closed Draft
         run: |
-          echo "::error title=CD Fail-Closed Draft::Preview and Live Firebase Hosting deployments are explicitly disabled in this draft workflow. Complete protected Environments, artifact provenance verification, target mapping, Preview DB write isolation, and QA gate review before enabling."
+          echo "::error title=CD Fail-Closed Draft::Preview and Live Firebase Hosting deployments are hard-disabled in this draft workflow. Complete protected GitHub Environments, main branch protection, target mapping, Preview DB write isolation, and owner sign-off before enabling."
           exit 1
 
-  # Future step 1 (DISABLED / UNIMPLEMENTED in draft): Verify CI provenance & immutable artifact digest.
-  # Rejects untrusted PR artifacts, PR head vs main merge SHA mismatch, wrong workflow/run,
-  # unverified API key artifacts (`eligibleForLivePromotion != true`), or tampered digests.
-  # Never rebuilds application code during CD.
+  # Step 1 (REVIEWABLE REAL IMPLEMENTATION — HARD DISABLED via `if: false` in draft):
+  # Verifies CI run, workflow path, main push event, success conclusion, exact commit SHA,
+  # exact artifact ID, non-expired state, downloaded file-set equality, hidden-file allowlist,
+  # SHA256SUMS.txt byte-for-byte integrity, and manifest live eligibility — ZERO rebuild.
   verify-ci-artifact:
     if: ${{ false && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
@@ -119,30 +129,69 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Placeholder - Verify CI Run Provenance & Artifact Digest (Disabled)
+      - name: Checkout CD Verification Script (read-only)
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Fetch CI Run & Artifact Metadata (read-only GitHub API)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
+          CI_ARTIFACT_ID: ${{ inputs.ci_artifact_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p cd-meta
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${CI_RUN_ID}" > cd-meta/run.json
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${CI_ARTIFACT_ID}" > cd-meta/artifact.json
+
+      - name: Download Verified CI Artifact (zero rebuild)
+        uses: actions/download-artifact@v4
+        with:
+          name: bodock-web-ci-artifact
+          run-id: ${{ inputs.ci_run_id }}
+          github-token: ${{ github.token }}
+          path: cd-artifact
+
+      - name: Verify Provenance, Checksums, Hidden-File Allowlist & Target Layout
         env:
           CI_RUN_ID: ${{ inputs.ci_run_id }}
+          CI_ARTIFACT_ID: ${{ inputs.ci_artifact_id }}
           EXPECTED_SHA: ${{ inputs.expected_commit_sha }}
           EXPECTED_DIGEST: ${{ inputs.expected_artifact_sha256 }}
+          TARGET_SITE: ${{ inputs.target_site }}
         run: |
-          # Planned verification contract (fail-closed disabled in draft):
-          # 1. Confirm CI_RUN_ID belongs to workflow `ci-bodock-web.yml`,
-          #    event == "push", head_branch == "main", conclusion == "success",
-          #    and head_sha == EXPECTED_SHA (rejecting pull_request & feature-branch artifacts).
-          # 2. Download `bodock-web-ci-artifact` from CI_RUN_ID (zero rebuild).
-          # 3. Verify `sha256sum -c SHA256SUMS.txt` and confirm
-          #    artifact-manifest.json.bundleSha256 == EXPECTED_DIGEST
-          #    and artifact-manifest.json.commitSha == EXPECTED_SHA
-          #    and artifact-manifest.json.runId == CI_RUN_ID
-          #    and artifact-manifest.json.apiKeyVerified == true
-          #    and artifact-manifest.json.eligibleForLivePromotion == true.
-          echo "Fail-closed draft: verify-ci-artifact is disabled."
-          exit 1
+          set -euo pipefail
+          node scripts/cd_bodock_hosting.mjs verify-provenance \
+            --run-id "${CI_RUN_ID}" \
+            --artifact-id "${CI_ARTIFACT_ID}" \
+            --expected-commit-sha "${EXPECTED_SHA}" \
+            --expected-artifact-sha256 "${EXPECTED_DIGEST}" \
+            --target-site "${TARGET_SITE}" \
+            --run-meta-file cd-meta/run.json \
+            --artifact-meta-file cd-meta/artifact.json \
+            --artifact-dir cd-artifact \
+            --out-file cd-meta/verified-provenance.json
 
-  # Future step 2 (DISABLED in draft): Deploy verified artifact to Firebase Hosting Preview Channel.
+      - name: Upload Verified Provenance Record
+        uses: actions/upload-artifact@v4
+        with:
+          name: cd-verified-provenance
+          path: cd-meta/verified-provenance.json
+          retention-days: 7
+
+  # Step 2 (REVIEWABLE REAL IMPLEMENTATION — HARD DISABLED via `if: false` in draft):
+  # Preview deployment for `bodock` project ONLY. Emits immutable `preview-qa-attestation.json`
+  # so Live promotion can prove 1:1 artifact identity with the Preview-verified build.
   # [BLOCKED - PRE-CONFIG REQUIRED]:
-  # - Protected Environment `bodock-preview` must be created/configured before uncommenting `environment:`.
-  # - Preview bundle shares production `bodock` RTDB/Firestore config; write-isolation policy required.
+  # - Protected Environment `bodock-preview` must be created before uncommenting `environment:`.
+  # - Preview channel shares live `bodock` RTDB/Firestore unless DB write isolation is configured.
+  # - Target mapping in `.firebaserc`/`firebase.json` for `bodock-landing-753210` / `bodock-class-753210`.
   deploy-preview:
     needs: [verify-ci-artifact]
     if: ${{ false && github.event_name == 'workflow_dispatch' && inputs.stage == 'preview' }}
@@ -151,18 +200,39 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     steps:
-      - name: Fail-Closed Preview Deploy Stub (Disabled)
+      - name: Checkout CD Helper (read-only)
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download Verified Provenance Record
+        uses: actions/download-artifact@v4
+        with:
+          name: cd-verified-provenance
+          path: cd-meta
+
+      - name: Build Dry-Run Preview Deploy Plan & Enforce Fail-Closed Draft Lock
         run: |
-          echo "Fail-closed draft: deploy-preview is disabled. No Firebase API or Hosting call is permitted."
+          set -euo pipefail
+          node scripts/cd_bodock_hosting.mjs plan-preview \
+            --provenance-file cd-meta/verified-provenance.json
+          echo "::error title=CD Fail-Closed Draft::Preview deploy execution and Preview QA attestation upload remain disabled in draft mode."
           exit 1
 
-  # Future step 3 (DISABLED in draft): Promote exact Preview-verified artifact to Live Hosting.
+  # Step 3 (REVIEWABLE REAL IMPLEMENTATION — HARD DISABLED via `if: false` in draft):
+  # Promotes ONLY the exact immutable artifact attested by Preview QA (`qa_verification_ref` +
+  # `expected_preview_attestation_sha256`) to Live Hosting on `bodock` project ONLY.
   # [BLOCKED - PRE-CONFIG REQUIRED]:
-  # - Protected Environment `bodock-live` with Required Reviewers + `main`-only branch rule
-  #   must be configured before uncommenting `environment:`.
-  # - Same-artifact QA linkage (`qa_verification_ref` bound to `ci_run_id` + `expected_commit_sha`
-  #   + `expected_artifact_sha256`) must be enforced before enabling.
+  # - Protected Environment `bodock-live` with `Required reviewers` + `Deployment branches: main`
+  #   must be configured before uncommenting `environment:` (workflow_dispatch is NOT approval).
+  # - Target mapping in `.firebaserc`/`firebase.json` for `bodock-landing-753210` / `bodock-class-753210`.
   deploy-live:
     needs: [verify-ci-artifact]
     if: ${{ false && github.event_name == 'workflow_dispatch' && inputs.stage == 'live' }}
@@ -171,8 +241,48 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     steps:
-      - name: Fail-Closed Live Deploy Stub (Disabled)
+      - name: Checkout CD Helper (read-only)
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download Verified Provenance Record
+        uses: actions/download-artifact@v4
+        with:
+          name: cd-verified-provenance
+          path: cd-meta
+
+      - name: Download Preview QA Attestation from Preview CD Run
+        uses: actions/download-artifact@v4
+        with:
+          name: preview-qa-attestation
+          run-id: ${{ inputs.qa_verification_ref }}
+          github-token: ${{ github.token }}
+          path: cd-preview-qa
+
+      - name: Verify 1:1 Same-Artifact Preview QA Attestation
+        env:
+          QA_REF: ${{ inputs.qa_verification_ref }}
+          EXPECTED_ATTEST_SHA: ${{ inputs.expected_preview_attestation_sha256 }}
         run: |
-          echo "Fail-closed draft: deploy-live is disabled. No Firebase API or Hosting call is permitted."
+          set -euo pipefail
+          node scripts/cd_bodock_hosting.mjs verify-preview-attestation \
+            --provenance-file cd-meta/verified-provenance.json \
+            --attestation-file cd-preview-qa/preview-qa-attestation.json \
+            --expected-attestation-sha256 "${EXPECTED_ATTEST_SHA}" \
+            --qa-verification-ref "${QA_REF}"
+
+      - name: Build Dry-Run Live Deploy Plan & Enforce Fail-Closed Draft Lock
+        run: |
+          set -euo pipefail
+          node scripts/cd_bodock_hosting.mjs plan-live \
+            --provenance-file cd-meta/verified-provenance.json
+          echo "::error title=CD Fail-Closed Draft::Live deploy execution remains disabled in draft mode."
           exit 1
