@@ -1,7 +1,7 @@
 name: CD - Bodock Hosting (Fail-Closed Draft)
 
 # ==============================================================================
-# FAIL-CLOSED DRAFT NOTICE (Pickle seq 33)
+# FAIL-CLOSED DRAFT NOTICE (Pickle seq 33 + PR #383 blocker hardening)
 # ==============================================================================
 # 1. ALL Preview and Live deployment jobs in this draft are HARD FAIL-CLOSED
 #    (`if: ${{ false && ... }}`). Neither push, pull_request, nor manual
@@ -19,12 +19,23 @@ name: CD - Bodock Hosting (Fail-Closed Draft)
 #    are intentionally COMMENTED OUT in this draft and MUST NOT be treated as
 #    approval gates until protected environments (`Required reviewers`,
 #    `Deployment branches: main`) are explicitly configured and reviewed.
-# 5. Concurrency caveat: `cancel-in-progress: false` prevents GitHub Actions
-#    from cancelling an in-flight CD job on a queued dispatch, but it does NOT
-#    guarantee atomic multi-target deployment or prevent partial changes on
-#    mid-run failure. Site-scoped serialization (`target_site`) limits blast
-#    radius to one site per run.
+# 5. Concurrency & Queue Caveats (Blocker #1):
+#    - CI concurrency (`ci-bodock-web-*`, `ci-codock-web-*`) and CD concurrency
+#      (`cd-bodock-hosting-<target_site>`) are strictly separated.
+#    - CD concurrency is scoped by `target_site` ONLY (NOT by `stage`), so
+#      Preview and Live dispatches for the SAME site serialize rather than
+#      running concurrently or cancelling each other.
+#    - Pending queue limit of 1: With `cancel-in-progress: false`, GitHub
+#      Actions permits at most 1 running + 1 pending workflow run per
+#      concurrency group. If a 3rd dispatch arrives for the same `target_site`
+#      while 1 is running and 1 is pending, GitHub cancels the older pending
+#      run (never the in-progress run).
+#    - No multi-site atomicity: Site-scoped serialization does NOT guarantee
+#      atomic deployment across multiple sites or prevent partial state on
+#      mid-run failure.
 # 6. Pre-config blockers (marked [BLOCKED] below):
+#    - Protected Environments + independent reviewer approval gate
+#    - Artifact provenance verification (unimplemented / disabled in draft)
 #    - Preview -> Live same-artifact QA verification linkage (`qa_verification_ref`)
 #    - Preview environment write isolation from live production `bodock` RTDB/Firestore
 #    - `.firebaserc` / `firebase.json` target mapping for `bodock-landing-753210`
@@ -45,7 +56,7 @@ on:
           - preview
           - live
       target_site:
-        description: 'Single Bodock Hosting site to serialize (no .firebaserc edits in draft)'
+        description: 'Single Bodock Hosting site to serialize across preview & live (no .firebaserc edits in draft)'
         required: true
         type: choice
         default: bodock-landing-753210
@@ -74,8 +85,12 @@ on:
 permissions:
   contents: read
 
+# Site-scoped serialization across BOTH preview and live stages.
+# Note: `cancel-in-progress: false` supports at most 1 pending queued run per
+# group (a 3rd dispatch cancels the older pending run) and does NOT guarantee
+# multi-site atomicity.
 concurrency:
-  group: cd-bodock-hosting-${{ inputs.stage || 'disabled' }}-${{ inputs.target_site || 'none' }}
+  group: cd-bodock-hosting-${{ inputs.target_site || 'none' }}
   cancel-in-progress: false
 
 jobs:
@@ -89,12 +104,13 @@ jobs:
     steps:
       - name: Block Execution in Fail-Closed Draft
         run: |
-          echo "::error title=CD Fail-Closed Draft::Preview and Live Firebase Hosting deployments are explicitly disabled in this draft workflow. Complete protected Environments, target mapping, Preview DB write isolation, and QA gate review before enabling."
+          echo "::error title=CD Fail-Closed Draft::Preview and Live Firebase Hosting deployments are explicitly disabled in this draft workflow. Complete protected Environments, artifact provenance verification, target mapping, Preview DB write isolation, and QA gate review before enabling."
           exit 1
 
-  # Future step 1 (DISABLED in draft): Verify CI provenance & immutable artifact digest.
+  # Future step 1 (DISABLED / UNIMPLEMENTED in draft): Verify CI provenance & immutable artifact digest.
   # Rejects untrusted PR artifacts, PR head vs main merge SHA mismatch, wrong workflow/run,
-  # or tampered artifact digests. Never rebuilds application code during CD.
+  # unverified API key artifacts (`eligibleForLivePromotion != true`), or tampered digests.
+  # Never rebuilds application code during CD.
   verify-ci-artifact:
     if: ${{ false && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
@@ -112,12 +128,13 @@ jobs:
           # Planned verification contract (fail-closed disabled in draft):
           # 1. Confirm CI_RUN_ID belongs to workflow `ci-bodock-web.yml`,
           #    event == "push", head_branch == "main", conclusion == "success",
-          #    and head_sha == EXPECTED_SHA (rejecting pull_request artifacts).
+          #    and head_sha == EXPECTED_SHA (rejecting pull_request & feature-branch artifacts).
           # 2. Download `bodock-web-ci-artifact` from CI_RUN_ID (zero rebuild).
           # 3. Verify `sha256sum -c SHA256SUMS.txt` and confirm
           #    artifact-manifest.json.bundleSha256 == EXPECTED_DIGEST
           #    and artifact-manifest.json.commitSha == EXPECTED_SHA
           #    and artifact-manifest.json.runId == CI_RUN_ID
+          #    and artifact-manifest.json.apiKeyVerified == true
           #    and artifact-manifest.json.eligibleForLivePromotion == true.
           echo "Fail-closed draft: verify-ci-artifact is disabled."
           exit 1

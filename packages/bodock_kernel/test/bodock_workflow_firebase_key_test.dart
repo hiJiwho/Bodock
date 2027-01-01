@@ -90,7 +90,7 @@ void main() {
 
       final verifyWebBlock = _extractStepBlock(
         ciWebYml,
-        'Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle (main push only)',
+        'Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle (fail-closed on main push)',
       );
       expect(verifyWebBlock, contains('working-directory: apps/bodock_class'));
       expect(
@@ -99,6 +99,8 @@ void main() {
       );
       expect(verifyWebBlock, contains('build/web/main.dart.js'));
       expect(verifyWebBlock, contains('grep -Fqf - build/web/main.dart.js'));
+      expect(verifyWebBlock, contains('missing_secret'));
+      expect(verifyWebBlock, isNot(contains('::warning title=API Key Secret Missing')));
       expect(
         verifyWebBlock,
         isNot(contains(r'echo "$BODOCK_FIREBASE_API_KEY"')),

@@ -27,8 +27,8 @@ void main() {
     );
   });
 
-  test('ci-bodock-web.yml, cd-bodock-hosting.yml, and retired deploy-web.yml use least-privilege contents: read', () {
-    for (final name in ['ci-bodock-web.yml', 'cd-bodock-hosting.yml', 'deploy-web.yml']) {
+  test('ci-bodock-web.yml, ci-codock-web.yml, cd-bodock-hosting.yml, and retired deploy-web.yml use least-privilege contents: read', () {
+    for (final name in ['ci-bodock-web.yml', 'ci-codock-web.yml', 'cd-bodock-hosting.yml', 'deploy-web.yml']) {
       final yml = File('${repoRoot.path}/.github/workflows/$name').readAsStringSync();
       expect(yml, contains('permissions:\n  contents: read\n'), reason: '$name top-level permissions');
       expect(yml.contains('contents: write'), isFalse, reason: '$name must never request contents: write');

@@ -1,21 +1,24 @@
-name: Retired - Legacy Coupled Web Deploy (Fail-Closed)
+name: Retired Legacy Web Deploy (Fail-Closed Stub)
 
 # ==============================================================================
-# RETIRED WORKFLOW (Pickle seq 33 CI/CD split draft)
+# RETIRED LEGACY WORKFLOW (Pickle seq 33 + PR #383)
 # ==============================================================================
-# Previously this workflow coupled:
-#   - Bodock web CI build & tests
-#   - hiJiwho/Codock checkout & web build
-#   - Auto-deployment on `push: branches: [main]` to Firebase `bodock` project
-#   - Legacy `jiwhosboardest` project deployment step
+# The legacy monolithic `deploy-web.yml` (which coupled Bodock CI, Codock build,
+# and automatic live Firebase Hosting deploys for both `bodock` and the retired
+# `jiwhosboardest` project) has been retired and replaced by:
+#   1. `.github/workflows/ci-bodock-web.yml` (Bodock web CI & artifact digest ONLY)
+#   2. `.github/workflows/ci-codock-web.yml` (decoupled Codock web CI & Codock/dist ONLY)
+#   3. `.github/workflows/cd-bodock-hosting.yml` (Bodock Hosting CD, fail-closed draft)
 #
-# It has been split and replaced by:
-#   1. `.github/workflows/ci-bodock-web.yml` (CI build & verification ONLY)
-#   2. `.github/workflows/cd-bodock-hosting.yml` (Bodock Hosting CD, fail-closed draft)
-#
-# This file retains NO `push` or `pull_request` triggers, NO Codock steps,
-# NO `jiwhosboardest` commands, NO Firebase deploy secrets, and NO firebase-tools
-# calls so legacy auto-deploy cannot be triggered or bypassed.
+# Safety invariants:
+# - NO `push` or `pull_request` triggers.
+# - NO `FIREBASE_SERVICE_ACCOUNT_*` secrets, NO `firebase-tools` calls, NO Codock,
+#   NO `jiwhosboardest` references, NO Cloudflare Workers.
+# - Manual `workflow_dispatch` unconditionally fails closed (`exit 1`).
+# - ROLLBACK WARNING: Reverting this retirement on `main` restores the pre-PR
+#   `deploy-web.yml` (`on: push: branches: [main]`), which can immediately trigger
+#   live Firebase Hosting deployment on the revert push itself. Never revert
+#   blindly onto `main` without pre-blocking deploy triggers/secrets first.
 # ==============================================================================
 
 on:
@@ -25,18 +28,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-web-retired-${{ github.ref }}
+  group: retired-deploy-web-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   retired-legacy-workflow:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - name: Reject Execution of Retired Legacy Deploy Workflow
+      - name: Fail Closed on Retired Legacy Workflow
         run: |
-          echo "::error title=Retired Workflow::deploy-web.yml is retired. Use ci-bodock-web.yml for CI and cd-bodock-hosting.yml (currently fail-closed draft) for future Bodock Hosting CD."
+          echo "::error title=Retired Workflow::deploy-web.yml is retired. Use ci-bodock-web.yml for Bodock CI, ci-codock-web.yml for Codock CI, and cd-bodock-hosting.yml (currently fail-closed draft) for future Bodock Hosting CD."
           exit 1

@@ -1,19 +1,24 @@
 name: CI - Bodock Web Build & Verification
 
-# Split CI workflow (Pickle seq 33 draft):
+# Split CI workflow (Pickle seq 33 + PR #383 blocker hardening):
 # - Runs ONLY Bodock web unit tests, static security/hosting/CSP audits, and Flutter Web build verification.
-# - Completely decoupled from hiJiwho/Codock checkout/build and from Firebase Hosting CD deployment.
+# - Completely decoupled from hiJiwho/Codock checkout/build (handled separately by ci-codock-web.yml)
+#   and from Firebase Hosting CD deployment (handled separately by fail-closed cd-bodock-hosting.yml).
 # - ZERO deployment secrets (FIREBASE_SERVICE_ACCOUNT_*), ZERO firebase-tools execution,
 #   ZERO jiwhosboardest references, and ZERO Cloudflare Workers usage.
-# - Produces a deterministic artifact + SHA256SUMS.txt + artifact-manifest.json bound to
-#   GITHUB_SHA and GITHUB_RUN_ID so future CD (cd-bodock-hosting.yml) can verify provenance
-#   and reuse the exact same artifact without rebuilding.
+# - Runs safely on pull_request (to main), feature branch push, and main push.
+#   BODOCK_FIREBASE_API_KEY is strictly gated to trusted `push` on `refs/heads/main` and NEVER exposed
+#   to pull_request or feature branch runs.
+# - Fail-closed API key verification: on refs/heads/main push, missing or unembedded API key FAILS
+#   the workflow and NEVER marks `eligibleForLivePromotion: true`.
+# - Packages ALL Bodock web/hosting artifact paths (Bodock Flutter Web + all 9 hosting/* directories)
+#   with deterministic SHA256SUMS.txt + artifact-manifest.json bound to GITHUB_SHA and GITHUB_RUN_ID.
 
 on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: ['**']
 
 permissions:
   contents: read
@@ -44,7 +49,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test Firebase Functions (local unit suite, zero network/deploy)
+      - name: Test Firebase Functions (full local unit suite, zero network/deploy)
         working-directory: functions
         run: |
           test -f test/bdm_cloud.test.mjs
@@ -63,7 +68,7 @@ jobs:
       - name: Build Bo-dock Web (static bundle verification only; zero deploy)
         working-directory: apps/bodock_class
         env:
-          # Prevent untrusted pull_request runs from accessing any repository secret.
+          # Prevent untrusted pull_request and feature-branch push runs from accessing any repository secret.
           # Only trusted push runs on refs/heads/main bind the public client Web API key.
           BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}
         run: |
@@ -78,44 +83,103 @@ jobs:
           test -s build/web/assets/assets/fonts/NotoSansKR-Regular.otf
           test -s build/web/assets/packages/bodock_kernel/assets/fonts/NotoSansKR-Regular.otf
 
-      - name: Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle (main push only)
+      - name: Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle (fail-closed on main push)
+        id: verify_api_key
         working-directory: apps/bodock_class
         env:
           BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}
         run: |
+          set -euo pipefail
+          write_output() {
+            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+              printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+            fi
+          }
           if [[ "${GITHUB_EVENT_NAME}" != "push" || "${GITHUB_REF}" != "refs/heads/main" ]]; then
-            echo "Non-main-push CI run (${GITHUB_EVENT_NAME} / ${GITHUB_REF}); skipping secret bundle check."
+            write_output "api_key_verified" "false"
+            write_output "api_key_status" "skipped_non_main_push"
+            echo "Non-main-push CI run (${GITHUB_EVENT_NAME} / ${GITHUB_REF}); secret not bound and eligibleForLivePromotion=false."
             exit 0
           fi
           if [[ -z "${BODOCK_FIREBASE_API_KEY:-}" ]]; then
-            echo "::warning title=API Key Secret Missing::BODOCK_FIREBASE_API_KEY secret is not set; skipping bundle verification."
-            exit 0
+            write_output "api_key_verified" "false"
+            write_output "api_key_status" "missing_secret"
+            echo "::error title=API Key Secret Missing (Fail-Closed)::BODOCK_FIREBASE_API_KEY secret is required on refs/heads/main push; failing closed so unverified builds cannot pass or become eligible for live promotion."
+            exit 1
           fi
           if [[ ! -f build/web/main.dart.js ]]; then
+            write_output "api_key_verified" "false"
+            write_output "api_key_status" "missing_bundle"
             echo "::error::Expected build/web/main.dart.js not found."
             exit 1
           fi
           if ! printf '%s' "${BODOCK_FIREBASE_API_KEY}" | grep -Fqf - build/web/main.dart.js; then
+            write_output "api_key_verified" "false"
+            write_output "api_key_status" "not_embedded"
             echo "::error::BODOCK_FIREBASE_API_KEY was not embedded in build/web/main.dart.js."
             exit 1
           fi
+          write_output "api_key_verified" "true"
+          write_output "api_key_status" "verified"
           echo "Verified BODOCK_FIREBASE_API_KEY is embedded in build/web/main.dart.js."
 
       - name: Generate Immutable Artifact Digest & Provenance Manifest
+        env:
+          API_KEY_VERIFIED: ${{ steps.verify_api_key.outputs.api_key_verified }}
+          API_KEY_STATUS: ${{ steps.verify_api_key.outputs.api_key_status }}
         run: |
-          mkdir -p ci-dist/bodock-web ci-dist/hosting-bodock
+          set -euo pipefail
+          rm -rf ci-dist
+          mkdir -p ci-dist/bodock-web ci-dist/hosting
           cp -R apps/bodock_class/build/web/. ci-dist/bodock-web/
-          cp -R hosting/bodock/. ci-dist/hosting-bodock/
+          HOSTING_DIRS=(
+            bodock
+            bdo
+            codock
+            bodock-login
+            bodock-admin
+            bodock-shell
+            bdm
+            clouddock
+            install
+          )
+          for dir in "${HOSTING_DIRS[@]}"; do
+            if [[ ! -d "hosting/${dir}" ]]; then
+              echo "::error::Missing required hosting directory: hosting/${dir}"
+              exit 1
+            fi
+            mkdir -p "ci-dist/hosting/${dir}"
+            cp -R "hosting/${dir}/." "ci-dist/hosting/${dir}/"
+          done
           (
             cd ci-dist
-            LC_ALL=C find bodock-web hosting-bodock -type f -print0 \
+            LC_ALL=C find bodock-web hosting -type f -print0 \
               | LC_ALL=C sort -z \
               | xargs -0 sha256sum > SHA256SUMS.txt
             sha256sum -c SHA256SUMS.txt >/dev/null
           )
           python3 - <<'PY'
-          import datetime, hashlib, json, os
+          import datetime, hashlib, json, os, sys
           from pathlib import Path
+
+          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          ref = os.environ.get("GITHUB_REF", "")
+          api_key_verified = os.environ.get("API_KEY_VERIFIED", "") == "true"
+          api_key_status = os.environ.get("API_KEY_STATUS", "unverified")
+
+          # Defense-in-depth fail-closed guard: main push MUST have verified API key.
+          if event_name == "push" and ref == "refs/heads/main" and not api_key_verified:
+              print(
+                  f"::error::Refusing to generate live-eligible manifest on refs/heads/main push without verified API key (status={api_key_status}).",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          eligible_for_live = (
+              event_name == "push"
+              and ref == "refs/heads/main"
+              and api_key_verified
+          )
 
           sums_path = Path("ci-dist/SHA256SUMS.txt")
           bundle_sha256 = hashlib.sha256(sums_path.read_bytes()).hexdigest()
@@ -124,19 +188,34 @@ jobs:
               "runId": os.environ.get("GITHUB_RUN_ID", ""),
               "runAttempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
               "commitSha": os.environ.get("GITHUB_SHA", ""),
-              "ref": os.environ.get("GITHUB_REF", ""),
-              "eventName": os.environ.get("GITHUB_EVENT_NAME", ""),
-              "eligibleForLivePromotion": (
-                  os.environ.get("GITHUB_EVENT_NAME") == "push"
-                  and os.environ.get("GITHUB_REF") == "refs/heads/main"
-              ),
+              "ref": ref,
+              "eventName": event_name,
+              "apiKeyVerified": api_key_verified,
+              "apiKeyVerificationStatus": api_key_status,
+              "eligibleForLivePromotion": eligible_for_live,
+              "includedPaths": [
+                  "bodock-web",
+                  "hosting/bodock",
+                  "hosting/bdo",
+                  "hosting/codock",
+                  "hosting/bodock-login",
+                  "hosting/bodock-admin",
+                  "hosting/bodock-shell",
+                  "hosting/bdm",
+                  "hosting/clouddock",
+                  "hosting/install",
+              ],
               "bundleSha256": bundle_sha256,
               "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
           }
           Path("ci-dist/artifact-manifest.json").write_text(
               json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
           )
-          print(f"CI Artifact bundleSha256={bundle_sha256}")
+          print(
+              f"CI Artifact bundleSha256={bundle_sha256} "
+              f"apiKeyVerified={api_key_verified} "
+              f"eligibleForLivePromotion={eligible_for_live}"
+          )
           PY
 
       - name: Upload Bodock Web CI Artifact (Read-Only Build Output)
@@ -145,7 +224,15 @@ jobs:
           name: bodock-web-ci-artifact
           path: |
             ci-dist/bodock-web
-            ci-dist/hosting-bodock
+            ci-dist/hosting/bodock
+            ci-dist/hosting/bdo
+            ci-dist/hosting/codock
+            ci-dist/hosting/bodock-login
+            ci-dist/hosting/bodock-admin
+            ci-dist/hosting/bodock-shell
+            ci-dist/hosting/bdm
+            ci-dist/hosting/clouddock
+            ci-dist/hosting/install
             ci-dist/SHA256SUMS.txt
             ci-dist/artifact-manifest.json
           retention-days: 14
