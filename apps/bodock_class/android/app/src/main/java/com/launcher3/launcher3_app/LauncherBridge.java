@@ -5,6 +5,8 @@ import android.appwidget.AppWidgetProviderInfo;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
+import androidx.core.content.FileProvider;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -26,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -237,6 +240,68 @@ public class LauncherBridge {
     /**
      * Opens Android Default Home App settings (Settings.ACTION_HOME_SETTINGS).
      */
+    /**
+     * Launches the Android package installer for a verified local APK inside
+     * the app's cache directory using FileProvider. Returns true only when the
+     * installer Activity starts successfully.
+     */
+    public boolean installApk(String filePath) {
+        if (filePath == null || filePath.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            File apkFile = new File(filePath).getCanonicalFile();
+            if (!apkFile.isFile() || !apkFile.canRead()) {
+                return false;
+            }
+            if (!apkFile.getName().toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                return false;
+            }
+            boolean withinCache = false;
+            File cacheDir = context.getCacheDir();
+            if (cacheDir != null) {
+                String cachePrefix = cacheDir.getCanonicalPath() + File.separator;
+                if (apkFile.getPath().startsWith(cachePrefix)) {
+                    withinCache = true;
+                }
+            }
+            File extCacheDir = context.getExternalCacheDir();
+            if (!withinCache && extCacheDir != null) {
+                String extPrefix = extCacheDir.getCanonicalPath() + File.separator;
+                if (apkFile.getPath().startsWith(extPrefix)) {
+                    withinCache = true;
+                }
+            }
+            if (!withinCache) {
+                return false;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !context.getPackageManager().canRequestPackageInstalls()) {
+                Intent settingsIntent = new Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + context.getPackageName())
+                );
+                settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(settingsIntent);
+                return false;
+            }
+            Uri apkUri = FileProvider.getUriForFile(
+                context,
+                context.getPackageName() + ".bodock.fileprovider",
+                apkFile
+            );
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            installIntent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION
+            );
+            context.startActivity(installIntent);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public boolean openHomeSettings() {
         try {
             Intent intent = new Intent(Settings.ACTION_HOME_SETTINGS);

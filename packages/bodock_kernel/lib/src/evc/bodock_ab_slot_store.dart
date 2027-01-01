@@ -138,6 +138,18 @@ class BodockAbSlotStore {
   @visibleForTesting
   Future<void> Function(String encoded)? onBeforePersistIndex;
 
+  /// Optional test hook overriding web durable package persistence.
+  @visibleForTesting
+  Future<bool> Function(String key, String payload)? webSavePackageOverride;
+
+  Future<bool> _saveWebPackage(String key, String payload) {
+    final override = webSavePackageOverride;
+    if (override != null) {
+      return override(key, payload);
+    }
+    return bodockWebSaveModulePackage(key, payload);
+  }
+
   BodockAbSlotStore(Directory this.rootDir);
 
   /// Web/in-memory A/B slot store backed by memory cache + browser IndexedDB.
@@ -469,7 +481,12 @@ class BodockAbSlotStore {
     try {
       if (isWebStore) {
         final slotKey = _webSlotKey(moduleId, targetSlot);
-        await bodockWebSaveModulePackage(slotKey, base64Encode(encryptedBytes));
+        final saved = await _saveWebPackage(slotKey, base64Encode(encryptedBytes));
+        if (!saved) {
+          throw StateError(
+            'Web durable storage write failed for module slot $slotKey',
+          );
+        }
         _webSlotBytes[slotKey] = Uint8List.fromList(encryptedBytes);
       } else {
         final file = _slotFile(moduleId, targetSlot, tier: tier);
@@ -856,7 +873,10 @@ class BodockAbSlotStore {
         await onBeforePersistIndex!(encoded);
       }
       if (isWebStore) {
-        await bodockWebSaveModulePackage(_webIndexKey, encoded);
+        final saved = await _saveWebPackage(_webIndexKey, encoded);
+        if (!saved) {
+          throw StateError('Web durable storage write failed for $_webIndexKey');
+        }
         return;
       }
       await _atomicWriteString(_indexFile, encoded);

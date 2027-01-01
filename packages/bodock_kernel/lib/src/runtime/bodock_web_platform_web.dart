@@ -663,6 +663,7 @@ int _estimateModLocalStorageBytes() {
 Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
   _memModPackages[moduleId] = payload;
   final savedIdb = await _idbPut(moduleId, payload);
+  var persistedDurably = savedIdb;
   try {
     final existingKey = '$_kWebModStoragePrefix$moduleId';
     final existingSize = (html.window.localStorage[existingKey] ?? '').length;
@@ -672,28 +673,24 @@ Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
         payload.length <= _kMaxSingleModLocalStorageBytes &&
         projectedTotal <= _kMaxTotalModLocalStorageBytes) {
       html.window.localStorage[existingKey] = payload;
-    } else {
+      persistedDurably = true;
+    } else if (savedIdb) {
       html.window.localStorage[existingKey] = _kWebModMemMarker;
     }
-    final existing = (html.window.localStorage[_kWebModIndexKey] ?? '')
-        .split(',')
-        .where((e) => e.isNotEmpty)
-        .toSet();
-    existing.add(moduleId);
-    html.window.localStorage[_kWebModIndexKey] = existing.join(',');
-    return true;
-  } catch (_) {
-    try {
-      for (final key in html.window.localStorage.keys.toList()) {
-        if (key.startsWith(_kWebModStoragePrefix) &&
-            (html.window.localStorage[key] ?? '').length > 64) {
-          html.window.localStorage[key] = _kWebModMemMarker;
-        }
-      }
-    } catch (e) {
-      debugPrint('[BodockWebPlatform] failed to write module package marker: $e');
+    if (persistedDurably) {
+      final existing = (html.window.localStorage[_kWebModIndexKey] ?? '')
+          .split(',')
+          .where((e) => e.isNotEmpty)
+          .toSet();
+      existing.add(moduleId);
+      html.window.localStorage[_kWebModIndexKey] = existing.join(',');
     }
-    return true;
+    return persistedDurably;
+  } catch (e) {
+    debugPrint(
+      '[BodockWebPlatform] localStorage persistence failed for $moduleId (idb=$savedIdb): $e',
+    );
+    return persistedDurably;
   }
 }
 
