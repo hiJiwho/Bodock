@@ -234,15 +234,19 @@ test('BDK-R35-11 & BDK-R35-12 & BDK-R35-13: Bodock/Codock landing pages include 
   }
 });
 
-test('BDK-R35-16 (J & K): Registry removes redundant broken timers and moves optional tools (noise, etc.) to 2nd-party', () => {
+test('BDK-R35-16 (J & K): Registry preserves 38-module store mirror (incl. pending oobe) and keeps optional tools in 2nd-party', () => {
   const regMain = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'hosting/bodock/registry.json'), 'utf8'));
   const regStore = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'hosting/bodock/store/registry.json'), 'utf8'));
   assert.deepEqual(regMain, regStore, 'hosting/bodock/registry.json and store/registry.json must match');
 
+  assert.equal(regMain.modules.length, 38, 'Store mirror registry must contain all 38 confirmed modules');
   const byId = new Map(regMain.modules.map((m) => [m.id, m]));
-  for (const removed of ['timer-web', 'pomodoro-timer', 'class-routine-timer', 'pdf-pen']) {
-    assert.equal(byId.has(removed), false, `Redundant/broken module ${removed} must be removed from registry`);
+  assert.equal(byId.size, 38, 'All 38 registry module IDs must be unique');
+  for (const officialId of ['class-routine-timer', 'drive-manager', 'files', 'pdf-pen', 'pomodoro-timer', 'timer-web']) {
+    assert.equal(byId.has(officialId), true, `Official store module ${officialId} must be preserved in registry mirror`);
   }
+  assert.equal(byId.get('oobe')?.pending, true, 'oobe module must remain pending=true');
+  assert.equal(byId.get('oobe')?.url, '', 'oobe module url must remain empty string');
   for (const secondId of ['noise', 'calculator', 'random', 'search', 'video']) {
     assert.equal(byId.get(secondId)?.tier, 'second', `Optional module ${secondId} must be tier=second`);
   }

@@ -288,6 +288,10 @@ html.embed-mode .site-header {
   padding: 36px 0;
 }
 
+section[id] {
+  scroll-margin-top: 84px;
+}
+
 .section-head {
   margin-bottom: 22px;
 }
@@ -488,12 +492,45 @@ html.embed-mode .site-header {
 }
 
 @media (max-width: 600px) {
+  .site-header {
+    padding: 10px 0;
+  }
+  .nav-bar {
+    gap: 10px;
+  }
+  .nav-links {
+    width: 100%;
+    gap: 6px;
+  }
+  .nav-link {
+    padding: 6px 9px;
+    font-size: 0.82rem;
+  }
+  .theme-btn {
+    min-height: 36px;
+  }
   .hero {
-    padding: 40px 0 28px;
+    padding: 36px 0 24px;
+  }
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .btn {
+    min-height: 44px;
   }
   .cmd-row {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+@media (max-width: 420px) {
+  .container {
+    padding: 0 14px;
+  }
+  .card {
+    padding: 18px;
   }
 }
 

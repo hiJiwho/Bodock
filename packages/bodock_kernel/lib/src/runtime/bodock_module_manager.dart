@@ -89,6 +89,27 @@ class BodockSchoolLookupResult {
       };
 }
 
+/// Structured exception for NEIS `schoolInfo` lookup failures so callers can
+/// distinguish HTTP errors, NEIS API errors (non-`INFO-200`), and parse errors
+/// from genuine empty (`INFO-200`) results.
+class BodockNeisLookupException implements Exception {
+  const BodockNeisLookupException({
+    required this.kind,
+    required this.message,
+    this.statusCode,
+    this.apiCode,
+  });
+
+  /// One of `'http'`, `'api'`, `'parse'`, or `'network'`.
+  final String kind;
+  final String message;
+  final int? statusCode;
+  final String? apiCode;
+
+  @override
+  String toString() => message;
+}
+
 /// Result of Teacher Google OAuth via `https://boardest-teacher-oauth.web.app`.
 class BodockTeacherAuthResult {
   const BodockTeacherAuthResult({
@@ -3469,59 +3490,182 @@ class BodockModuleManager extends ChangeNotifier {
     await syscalls.kvSet('sys-school', _sysSchoolProfileKvKey, payload);
   }
 
-  /// Searches NEIS `schoolInfo` (`pSize=10`) by school name (or 6~10 digit NEIS code)
-  /// and returns all matching candidates so duplicate school names can be disambiguated.
+  static final RegExp neisSchoolCodeRegex = RegExp(r'^\d{6,10}$');
+  static final RegExp neisOfficeCodeRegex = RegExp(r'^[A-Z][0-9]{2}$');
+
+  static bool isValidNeisSchoolCode(String value) =>
+      neisSchoolCodeRegex.hasMatch(value.trim());
+
+  static bool isValidNeisOfficeCode(String value) =>
+      neisOfficeCodeRegex.hasMatch(value.trim().toUpperCase());
+
+  static Map<String, dynamic>? _extractNeisResultMap(
+    Map<String, dynamic> decoded,
+  ) {
+    final topResult = decoded['RESULT'];
+    if (topResult is Map) {
+      return Map<String, dynamic>.from(topResult);
+    }
+    final infoList = decoded['schoolInfo'];
+    if (infoList is List && infoList.isNotEmpty && infoList.first is Map) {
+      final headList = (infoList.first as Map)['head'];
+      if (headList is List) {
+        for (final item in headList) {
+          if (item is Map && item['RESULT'] is Map) {
+            return Map<String, dynamic>.from(item['RESULT'] as Map);
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  static int? _extractNeisTotalCount(Map<String, dynamic> decoded) {
+    final infoList = decoded['schoolInfo'];
+    if (infoList is List && infoList.isNotEmpty && infoList.first is Map) {
+      final headList = (infoList.first as Map)['head'];
+      if (headList is List) {
+        for (final item in headList) {
+          if (item is Map && item.containsKey('list_total_count')) {
+            final raw = item['list_total_count'];
+            if (raw is int) return raw;
+            if (raw is num) return raw.toInt();
+            if (raw is String) return int.tryParse(raw.trim());
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Searches NEIS `schoolInfo` by school name (or 6~10 digit NEIS code)
+  /// with 12s timeout, `retries: 0`, full pagination, strict code validation,
+  /// `INFO-200`-only empty handling, and separated HTTP vs NEIS API errors.
   Future<List<BodockSchoolLookupResult>> lookupSchoolsByName(
     String query,
   ) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
-    final isNumericCode = RegExp(r'^\d{6,10}$').hasMatch(trimmed);
+    final isNumericCode = isValidNeisSchoolCode(trimmed);
     final neisParam = isNumericCode
         ? 'SD_SCHUL_CODE=${Uri.encodeComponent(trimmed)}'
         : 'SCHUL_NM=${Uri.encodeComponent(trimmed)}';
-    final neisUri = Uri.parse(
-      'https://open.neis.go.kr/hub/schoolInfo?Type=json&pIndex=1&pSize=10&$neisParam',
-    );
-    final resp = await bodockHttpGet(
-      neisUri,
-      timeout: const Duration(seconds: 12),
-    );
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      return const [];
-    }
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-    final infoList = decoded['schoolInfo'];
-    if (infoList is! List || infoList.length < 2) return const [];
-    final rows = (infoList[1] as Map<String, dynamic>)['row'];
-    if (rows is! List || rows.isEmpty) return const [];
+    final keyParam = _neisApiKey.trim().isNotEmpty
+        ? 'KEY=${Uri.encodeComponent(_neisApiKey.trim())}&'
+        : '';
+
+    const int pageSize = 100;
+    const int maxPages = 5;
     final results = <BodockSchoolLookupResult>[];
-    for (final raw in rows) {
-      if (raw is! Map) continue;
-      final row = Map<String, dynamic>.from(raw);
-      final neisCode =
-          (row['SD_SCHUL_CODE'] ?? trimmed.toLowerCase()).toString().trim();
-      final neisOffice = (row['ATPT_OFCDC_SC_CODE'] ?? '').toString().trim();
-      final neisName = (row['SCHUL_NM'] ?? trimmed).toString().trim();
-      final schoolKind = (row['SCHUL_KND_SC_NM'] ?? '').toString().trim();
-      final officeName = (row['ATPT_OFCDC_SC_NM'] ?? '').toString().trim();
-      if (neisCode.isEmpty) continue;
-      results.add(
-        BodockSchoolLookupResult(
-          found: true,
-          schoolId: neisCode,
-          schoolName: neisName,
-          atptCode: neisOffice,
-          sdSchulCode: neisCode,
-          schoolKind: schoolKind,
-          officeName: officeName,
-        ),
+    final seenKeys = <String>{};
+
+    for (var pIndex = 1; pIndex <= maxPages; pIndex++) {
+      final neisUri = Uri.parse(
+        '$_neisBaseUrl/schoolInfo?${keyParam}Type=json&pIndex=$pIndex&pSize=$pageSize&$neisParam',
       );
+      final resp = await bodockHttpGet(
+        neisUri,
+        timeout: const Duration(seconds: 12),
+        retries: 0,
+        client: neisHttpClientOverride,
+      );
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw BodockNeisLookupException(
+          kind: 'http',
+          statusCode: resp.statusCode,
+          message: 'NEIS 서버 HTTP 오류 (HTTP ${resp.statusCode})',
+        );
+      }
+
+      dynamic rawDecoded;
+      try {
+        rawDecoded = jsonDecode(resp.body);
+      } catch (_) {
+        throw const BodockNeisLookupException(
+          kind: 'parse',
+          message: 'NEIS 응답 JSON을 해석할 수 없습니다.',
+        );
+      }
+      if (rawDecoded is! Map) {
+        throw const BodockNeisLookupException(
+          kind: 'parse',
+          message: 'NEIS 응답 형식이 올바르지 않습니다.',
+        );
+      }
+      final decoded = Map<String, dynamic>.from(rawDecoded);
+      final resultMap = _extractNeisResultMap(decoded);
+      final resultCode = (resultMap?['CODE'] ?? '').toString().trim().toUpperCase();
+      final resultMessage = (resultMap?['MESSAGE'] ?? '').toString().trim();
+
+      if (resultCode == 'INFO-200') {
+        // Only INFO-200 is treated as an empty (no-match) result.
+        return results;
+      }
+      if (resultCode.isNotEmpty && resultCode != 'INFO-000') {
+        throw BodockNeisLookupException(
+          kind: 'api',
+          apiCode: resultCode,
+          message: resultMessage.isNotEmpty
+              ? 'NEIS API 오류 ($resultCode: $resultMessage)'
+              : 'NEIS API 오류 ($resultCode)',
+        );
+      }
+
+      final infoList = decoded['schoolInfo'];
+      if (infoList is! List || infoList.length < 2 || infoList[1] is! Map) {
+        throw const BodockNeisLookupException(
+          kind: 'api',
+          message: 'NEIS 응답에 학교 정보(schoolInfo)가 포함되어 있지 않습니다.',
+        );
+      }
+      final rows = (infoList[1] as Map)['row'];
+      if (rows is! List) {
+        throw const BodockNeisLookupException(
+          kind: 'api',
+          message: 'NEIS 학교 목록(row) 형식이 올바르지 않습니다.',
+        );
+      }
+
+      for (final raw in rows) {
+        if (raw is! Map) continue;
+        final row = Map<String, dynamic>.from(raw);
+        final neisCode = (row['SD_SCHUL_CODE'] ?? '').toString().trim();
+        final neisOffice =
+            (row['ATPT_OFCDC_SC_CODE'] ?? '').toString().trim().toUpperCase();
+        final neisName = (row['SCHUL_NM'] ?? '').toString().trim();
+        final schoolKind = (row['SCHUL_KND_SC_NM'] ?? '').toString().trim();
+        final officeName = (row['ATPT_OFCDC_SC_NM'] ?? '').toString().trim();
+        if (!isValidNeisSchoolCode(neisCode) ||
+            !isValidNeisOfficeCode(neisOffice) ||
+            neisName.isEmpty) {
+          continue;
+        }
+        final dedupeKey = '$neisOffice:$neisCode';
+        if (!seenKeys.add(dedupeKey)) continue;
+        results.add(
+          BodockSchoolLookupResult(
+            found: true,
+            schoolId: neisCode,
+            schoolName: neisName,
+            atptCode: neisOffice,
+            sdSchulCode: neisCode,
+            schoolKind: schoolKind,
+            officeName: officeName,
+          ),
+        );
+      }
+
+      final totalCount = _extractNeisTotalCount(decoded);
+      if (rows.isEmpty ||
+          rows.length < pageSize ||
+          (totalCount != null && pIndex * pageSize >= totalCount)) {
+        break;
+      }
     }
     return results;
   }
 
-  /// Looks up a school via NEIS `schoolInfo` (`pSize=10`) and returns the first match.
+  /// Looks up a school via NEIS `schoolInfo` and returns the first match.
   /// Resolves NEIS office/school codes (`atptCode`, `sdSchulCode`).
   Future<BodockSchoolLookupResult> lookupSchoolById(String schoolId) async {
     final normalizedId = schoolId.trim().toLowerCase();
@@ -3543,11 +3687,17 @@ class BodockModuleManager extends ChangeNotifier {
         schoolId: normalizedId,
         error: 'NEIS에서 학교를 찾을 수 없습니다 ($schoolId). 학교 이름을 정확히 입력해 주세요.',
       );
+    } on BodockNeisLookupException catch (e) {
+      return BodockSchoolLookupResult(
+        found: false,
+        schoolId: normalizedId,
+        error: e.message,
+      );
     } catch (e) {
       return BodockSchoolLookupResult(
         found: false,
         schoolId: normalizedId,
-        error: 'NEIS 학교 조회 중 오류: $e',
+        error: 'NEIS 학교 조회 중 오류: ${BodockErrorSanitizer.sanitize(e)}',
       );
     }
   }

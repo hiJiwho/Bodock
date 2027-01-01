@@ -8,8 +8,8 @@
   "bootstrapUrl": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/store.sys.BDM",
   "counts": {
     "system": 15,
-    "first": 16,
-    "second": 2,
+    "first": 13,
+    "second": 7,
     "third": 3
   },
   "modules": [
@@ -588,6 +588,45 @@
       ]
     },
     {
+      "id": "oobe",
+      "package": "oobe",
+      "name": "초기 설정 마법사",
+      "description": "최초 실행 역할 선택·학교 검색·모듈 초기 설치 시스템 모듈",
+      "version": "1.0.0",
+      "tier": "system",
+      "layer": "sysmod",
+      "format": "sys.BDM",
+      "encrypted": true,
+      "pending": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:oobe/main.dart",
+      "hasUi": true,
+      "hasBoot": true,
+      "hasWidget": false,
+      "permissions": [
+        "net",
+        "kv",
+        "ipc",
+        "event"
+      ],
+      "url": "",
+      "category": "교실 유틸리티",
+      "subjects": [
+        "all_subjects"
+      ],
+      "gradeBands": [
+        "all_grades"
+      ],
+      "lessonPhases": [
+        "activity",
+        "always_on"
+      ]
+    },
+    {
       "id": "assessment",
       "package": "assessment",
       "name": "TaskDock · 수행평가",
@@ -638,44 +677,6 @@
       ],
       "lessonPhases": [
         "wrap_up"
-      ]
-    },
-    {
-      "id": "calculator",
-      "package": "calculator",
-      "name": "CalcDock · 전자칠판 공학 계산기 & 단위 변환",
-      "description": "Touch-optimized standard and scientific calculator for interactive whiteboards plus length, weight, and time unit converter.",
-      "version": "2.0.0",
-      "tier": "second",
-      "format": "flutter.BDM",
-      "encrypted": true,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher"
-      ],
-      "entryLibrary": "package:calculator/main.dart",
-      "hasUi": true,
-      "hasBoot": false,
-      "hasWidget": false,
-      "permissions": [
-        "kv",
-        "theme"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/calculator.flutter.BDM",
-      "sha256": "808f302ed14df9a7f7b8a3b285b08315bda9364160bccc644aad4e1292164847",
-      "sizeBytes": 777539,
-      "category": "교실 유틸리티",
-      "subjects": [
-        "all_subjects",
-        "math_science"
-      ],
-      "gradeBands": [
-        "all_grades"
-      ],
-      "lessonPhases": [
-        "activity",
-        "always_on"
       ]
     },
     {
@@ -1040,46 +1041,6 @@
       ]
     },
     {
-      "id": "noise",
-      "package": "noise",
-      "name": "NoiseDock · 교실 소음 측정기",
-      "description": "Live classroom decibel gauge, quiet/discussion/presentation threshold presets, visual over-limit alert, and peak history log.",
-      "version": "2.0.0",
-      "tier": "second",
-      "format": "flutter.BDM",
-      "encrypted": true,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher"
-      ],
-      "entryLibrary": "package:noise/main.dart",
-      "hasUi": true,
-      "hasBoot": false,
-      "hasWidget": false,
-      "permissions": [
-        "kv",
-        "toast",
-        "theme"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/noise.flutter.BDM",
-      "sha256": "de1752eb353154196db114f099c6f612676d305e29f0d5f3b28e6f0925ff7fdf",
-      "sizeBytes": 775117,
-      "category": "수업 진행 · 집중",
-      "subjects": [
-        "all_subjects",
-        "creative_homeroom"
-      ],
-      "gradeBands": [
-        "all_grades",
-        "elementary",
-        "middle"
-      ],
-      "lessonPhases": [
-        "activity"
-      ]
-    },
-    {
       "id": "otp-passkey",
       "package": "otp_passkey",
       "name": "OtpPasskey · OTP & 패스키 인증",
@@ -1162,6 +1123,210 @@
       ],
       "gradeBands": [
         "all_grades"
+      ],
+      "lessonPhases": [
+        "activity"
+      ]
+    },
+    {
+      "id": "teacher-hub",
+      "package": "teacher_hub",
+      "name": "TeacherHub · 교사용 허브",
+      "description": "Teacher control dashboard with 24h online classrooms monitor, meal-call/class-message broadcaster, and 6-digit OTP issuer.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "teacher"
+      ],
+      "entryLibrary": "package:teacher_hub/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "auth",
+        "cloud-core",
+        "class-messaging",
+        "school",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/teacher-hub.flutter.BDM",
+      "sha256": "e3ad76595b693d5cf914b54d1d8817e0851d46d31504e6f0870156b74f0ace76",
+      "sizeBytes": 775601,
+      "category": "학급 운영 · 일정",
+      "subjects": [
+        "all_subjects",
+        "creative_homeroom"
+      ],
+      "gradeBands": [
+        "all_grades",
+        "elementary",
+        "middle"
+      ],
+      "lessonPhases": [
+        "always_on"
+      ]
+    },
+    {
+      "id": "drive-manager",
+      "package": "drive_manager",
+      "name": "DriveManager · 교사용 드라이브",
+      "description": "Boardest Teacher giant-card and list toggle Google Drive explorer with bst-save/bst-pen/bst-textbookpro tabs, one-click extension filters (PDF/PPTX/HWP/BSTTBP), search, upload/delete/new-folder, and TBP bundle actions.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "teacher"
+      ],
+      "entryLibrary": "package:drive_manager/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "auth",
+        "cloud-core",
+        "pdf-viewer",
+        "tbp-viewer",
+        "files-core",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/drive-manager.flutter.BDM",
+      "sha256": "35f357748a9443cbf2bd8c553f22e1f7f4b19ce252fdf5d7929d3d48d597872d",
+      "sizeBytes": 775779,
+      "category": "판서 · 자료 · 교과서",
+      "subjects": [
+        "all_subjects"
+      ],
+      "gradeBands": [
+        "all_grades"
+      ],
+      "lessonPhases": [
+        "activity",
+        "wrap_up"
+      ]
+    },
+    {
+      "id": "files",
+      "package": "files",
+      "name": "FilesDock · 파일 탐색기",
+      "description": "Local and USB classroom file explorer with extension filters and smart routing to pdf-viewer, tbp-viewer, and office-overlay.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:files/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "files-core",
+        "pdf-viewer",
+        "tbp-viewer",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/files.flutter.BDM",
+      "sha256": "15f5adeae5a5b9e5a1c66669fa2240fdfa3545a1fbfbb687e041b97b9fb69c51",
+      "sizeBytes": 775155,
+      "category": "판서 · 자료 · 교과서",
+      "subjects": [
+        "all_subjects"
+      ],
+      "gradeBands": [
+        "all_grades"
+      ],
+      "lessonPhases": [
+        "activity",
+        "always_on"
+      ]
+    },
+    {
+      "id": "calculator",
+      "package": "calculator",
+      "name": "CalcDock · 전자칠판 공학 계산기 & 단위 변환",
+      "description": "Touch-optimized standard and scientific calculator for interactive whiteboards plus length, weight, and time unit converter.",
+      "version": "2.0.0",
+      "tier": "second",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:calculator/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "kv",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/calculator.flutter.BDM",
+      "sha256": "808f302ed14df9a7f7b8a3b285b08315bda9364160bccc644aad4e1292164847",
+      "sizeBytes": 777539,
+      "category": "교실 유틸리티",
+      "subjects": [
+        "all_subjects",
+        "math_science"
+      ],
+      "gradeBands": [
+        "all_grades"
+      ],
+      "lessonPhases": [
+        "activity",
+        "always_on"
+      ]
+    },
+    {
+      "id": "noise",
+      "package": "noise",
+      "name": "NoiseDock · 교실 소음 측정기",
+      "description": "Live classroom decibel gauge, quiet/discussion/presentation threshold presets, visual over-limit alert, and peak history log.",
+      "version": "2.0.0",
+      "tier": "second",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:noise/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/noise.flutter.BDM",
+      "sha256": "de1752eb353154196db114f099c6f612676d305e29f0d5f3b28e6f0925ff7fdf",
+      "sizeBytes": 775117,
+      "category": "수업 진행 · 집중",
+      "subjects": [
+        "all_subjects",
+        "creative_homeroom"
+      ],
+      "gradeBands": [
+        "all_grades",
+        "elementary",
+        "middle"
       ],
       "lessonPhases": [
         "activity"
@@ -1261,49 +1426,6 @@
       ]
     },
     {
-      "id": "teacher-hub",
-      "package": "teacher_hub",
-      "name": "TeacherHub · 교사용 허브",
-      "description": "Teacher control dashboard with 24h online classrooms monitor, meal-call/class-message broadcaster, and 6-digit OTP issuer.",
-      "version": "2.0.0",
-      "tier": "first",
-      "format": "flutter.BDM",
-      "encrypted": true,
-      "required": false,
-      "modes": [
-        "teacher"
-      ],
-      "entryLibrary": "package:teacher_hub/main.dart",
-      "hasUi": true,
-      "hasBoot": false,
-      "hasWidget": false,
-      "permissions": [
-        "auth",
-        "cloud-core",
-        "class-messaging",
-        "school",
-        "kv",
-        "toast",
-        "theme"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/teacher-hub.flutter.BDM",
-      "sha256": "e3ad76595b693d5cf914b54d1d8817e0851d46d31504e6f0870156b74f0ace76",
-      "sizeBytes": 775601,
-      "category": "학급 운영 · 일정",
-      "subjects": [
-        "all_subjects",
-        "creative_homeroom"
-      ],
-      "gradeBands": [
-        "all_grades",
-        "elementary",
-        "middle"
-      ],
-      "lessonPhases": [
-        "always_on"
-      ]
-    },
-    {
       "id": "video",
       "package": "video",
       "name": "VideoDock · 수업 영상 플레이어",
@@ -1339,6 +1461,89 @@
       ],
       "lessonPhases": [
         "activity"
+      ]
+    },
+    {
+      "id": "pdf-pen",
+      "name": "PDF · 웹 판서 뷰어",
+      "description": "Sandboxed HTML5 PDF & Canvas viewer running on sys-webview with minimal BodockSDK.",
+      "version": "1.0.0",
+      "tier": "second",
+      "format": "web.BDM",
+      "encrypted": false,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "category": "판서 · 자료 · 교과서",
+      "entry": "index.html",
+      "icon": "picture_as_pdf",
+      "accentColor": "#EF4444",
+      "developer": {
+        "name": "Bodock Community",
+        "github": "@hiJiwho"
+      },
+      "presentation": "modal",
+      "permissions": [
+        "storage",
+        "theme",
+        "toast"
+      ],
+      "hasWidget": false,
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/pdf-pen.web.BDM",
+      "sha256": "e5750703e65188746249b13a22ce76b289c5283393cc84df8986df20cd11451f",
+      "sizeBytes": 1039,
+      "subjects": [
+        "all_subjects"
+      ],
+      "gradeBands": [
+        "all_grades"
+      ],
+      "lessonPhases": [
+        "activity"
+      ]
+    },
+    {
+      "id": "timer-web",
+      "name": "포모도로 웹 타이머",
+      "description": "Community Second-Party HTML timer running in sys-webview sandbox.",
+      "version": "1.0.0",
+      "tier": "second",
+      "format": "web.BDM",
+      "encrypted": false,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "category": "수업 진행 · 집중",
+      "entry": "index.html",
+      "icon": "timer",
+      "accentColor": "#3B82F6",
+      "developer": {
+        "name": "Bodock Community",
+        "github": "@hiJiwho"
+      },
+      "presentation": "modal",
+      "permissions": [
+        "storage",
+        "theme",
+        "toast"
+      ],
+      "hasWidget": false,
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/timer-web.web.BDM",
+      "sha256": "af071c8616927a3bbae59cf7e7664c4eb79c9917cd3c8b58028a94af7e47653b",
+      "sizeBytes": 862,
+      "subjects": [
+        "all_subjects"
+      ],
+      "gradeBands": [
+        "all_grades"
+      ],
+      "lessonPhases": [
+        "activity",
+        "always_on"
       ]
     },
     {
@@ -1397,38 +1602,109 @@
       ]
     },
     {
-      "id": "oobe",
-      "package": "oobe",
-      "name": "초기 설정 마법사",
-      "description": "최초 실행 역할 선택·학교 검색·모듈 초기 설치 시스템 모듈",
+      "id": "class-routine-timer",
+      "name": "수업 루틴 타이머 (집중·활동·정리)",
+      "description": "생각 열기·활동·정리 등 수업 단계를 순차적으로 진행하는 교실 루틴 타이머와 홈 화면 위젯입니다.",
       "version": "1.0.0",
-      "tier": "system",
-      "layer": "sysmod",
-      "format": "sys.BDM",
-      "encrypted": true,
-      "pending": true,
+      "tier": "third",
+      "format": "web.BDM",
+      "encrypted": false,
       "required": false,
       "modes": [
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:oobe/main.dart",
-      "hasUi": true,
-      "hasBoot": true,
-      "hasWidget": false,
+      "category": "수업 진행 · 집중",
+      "entry": "index.html",
+      "icon": "timer",
+      "accentColor": "#22C55E",
+      "developer": {
+        "name": "Bodock Community",
+        "github": "@hiJiwho"
+      },
+      "presentation": "modal",
       "permissions": [
-        "net",
-        "kv",
-        "ipc",
-        "event"
+        "storage",
+        "theme",
+        "toast"
       ],
-      "url": "",
-      "category": "교실 유틸리티",
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "widget.html",
+        "defaultSpanX": 2,
+        "defaultSpanY": 1,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 2,
+        "refreshSec": 1
+      },
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/third/class-routine-timer.web.BDM",
+      "sha256": "e3506ca7bc626c9eebe42f9309e662f7388e88460e291b0d13498ea06961b60a",
+      "sizeBytes": 14942,
       "subjects": [
         "all_subjects"
       ],
       "gradeBands": [
         "all_grades"
+      ],
+      "lessonPhases": [
+        "intro",
+        "activity",
+        "wrap_up"
+      ]
+    },
+    {
+      "id": "pomodoro-timer",
+      "name": "포모도로 교실 타이머",
+      "description": "BodockSDK v2.0.0 기반 집중/휴식 교실 포모도로 타이머 + 홈 화면 위젯",
+      "version": "2.0.0",
+      "tier": "third",
+      "format": "web.BDM",
+      "encrypted": false,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher",
+        "student"
+      ],
+      "category": "수업 진행 · 집중",
+      "entry": "index.html",
+      "icon": "timer",
+      "accentColor": "#3B82F6",
+      "developer": {
+        "name": "Bodock Community",
+        "github": "@hiJiwho"
+      },
+      "presentation": "modal",
+      "permissions": [
+        "storage",
+        "theme",
+        "toast"
+      ],
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "widget.html",
+        "defaultSpanX": 2,
+        "defaultSpanY": 1,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 2,
+        "refreshSec": 0
+      },
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/third/pomodoro-timer.web.BDM",
+      "sha256": "e93db2570834ae5154dbed6bfaa28e8cf7a73cc33cade2ab862124c475a363ec",
+      "sizeBytes": 33933,
+      "subjects": [
+        "all_subjects"
+      ],
+      "gradeBands": [
+        "all_grades",
+        "middle",
+        "high"
       ],
       "lessonPhases": [
         "activity",
