@@ -19,6 +19,7 @@
       </a>
       <nav class="nav-links" aria-label="주요 메뉴">
         <a class="nav-link" href="#features">핵심 기능</a>
+        <a class="nav-link" href="#oobe-guide">초기 설정</a>
         <a class="nav-link" href="#roadmap">로드맵</a>
         <a class="nav-link" href="#install-guide">설치 안내</a>
         <a class="nav-link" href="#uninstall-guide">제거 안내</a>
@@ -73,6 +74,31 @@
       </div>
     </section>
 
+    <section id="oobe-guide" class="section" aria-labelledby="oobe-guide-heading">
+      <div class="section-head">
+        <div class="section-kicker">Quick Onboarding · OOBE</div>
+        <h2 id="oobe-guide-heading">처음 시작 3단계 초기 설정</h2>
+        <p>설치 직후 또는 웹 런처 첫 실행 시 모바일·전자칠판·PC 어디서나 3단계로 학급 환경을 연결합니다.</p>
+      </div>
+      <div class="grid-3">
+        <article class="card">
+          <div class="tag-row"><span class="tag tag-teal">STEP 1</span><span class="tag">역할 선택</span></div>
+          <h3>교실 · 교사 · 학생 모드</h3>
+          <p>전자칠판용 교실 모드, 교사용 관리 모드, 학생용 학습 모드 중 기기 용도에 맞는 역할을 선택합니다.</p>
+        </article>
+        <article class="card">
+          <div class="tag-row"><span class="tag tag-teal">STEP 2</span><span class="tag">학교 · 학급 연결</span></div>
+          <h3>NEIS 학교 검색 &amp; 학급 설정</h3>
+          <p>학교명을 검색해 NEIS 학교 코드를 검증하고 학년·반·전담실 정보를 연결합니다. 동명 학교는 주소 확인 후 선택합니다.</p>
+        </article>
+        <article class="card">
+          <div class="tag-row"><span class="tag tag-teal">STEP 3</span><span class="tag">모듈 설치 &amp; 홈</span></div>
+          <h3>필수 모듈 자동 구성</h3>
+          <p>시간표·급식·시계·학급 쪽지 등 필수 모듈을 무음 설치하고 즉시 Bodock 홈 화면에서 수업을 시작합니다.</p>
+        </article>
+      </div>
+    </section>
+
     <section id="roadmap" class="section" aria-labelledby="roadmap-heading">
       <div class="section-head">
         <div class="section-kicker">Platform Roadmap</div>
@@ -106,11 +132,11 @@
           <p>터미널에서 한 줄 명령어를 실행하면 로컬 브릿지(<code class="inline-code">127.0.0.1:54321</code>)가 열리고 <a href="https://install.753210.xyz/" target="_blank" rel="noopener noreferrer">install.753210.xyz</a>에서 GUI로 설치할 수 있습니다.</p>
           <div class="cmd-row">
             <code id="installWinCmd">irm https://install.753210.xyz/install.ps1 | iex</code>
-            <button class="btn btn-primary btn-sm" type="button" data-copy-target="installWinCmd" data-copy-status="installCopyStatus">Windows 복사</button>
+            <button class="btn btn-primary btn-sm" type="button" data-copy-target="installWinCmd" data-copy-status="installCopyStatus" aria-label="Windows 설치 명령어 복사">Windows 복사</button>
           </div>
           <div class="cmd-row">
             <code id="installMacCmd">curl -fsSL https://install.753210.xyz/install.sh | bash</code>
-            <button class="btn btn-ghost btn-sm" type="button" data-copy-target="installMacCmd" data-copy-status="installCopyStatus">macOS 복사</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-copy-target="installMacCmd" data-copy-status="installCopyStatus" aria-label="macOS 설치 명령어 복사">macOS 복사</button>
           </div>
           <span id="installCopyStatus" class="copy-status" role="status" aria-live="polite"></span>
         </article>
@@ -138,11 +164,11 @@
           <p>실행 중인 앱 프로세스를 안전하게 종료한 뒤 프로그램 폴더와 바로가기를 정리합니다. 사용자 데이터까지 지우려면 <code class="inline-code">-PurgeData</code> / <code class="inline-code">--purge-data</code>를 추가하세요.</p>
           <div class="cmd-row">
             <code id="uninstallWinCmd">irm https://install.753210.xyz/uninstall.ps1 | iex</code>
-            <button class="btn btn-primary btn-sm" type="button" data-copy-target="uninstallWinCmd" data-copy-status="uninstallCopyStatus">Windows 복사</button>
+            <button class="btn btn-primary btn-sm" type="button" data-copy-target="uninstallWinCmd" data-copy-status="uninstallCopyStatus" aria-label="Windows 제거 명령어 복사">Windows 복사</button>
           </div>
           <div class="cmd-row">
             <code id="uninstallMacCmd">curl -fsSL https://install.753210.xyz/uninstall.sh | bash</code>
-            <button class="btn btn-ghost btn-sm" type="button" data-copy-target="uninstallMacCmd" data-copy-status="uninstallCopyStatus">macOS 복사</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-copy-target="uninstallMacCmd" data-copy-status="uninstallCopyStatus" aria-label="macOS 제거 명령어 복사">macOS 복사</button>
           </div>
           <span id="uninstallCopyStatus" class="copy-status" role="status" aria-live="polite"></span>
         </article>

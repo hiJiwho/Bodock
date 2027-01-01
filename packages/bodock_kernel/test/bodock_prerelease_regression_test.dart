@@ -109,21 +109,40 @@ void main() {
       expect(deduped.map((m) => m.id).toList(), equals(['cloud']));
     });
 
-    test('registry.json and store/registry.json exclude drive-manager & files',
+    test('registry.json and store/registry.json preserve 38-module store mirror with pending oobe',
         () {
+      const officialMirrorIds = [
+        'class-routine-timer',
+        'drive-manager',
+        'files',
+        'pdf-pen',
+        'pomodoro-timer',
+        'timer-web',
+      ];
+      String? firstRaw;
       for (final rel in [
         '../../hosting/bodock/registry.json',
         '../../hosting/bodock/store/registry.json',
       ]) {
         final file = File(rel);
         expect(file.existsSync(), isTrue, reason: '$rel should exist');
-        final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+        final raw = file.readAsStringSync();
+        firstRaw ??= raw;
+        expect(raw, equals(firstRaw), reason: 'root and store mirror must match');
+        final data = jsonDecode(raw) as Map<String, dynamic>;
         final modules = (data['modules'] as List<dynamic>)
             .cast<Map<String, dynamic>>();
-        final ids = modules.map((m) => m['id'].toString()).toSet();
+        final idList = modules.map((m) => m['id'].toString()).toList();
+        final ids = idList.toSet();
+        expect(idList.length, equals(38));
+        expect(ids.length, equals(38));
         expect(ids, contains('cloud'));
-        expect(ids, isNot(contains('drive-manager')));
-        expect(ids, isNot(contains('files')));
+        for (final id in officialMirrorIds) {
+          expect(ids, contains(id));
+        }
+        final oobe = modules.firstWhere((m) => m['id'] == 'oobe');
+        expect(oobe['pending'], isTrue);
+        expect(oobe['url'], equals(''));
       }
     });
 

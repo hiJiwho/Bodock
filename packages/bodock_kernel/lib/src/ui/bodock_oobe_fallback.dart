@@ -309,21 +309,54 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     }
   }
 
+  bool get _hasValidResolvedNeisSchool {
+    final code = _sdSchulCode.trim();
+    final office = _atptCode.trim().toUpperCase();
+    return BodockModuleManager.isValidNeisSchoolCode(code) &&
+        BodockModuleManager.isValidNeisOfficeCode(office);
+  }
+
+  List<BodockSchoolLookupResult> _filterValidNeisCandidates(
+    List<BodockSchoolLookupResult> raw,
+  ) {
+    return raw
+        .where(
+          (c) =>
+              BodockModuleManager.isValidNeisSchoolCode(c.sdSchulCode) &&
+              BodockModuleManager.isValidNeisOfficeCode(c.atptCode),
+        )
+        .toList();
+  }
+
   void _selectSchoolCandidate(BodockSchoolLookupResult res) {
+    final validCode = BodockModuleManager.isValidNeisSchoolCode(res.sdSchulCode);
+    final validOffice = BodockModuleManager.isValidNeisOfficeCode(res.atptCode);
+    if (!validCode || !validOffice) {
+      setState(() {
+        _lookupResult = null;
+        _atptCode = '';
+        _sdSchulCode = '';
+        _comciganCode = 0;
+        _schoolIdError =
+            '유효한 NEIS 학교코드(6~10자리 숫자) 또는 교육청코드([A-Z][0-9]{2})가 아닙니다.';
+      });
+      return;
+    }
     setState(() {
       _lookupResult = res;
       _schoolCandidates = const [];
       if (res.schoolName.isNotEmpty) {
         _schoolNameController.text = res.schoolName;
       }
-      _atptCode = res.atptCode;
-      _sdSchulCode = res.sdSchulCode;
+      _atptCode = res.atptCode.trim().toUpperCase();
+      _sdSchulCode = res.sdSchulCode.trim();
       _comciganCode = res.comciganCode;
       _schoolIdError = null;
     });
   }
 
   Future<void> _lookupSchoolId() async {
+    if (_lookingUpSchool || _loggingInTeacher || _savingProfile) return;
     final query = _schoolIdController.text.trim();
     if (query.isEmpty) {
       setState(() {
@@ -337,11 +370,15 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       _schoolIdError = null;
       _lookupResult = null;
       _schoolCandidates = const [];
+      _atptCode = '';
+      _sdSchulCode = '';
+      _comciganCode = 0;
     });
 
     try {
-      final candidates = await widget.manager.lookupSchoolsByName(query);
+      final rawCandidates = await widget.manager.lookupSchoolsByName(query);
       if (!mounted) return;
+      final candidates = _filterValidNeisCandidates(rawCandidates);
       if (candidates.isEmpty) {
         setState(() {
           _lookingUpSchool = false;
@@ -356,9 +393,15 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         setState(() {
           _lookingUpSchool = false;
           _schoolCandidates = candidates;
-          _schoolIdError = null;
+          _schoolIdError = '동명 학교가 여러 곳입니다. 아래 목록에서 학교를 선택해 주세요.';
         });
       }
+    } on BodockNeisLookupException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _lookingUpSchool = false;
+        _schoolIdError = e.message;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -369,6 +412,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   }
 
   Future<void> _startTeacherGoogleLogin() async {
+    if (_loggingInTeacher || _lookingUpSchool || _savingProfile) return;
     setState(() {
       _loggingInTeacher = true;
       _teacherAuthError = null;
@@ -395,12 +439,12 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         }
         if (res.schoolLookup != null) {
           _lookupResult = res.schoolLookup;
-          _atptCode = res.schoolLookup!.atptCode;
-          _sdSchulCode = res.schoolLookup!.sdSchulCode;
+          _atptCode = res.schoolLookup!.atptCode.trim().toUpperCase();
+          _sdSchulCode = res.schoolLookup!.sdSchulCode.trim();
           _comciganCode = res.schoolLookup!.comciganCode;
         } else {
-          _atptCode = widget.manager.atptCode;
-          _sdSchulCode = widget.manager.sdSchulCode;
+          _atptCode = widget.manager.atptCode.trim().toUpperCase();
+          _sdSchulCode = widget.manager.sdSchulCode.trim();
           _comciganCode = widget.manager.comciganCode;
         }
       } else if ((res.error ?? '').contains('이동 중')) {
@@ -415,6 +459,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   }
 
   Future<void> _submitSchoolRegistration() async {
+    if (_savingProfile || _loggingInTeacher || _lookingUpSchool) return;
     if (_selectedRole == 'teacher' &&
         widget.manager.teacherEmail.trim().isEmpty) {
       const msg =
@@ -432,7 +477,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           action: SnackBarAction(
             label: 'Google 로그인',
             textColor: Colors.white,
-            onPressed: _loggingInTeacher ? () {} : _startTeacherGoogleLogin,
+            onPressed: (_loggingInTeacher || _lookingUpSchool || _savingProfile)
+                ? () {}
+                : _startTeacherGoogleLogin,
           ),
         ),
       );
@@ -477,6 +524,13 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       return;
     }
 
+    if (_schoolCandidates.length > 1 && !_hasValidResolvedNeisSchool) {
+      setState(() {
+        _schoolIdError = '동명 학교가 여러 곳입니다. 아래 목록에서 학교를 선택해 주세요.';
+      });
+      return;
+    }
+
     setState(() {
       _schoolIdError = null;
       _roomIdError = null;
@@ -484,24 +538,25 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     });
 
     try {
-      // Auto-lookup once if the user didn't click "학교 조회" yet and no metadata was loaded.
-      if (_lookupResult == null &&
-          _atptCode.isEmpty &&
-          _comciganCode == 0) {
-        final candidates = await widget.manager.lookupSchoolsByName(schoolId);
+      // Auto-lookup once if no valid NEIS school code + office code has been resolved yet.
+      if (!_hasValidResolvedNeisSchool) {
+        final rawCandidates = await widget.manager.lookupSchoolsByName(schoolId);
         if (!mounted) return;
-        if (candidates.length == 1) {
-          final res = candidates.first;
-          _lookupResult = res;
-          if (_schoolNameController.text.trim().isEmpty &&
-              res.schoolName.isNotEmpty) {
-            _schoolNameController.text = res.schoolName;
-          }
-          _atptCode = res.atptCode;
-          _sdSchulCode = res.sdSchulCode;
-          _comciganCode = res.comciganCode;
-        } else if (candidates.length > 1) {
-          if (!mounted) return;
+        final candidates = _filterValidNeisCandidates(rawCandidates);
+        if (candidates.isEmpty) {
+          setState(() {
+            _savingProfile = false;
+            _lookupResult = null;
+            _schoolCandidates = const [];
+            _atptCode = '';
+            _sdSchulCode = '';
+            _comciganCode = 0;
+            _schoolIdError =
+                'NEIS에서 학교를 찾을 수 없습니다 ($schoolId). 유효한 학교를 조회·선택해야 다음 단계로 진행할 수 있습니다.';
+          });
+          return;
+        }
+        if (candidates.length > 1) {
           setState(() {
             _savingProfile = false;
             _schoolCandidates = candidates;
@@ -509,10 +564,33 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           });
           return;
         }
+        final res = candidates.first;
+        _lookupResult = res;
+        if (_schoolNameController.text.trim().isEmpty &&
+            res.schoolName.isNotEmpty) {
+          _schoolNameController.text = res.schoolName;
+        }
+        _atptCode = res.atptCode.trim().toUpperCase();
+        _sdSchulCode = res.sdSchulCode.trim();
+        _comciganCode = res.comciganCode;
       }
 
       if (!mounted) return;
+      if (!_hasValidResolvedNeisSchool) {
+        setState(() {
+          _savingProfile = false;
+          _schoolIdError =
+              '유효한 NEIS 학교코드와 교육청코드가 확인되지 않아 다음 단계로 진행할 수 없습니다.';
+        });
+        return;
+      }
       _advanceToModulePicker();
+    } on BodockNeisLookupException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _savingProfile = false;
+        _schoolIdError = e.message;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -705,7 +783,10 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         body: Center(
           child: SingleChildScrollView(
             controller: _pageScrollController,
-            padding: const EdgeInsets.all(28),
+            padding: EdgeInsets.symmetric(
+              horizontal: MediaQuery.sizeOf(context).width < 400 ? 16 : 28,
+              vertical: 24,
+            ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 540),
               child: _error != null
@@ -747,7 +828,11 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
           children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -768,7 +853,6 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 ),
               ),
             ),
-            const Spacer(),
             Text(
               widget.title,
               style: const TextStyle(
@@ -1016,9 +1100,100 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       roomId: rawRoomId,
       classCode: classCode,
     );
-    final hasResolvedMetadata = _lookupResult?.found == true ||
-        _atptCode.isNotEmpty ||
+    final hasResolvedMetadata = _hasValidResolvedNeisSchool ||
         _comciganCode > 0;
+    final schoolNameField = TextField(
+      controller: _schoolIdController,
+      enabled: !_lookingUpSchool &&
+          !_loggingInTeacher &&
+          !_savingProfile,
+      style: const TextStyle(color: Colors.white),
+      onSubmitted: (_) => _lookupSchoolId(),
+      onChanged: (_) {
+        setState(() {
+          _schoolIdError = null;
+          _lookupResult = null;
+          _schoolCandidates = const [];
+          _schoolNameController.clear();
+          _atptCode = '';
+          _sdSchulCode = '';
+          _comciganCode = 0;
+        });
+      },
+      decoration: InputDecoration(
+        labelText: '학교 이름',
+        hintText: '예: 양동중학교',
+        errorText: _schoolIdError,
+        prefixIcon: const Icon(
+          Icons.apartment_rounded,
+          color: BodockColors.cyan,
+        ),
+        filled: true,
+        fillColor: BodockColors.background,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    );
+    final schoolLookupButton = FilledButton.tonalIcon(
+      style: FilledButton.styleFrom(
+        backgroundColor: const Color(0xFF1E293B),
+        foregroundColor: BodockColors.cyan,
+        minimumSize: const Size(48, 48),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.padded,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: BodockColors.cyan.withAlpha(90),
+          ),
+        ),
+      ),
+      onPressed: (_lookingUpSchool || _loggingInTeacher || _savingProfile)
+          ? null
+          : _lookupSchoolId,
+      icon: _lookingUpSchool
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: BodockColors.cyan,
+              ),
+            )
+          : const Icon(Icons.search_rounded, size: 18),
+      label: const Text(
+        '학교 조회',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
+    );
+    final schoolLookupControls = LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 480) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              schoolNameField,
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 54,
+                child: schoolLookupButton,
+              ),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: schoolNameField),
+            const SizedBox(width: 10),
+            SizedBox(height: 54, child: schoolLookupButton),
+          ],
+        );
+      },
+    );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1054,7 +1229,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                     tapTargetSize: MaterialTapTargetSize.padded,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
-                  onPressed: (_loggingInTeacher || _savingProfile)
+                  onPressed: (_loggingInTeacher || _lookingUpSchool || _savingProfile)
                       ? null
                       : _startTeacherGoogleLogin,
                   icon: _loggingInTeacher
@@ -1141,79 +1316,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _schoolIdController,
-                      style: const TextStyle(color: Colors.white),
-                      onSubmitted: (_) => _lookupSchoolId(),
-                      onChanged: (_) {
-                        setState(() {
-                          _schoolIdError = null;
-                          _lookupResult = null;
-                          _schoolCandidates = const [];
-                          _atptCode = '';
-                          _sdSchulCode = '';
-                          _comciganCode = 0;
-                        });
-                      },
-                      decoration: InputDecoration(
-                        labelText: '학교 이름',
-                        hintText: '예: 양동중학교',
-                        errorText: _schoolIdError,
-                        prefixIcon: const Icon(
-                          Icons.apartment_rounded,
-                          color: BodockColors.cyan,
-                        ),
-                        filled: true,
-                        fillColor: BodockColors.background,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    height: 54,
-                    child: FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF1E293B),
-                        foregroundColor: BodockColors.cyan,
-                        minimumSize: const Size(48, 48),
-                        visualDensity: VisualDensity.standard,
-                        tapTargetSize: MaterialTapTargetSize.padded,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: BodockColors.cyan.withAlpha(90),
-                          ),
-                        ),
-                      ),
-                      onPressed: (_lookingUpSchool || _savingProfile)
-                          ? null
-                          : _lookupSchoolId,
-                      icon: _lookingUpSchool
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: BodockColors.cyan,
-                              ),
-                            )
-                          : const Icon(Icons.search_rounded, size: 18),
-                      label: const Text(
-                        '학교 조회',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              schoolLookupControls,
               if (_schoolCandidates.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Container(
@@ -1467,28 +1570,40 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                     ),
                   )
                 else
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildNumberStepper(
-                          label: '학년',
-                          value: _grade,
-                          min: 1,
-                          max: 6,
-                          onChanged: (v) => setState(() => _grade = v),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildNumberStepper(
-                          label: '반',
-                          value: _classNo,
-                          min: 1,
-                          max: 30,
-                          onChanged: (v) => setState(() => _classNo = v),
-                        ),
-                      ),
-                    ],
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final gradeStepper = _buildNumberStepper(
+                        label: '학년',
+                        value: _grade,
+                        min: 1,
+                        max: 6,
+                        onChanged: (v) => setState(() => _grade = v),
+                      );
+                      final classStepper = _buildNumberStepper(
+                        label: '반',
+                        value: _classNo,
+                        min: 1,
+                        max: 30,
+                        onChanged: (v) => setState(() => _classNo = v),
+                      );
+                      if (constraints.maxWidth < 340) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            gradeStepper,
+                            const SizedBox(height: 10),
+                            classStepper,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: gradeStepper),
+                          const SizedBox(width: 12),
+                          Expanded(child: classStepper),
+                        ],
+                      );
+                    },
                   ),
                 const SizedBox(height: 12),
                 Container(
@@ -1499,24 +1614,33 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: BodockColors.border),
                   ),
-                  child: Row(
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      const Icon(
-                        Icons.restaurant_rounded,
-                        size: 16,
-                        color: Color(0xFF94A3B8),
+                      const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.restaurant_rounded,
+                            size: 16,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            '급식실 번호',
+                            style: TextStyle(
+                              color: Color(0xFF94A3B8),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        '급식실 번호',
-                        style: TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 13,
-                        ),
-                      ),
-                      const Spacer(),
                       Wrap(
                         spacing: 6,
+                        runSpacing: 6,
                         children: [
                           for (final numVal in const [1, 2, 3, 4])
                             ChoiceChip(
@@ -1608,7 +1732,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                       vertical: 8,
                     ),
                   ),
-                  onPressed: _loggingInTeacher ? null : _startTeacherGoogleLogin,
+                  onPressed: (_loggingInTeacher || _lookingUpSchool || _savingProfile)
+                      ? null
+                      : _startTeacherGoogleLogin,
                   child: const Text(
                     'Google 로그인',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
@@ -1698,6 +1824,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 _teacherAuthError = null;
                 _schoolIdError = null;
                 _roomIdError = null;
+                _lookingUpSchool = false;
                 _loggingInTeacher = false;
                 _savingProfile = false;
                 _step = _BootstrapStep.roleSelection;
@@ -1716,7 +1843,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                   tapTargetSize: MaterialTapTargetSize.padded,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
-                onPressed: (_savingProfile || _loggingInTeacher)
+                onPressed: (_savingProfile || _loggingInTeacher || _lookingUpSchool)
                     ? null
                     : _submitSchoolRegistration,
                 child: _savingProfile
@@ -1842,8 +1969,10 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           ),
         ),
         const SizedBox(height: 24),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 12,
+          runSpacing: 10,
           children: [
             FilledButton.icon(
               style: FilledButton.styleFrom(
@@ -1950,24 +2079,27 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
 
   Widget _buildFirstPartyPicker() {
     final roleAudience = BodockModuleManager.roleAudienceLabel(_selectedRole);
-    final resolvedSchoolCode = _sdSchulCode.isNotEmpty
-        ? _sdSchulCode
-        : (_lookupResult?.sdSchulCode.isNotEmpty == true
-            ? _lookupResult!.sdSchulCode
-            : (_lookupResult?.schoolId.isNotEmpty == true
-                ? _lookupResult!.schoolId
-                : (widget.manager.sdSchulCode.isNotEmpty
-                    ? widget.manager.sdSchulCode
-                    : (widget.manager.schoolId.isNotEmpty
-                        ? widget.manager.schoolId
-                        : _schoolIdController.text.trim()))));
-    final schoolDisplay = _schoolNameController.text.trim().isNotEmpty &&
-            resolvedSchoolCode.isNotEmpty &&
-            _schoolNameController.text.trim() != resolvedSchoolCode
-        ? '${_schoolNameController.text.trim()} · NEIS 코드($resolvedSchoolCode)'
-        : (resolvedSchoolCode.isNotEmpty
-            ? 'NEIS 코드($resolvedSchoolCode)'
-            : '학교 미등록 (나중에 등록)');
+    final candidateCodes = <String>[
+      _sdSchulCode.trim(),
+      if (_lookupResult != null) _lookupResult!.sdSchulCode.trim(),
+      if (_lookupResult != null) _lookupResult!.schoolId.trim(),
+      widget.manager.sdSchulCode.trim(),
+      widget.manager.schoolId.trim(),
+    ];
+    final verifiedNeisCode = candidateCodes.firstWhere(
+      BodockModuleManager.isValidNeisSchoolCode,
+      orElse: () => '',
+    );
+    final schoolNameText = _schoolNameController.text.trim();
+    final schoolDisplay = schoolNameText.isNotEmpty &&
+            verifiedNeisCode.isNotEmpty &&
+            schoolNameText != verifiedNeisCode
+        ? '$schoolNameText · NEIS 코드($verifiedNeisCode)'
+        : (verifiedNeisCode.isNotEmpty
+            ? 'NEIS 코드($verifiedNeisCode)'
+            : (schoolNameText.isNotEmpty
+                ? schoolNameText
+                : '학교 미등록 (나중에 등록)'));
     const visibleWithoutScroll = 6;
     final overflowCount = _roleMatchedCandidates.length > visibleWithoutScroll
         ? _roleMatchedCandidates.length - visibleWithoutScroll
@@ -2077,13 +2209,16 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                               color: BodockColors.cyan,
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              '외 $overflowCount개 더 있음 · 스크롤하여 전체 ${_roleMatchedCandidates.length}개 확인',
+                            Flexible(
+                              child: Text(
+                                '외 $overflowCount개 더 있음 · 스크롤하여 전체 ${_roleMatchedCandidates.length}개 확인',
+                                overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Color(0xFF94A3B8),
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
                               ),
+                            ),
                             ),
                           ],
                         ),

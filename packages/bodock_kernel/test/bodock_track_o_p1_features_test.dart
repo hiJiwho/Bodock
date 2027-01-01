@@ -405,7 +405,7 @@ void main() {
   });
 
   group('O-3: Store curation facets, favorites & recent modules', () {
-    test('store & root registry.json are identical, 32 modules, 0 Codock, enriched with facets', () {
+    test('store & root registry.json are identical, 38 modules, 0 Codock, enriched with facets', () {
       final repoRoot = Directory.current.path.endsWith('bodock_kernel')
           ? Directory.current.parent.parent
           : Directory.current;
@@ -419,7 +419,23 @@ void main() {
       final decoded = jsonDecode(storeText) as Map<String, dynamic>;
       expect(decoded['schemaVersion'], 3);
       final modules = (decoded['modules'] as List).cast<Map<String, dynamic>>();
-      expect(modules, hasLength(32));
+      expect(modules, hasLength(38));
+      final ids = modules.map((m) => m['id'].toString()).toSet();
+      expect(ids, hasLength(38));
+      for (final mirrorId in const [
+        'class-routine-timer',
+        'drive-manager',
+        'files',
+        'pdf-pen',
+        'pomodoro-timer',
+        'timer-web',
+        'oobe',
+      ]) {
+        expect(ids, contains(mirrorId));
+      }
+      final oobe = modules.firstWhere((m) => m['id'] == 'oobe');
+      expect(oobe['pending'], isTrue);
+      expect(oobe['url'], '');
       for (final m in modules) {
         expect(m['id'].toString().toLowerCase(), isNot(contains('codock')));
         expect((m['category'] ?? '').toString().trim(), isNotEmpty);
