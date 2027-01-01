@@ -14,6 +14,7 @@ import '../models/bodock_native_modules.dart';
 import 'bodock_domains.dart';
 import '../standalone/bodock_bdm_package_reader.dart';
 import 'bodock_picked_file.dart';
+import 'bodock_web_package_store_engine.dart';
 import 'bodock_web_widget_bridge_helpers.dart';
 import '../services/bodock_url_policy.dart';
 import '../standalone/bodock_host_api.dart';
@@ -668,117 +669,44 @@ Future<List<String>> _idbListKeys() async {
   }
 }
 
-int _estimateModLocalStorageBytes() {
-  var total = 0;
-  try {
-    for (final key in html.window.localStorage.keys) {
-      if (key.startsWith(_kWebModStoragePrefix)) {
-        total += (html.window.localStorage[key] ?? '').length;
-      }
-    }
-  } catch (e) {
-    debugPrint('[BodockWebPlatform] failed to estimate localStorage size: $e');
-  }
-  return total;
-}
+final BodockWebPackageStoreEngine _webModPackageStoreEngine =
+    BodockWebPackageStoreEngine(
+      idbPut: _idbPut,
+      idbGet: _idbGet,
+      idbDelete: _idbDelete,
+      lsGet: (key) => html.window.localStorage[key],
+      lsSet: (key, value) {
+        html.window.localStorage[key] = value;
+      },
+      lsRemove: (key) {
+        html.window.localStorage.remove(key);
+      },
+      lsKeys: () => html.window.localStorage.keys,
+      storagePrefix: _kWebModStoragePrefix,
+      indexKey: _kWebModIndexKey,
+      memMarker: _kWebModMemMarker,
+      maxSingleLocalStorageBytes: _kMaxSingleModLocalStorageBytes,
+      maxTotalLocalStorageBytes: _kMaxTotalModLocalStorageBytes,
+      memCache: _memModPackages,
+    );
 
 /// Persists module package payload in L1 memory cache + L2 IndexedDB
 /// (`bodock_bdm_cache_v1`), with quota-safe `localStorage` fallback so large
 /// `.BDM` binaries persist across reloads without exhausting `localStorage`.
-Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
-  final savedIdb = await _idbPut(moduleId, payload);
-  var persistedDurably = savedIdb;
-  var savedToLocalStorageFallback = false;
-  final existingKey = '$_kWebModStoragePrefix$moduleId';
-  try {
-    final existingSize = (html.window.localStorage[existingKey] ?? '').length;
-    final projectedTotal =
-        _estimateModLocalStorageBytes() - existingSize + payload.length;
-    if (!savedIdb &&
-        payload.length <= _kMaxSingleModLocalStorageBytes &&
-        projectedTotal <= _kMaxTotalModLocalStorageBytes) {
-      html.window.localStorage[existingKey] = payload;
-      persistedDurably = true;
-      savedToLocalStorageFallback = true;
-    } else if (savedIdb) {
-      html.window.localStorage[existingKey] = _kWebModMemMarker;
-    }
-    if (persistedDurably) {
-      final existing = (html.window.localStorage[_kWebModIndexKey] ?? '')
-          .split(',')
-          .where((e) => e.isNotEmpty)
-          .toSet();
-      existing.add(moduleId);
-      html.window.localStorage[_kWebModIndexKey] = existing.join(',');
-    }
-  } catch (e) {
-    debugPrint(
-      '[BodockWebPlatform] localStorage persistence failed for $moduleId (idb=$savedIdb): $e',
-    );
-    if (savedIdb) {
-      // Ensure no stale localStorage fallback payload shadows the newly committed IDB copy.
-      try {
-        html.window.localStorage.remove(existingKey);
-      } catch (rmErr) {
-        debugPrint('[BodockWebPlatform] failed to clear stale localStorage fallback for $moduleId: $rmErr');
-      }
-    }
-  }
-  if (savedToLocalStorageFallback) {
-    // Best-effort clear any older IndexedDB copy so stale IDB data cannot linger.
-    await _idbDelete(moduleId);
-  }
-  if (persistedDurably) {
-    _memModPackages[moduleId] = payload;
-  }
-  return persistedDurably;
+Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) {
+  return _webModPackageStoreEngine.save(moduleId, payload);
 }
 
 /// Loads a previously persisted module package payload from memory, `localStorage`
 /// fallback (when authoritative after an IDB write failure), or IndexedDB.
-Future<String?> bodockWebLoadModulePackage(String moduleId) async {
-  final mem = _memModPackages[moduleId];
-  if (mem != null && mem.isNotEmpty) {
-    return mem;
-  }
-  try {
-    final ls = html.window.localStorage['$_kWebModStoragePrefix$moduleId'];
-    // When IDB succeeded, localStorage holds _kWebModMemMarker (or is absent).
-    // A non-marker payload in localStorage means localStorage fallback succeeded
-    // after an IDB write failure and is strictly newer than any stale IDB entry.
-    if (ls != null && ls.isNotEmpty && ls != _kWebModMemMarker) {
-      _memModPackages[moduleId] = ls;
-      return ls;
-    }
-  } catch (e) {
-    debugPrint('[BodockWebPlatform] failed to load localStorage module package $moduleId: $e');
-  }
-  final idbVal = await _idbGet(moduleId);
-  if (idbVal != null && idbVal.isNotEmpty) {
-    _memModPackages[moduleId] = idbVal;
-    return idbVal;
-  }
-  return null;
+Future<String?> bodockWebLoadModulePackage(String moduleId) {
+  return _webModPackageStoreEngine.load(moduleId);
 }
 
 /// Removes a persisted module package payload from memory, IndexedDB, and `localStorage`.
 /// Returns `true` only when durable removal succeeded without storage errors.
-Future<bool> bodockWebDeleteModulePackage(String moduleId) async {
-  _memModPackages.remove(moduleId);
-  final deletedIdb = await _idbDelete(moduleId);
-  var deletedLs = false;
-  try {
-    html.window.localStorage.remove('$_kWebModStoragePrefix$moduleId');
-    final existing = (html.window.localStorage[_kWebModIndexKey] ?? '')
-        .split(',')
-        .where((e) => e.isNotEmpty && e != moduleId)
-        .toSet();
-    html.window.localStorage[_kWebModIndexKey] = existing.join(',');
-    deletedLs = true;
-  } catch (e) {
-    debugPrint('[BodockWebPlatform] failed to update module index: $e');
-  }
-  return deletedIdb && deletedLs;
+Future<bool> bodockWebDeleteModulePackage(String moduleId) {
+  return _webModPackageStoreEngine.delete(moduleId);
 }
 
 /// Lists all module IDs stored in memory, IndexedDB, or `localStorage`.

@@ -1445,31 +1445,107 @@ class BodockModuleManager extends ChangeNotifier {
         ),
       );
 
-  Future<void> _persistRecoveryJournal() async {
-    try {
-      final prefs = await BodockSafePrefsGuard.safeGetInstance();
-      if (prefs != null) {
-        if (_recoveryJournal.isEmpty) {
-          await prefs.remove(_recoveryJournalPrefKey);
-        } else {
-          await prefs.setString(
-            _recoveryJournalPrefKey,
-            jsonEncode(_recoveryJournal),
-          );
+  Future<bool> _persistRecoveryJournalChain = Future<bool>.value(true);
+
+  Future<bool> _persistRecoveryJournal({bool strict = false}) {
+    final encoded = _recoveryJournal.isEmpty ? null : jsonEncode(_recoveryJournal);
+    final prev = _persistRecoveryJournalChain;
+    final current = prev.catchError((_) => false).then((_) async {
+      try {
+        final override = persistRecoveryJournalOverride;
+        if (override != null) {
+          final ok = await override(_recoveryJournalPrefKey, encoded);
+          if (!ok) {
+            if (strict) {
+              throw StateError('Failed to persist recovery journal');
+            }
+            return false;
+          }
+          return true;
         }
+        final prefs = await BodockSafePrefsGuard.safeGetInstance();
+        if (prefs == null) {
+          if (strict) {
+            throw StateError(
+              'Preferences storage unavailable while persisting recovery journal',
+            );
+          }
+          return false;
+        }
+        final ok = encoded == null
+            ? await prefs.remove(_recoveryJournalPrefKey)
+            : await prefs.setString(_recoveryJournalPrefKey, encoded);
+        if (!ok) {
+          if (strict) {
+            throw StateError('Failed to persist recovery journal');
+          }
+          return false;
+        }
+        return true;
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleManager] persist recovery journal failed: ${BodockErrorSanitizer.sanitize(e)}',
+        );
+        if (strict) rethrow;
+        return false;
       }
-    } catch (e) {
-      debugPrint(
-        '[BodockModuleManager] persist recovery journal failed: ${BodockErrorSanitizer.sanitize(e)}',
-      );
-    }
+    });
+    _persistRecoveryJournalChain = current.catchError((_) => false);
+    return current;
   }
 
-  Future<void> _recordModuleRecoveryRequired(
+  /// Write-ahead durable intent recorded BEFORE mutating disk or web storage.
+  /// Fails closed if preferences cannot durably persist the intent, preventing
+  /// unrecoverable mutations when storage is unavailable.
+  Future<void> _beginInstallIntent(
     String moduleId, {
-    required String action,
+    required String platform,
+    required bool hadPriorInstall,
+    String? priorVersion,
+    required String candidateVersion,
     String? backupPath,
     String? targetPath,
+  }) {
+    return _runSerializedStateCommit(() async {
+      final canonical = BodockModuleIds.canonicalize(moduleId);
+      final prevEntry = _recoveryJournal[canonical] == null
+          ? null
+          : Map<String, dynamic>.from(_recoveryJournal[canonical]!);
+      _recoveryJournal[canonical] = <String, dynamic>{
+        'moduleId': moduleId,
+        'canonicalId': canonical,
+        'action': 'pending_install',
+        'platform': platform,
+        'hadPriorInstall': hadPriorInstall,
+        if (priorVersion != null) 'priorVersion': priorVersion,
+        'candidateVersion': candidateVersion,
+        if (backupPath != null) 'backupPath': backupPath,
+        if (targetPath != null) 'targetPath': targetPath,
+        'recordedAt': DateTime.now().toUtc().toIso8601String(),
+      };
+      try {
+        await _persistRecoveryJournal(strict: true);
+      } on Object {
+        if (prevEntry != null) {
+          _recoveryJournal[canonical] = prevEntry;
+        } else {
+          _recoveryJournal.remove(canonical);
+        }
+        rethrow;
+      }
+    });
+  }
+
+  Future<bool> _recordModuleRecoveryRequired(
+    String moduleId, {
+    required String action,
+    String? platform,
+    bool? hadPriorInstall,
+    String? priorVersion,
+    String? candidateVersion,
+    String? backupPath,
+    String? targetPath,
+    bool? candidatePresent,
     String? reason,
   }) async {
     final canonical = BodockModuleIds.canonicalize(moduleId);
@@ -1477,19 +1553,39 @@ class BodockModuleManager extends ChangeNotifier {
       'moduleId': moduleId,
       'canonicalId': canonical,
       'action': action,
+      if (platform != null) 'platform': platform,
+      if (hadPriorInstall != null) 'hadPriorInstall': hadPriorInstall,
+      if (priorVersion != null) 'priorVersion': priorVersion,
+      if (candidateVersion != null) 'candidateVersion': candidateVersion,
       if (backupPath != null) 'backupPath': backupPath,
       if (targetPath != null) 'targetPath': targetPath,
+      if (candidatePresent != null) 'candidatePresent': candidatePresent,
       if (reason != null) 'reason': reason,
       'recordedAt': DateTime.now().toUtc().toIso8601String(),
     };
-    await _persistRecoveryJournal();
+    final persisted = await _persistRecoveryJournal(strict: false);
     notifyListeners();
+    return persisted;
   }
 
-  Future<void> _clearModuleRecoveryRequired(String moduleId) async {
+  Future<bool> _clearModuleRecoveryRequired(
+    String moduleId, {
+    bool strict = false,
+  }) async {
     final canonical = BodockModuleIds.canonicalize(moduleId);
-    if (_recoveryJournal.remove(canonical) != null) {
-      await _persistRecoveryJournal();
+    if (!_recoveryJournal.containsKey(canonical)) return true;
+    final prevEntry = Map<String, dynamic>.from(_recoveryJournal[canonical]!);
+    _recoveryJournal.remove(canonical);
+    try {
+      final ok = await _persistRecoveryJournal(strict: strict);
+      if (!ok) {
+        _recoveryJournal[canonical] = prevEntry;
+        return false;
+      }
+      return true;
+    } on Object {
+      _recoveryJournal[canonical] = prevEntry;
+      rethrow;
     }
   }
   static const String _favoriteModulesPrefKey = 'bodock_favorite_modules_v1';
@@ -2389,6 +2485,7 @@ class BodockModuleManager extends ChangeNotifier {
     final completer = Completer<void>();
     _inFlightStateCommit = completer.future;
     if (prev != null) {
+      onStateCommitQueuedForTest?.call();
       try {
         await prev;
       } catch (err) {
@@ -4993,9 +5090,19 @@ class BodockModuleManager extends ChangeNotifier {
           final decoded = jsonDecode(rawRecovery);
           if (decoded is Map) {
             for (final e in decoded.entries) {
-              if (e.key is String && e.value is Map) {
-                _recoveryJournal[BodockModuleIds.canonicalize(e.key as String)] =
-                    Map<String, dynamic>.from(e.value as Map);
+              final rawKey = e.key;
+              final rawVal = e.value;
+              if (rawKey is String &&
+                  rawKey.trim().isNotEmpty &&
+                  rawVal is Map) {
+                final sanitizedEntry = <String, dynamic>{};
+                for (final sub in rawVal.entries) {
+                  if (sub.key is String) {
+                    sanitizedEntry[sub.key as String] = sub.value;
+                  }
+                }
+                _recoveryJournal[BodockModuleIds.canonicalize(rawKey)] =
+                    sanitizedEntry;
               }
             }
           }
@@ -5006,32 +5113,132 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
       if (_recoveryJournal.isNotEmpty) {
+        final isWebEnv = forceWebInstallPathForTest ?? kIsWeb;
+        Directory? modulesRoot;
+        if (!isWebEnv) {
+          try {
+            modulesRoot = await _modulesRootDir(createIfMissing: false);
+          } catch (rootErr) {
+            debugPrint(
+              '[BodockModuleManager] startup modulesRoot lookup skipped: ${BodockErrorSanitizer.sanitize(rootErr)}',
+            );
+          }
+        }
+        bool isSafeModuleSubpath(String? path) {
+          if (path == null || path.trim().isEmpty || modulesRoot == null) {
+            return false;
+          }
+          final rootNorm = modulesRoot.path.replaceAll('\\', '/');
+          final pathNorm = path.replaceAll('\\', '/');
+          if (pathNorm == rootNorm) return false;
+          return _isPathWithin(modulesRoot.path, path);
+        }
+
         final resolved = <String>[];
         for (final entry in _recoveryJournal.entries.toList()) {
-          final action = entry.value['action'] as String?;
-          final rawId = (entry.value['moduleId'] as String?) ?? entry.key;
-          if (action == 'delete_candidate' && (forceWebInstallPathForTest ?? kIsWeb)) {
-            final delFn =
-                webDeleteModulePackageOverride ?? bodockWebDeleteModulePackage;
-            try {
-              if (await delFn(rawId)) {
-                resolved.add(entry.key);
-              }
-            } catch (rbErr) {
-              debugPrint(
-                '[BodockModuleManager] startup web candidate cleanup failed for $rawId: ${BodockErrorSanitizer.sanitize(rbErr)}',
-              );
-            }
-          } else if (action == 'restore_backup' && !(forceWebInstallPathForTest ?? kIsWeb)) {
-            final backupPath = entry.value['backupPath'] as String?;
-            final targetPath = entry.value['targetPath'] as String?;
-            if (backupPath != null && targetPath != null) {
+          final val = entry.value;
+          final rawAction = val['action'];
+          final action = rawAction is String ? rawAction : null;
+          final rawModuleId = val['moduleId'];
+          final rawId = (rawModuleId is String && rawModuleId.trim().isNotEmpty)
+              ? rawModuleId
+              : entry.key;
+          final rawBackupPath = val['backupPath'];
+          final backupPath =
+              (rawBackupPath is String && rawBackupPath.trim().isNotEmpty)
+                  ? rawBackupPath
+                  : null;
+          final rawTargetPath = val['targetPath'];
+          final targetPath =
+              (rawTargetPath is String && rawTargetPath.trim().isNotEmpty)
+                  ? rawTargetPath
+                  : null;
+          final rawCandVer = val['candidateVersion'];
+          final candidateVersion =
+              (rawCandVer is String && rawCandVer.trim().isNotEmpty)
+                  ? rawCandVer
+                  : null;
+          final rawHadPrior = val['hadPriorInstall'];
+          final hadPriorInstall = rawHadPrior is bool ? rawHadPrior : null;
+          final installedRec = _findInstalledByCanonicalId(entry.key);
+
+          if (action == 'delete_candidate') {
+            // Never delete a live package if _installed already has a committed record
+            // (e.g., a later reinstall succeeded and a stale delete_candidate survived).
+            if (installedRec != null) {
+              resolved.add(entry.key);
+            } else if (isWebEnv) {
+              final delFn =
+                  webDeleteModulePackageOverride ?? bodockWebDeleteModulePackage;
               try {
-                final bDir = Directory(backupPath);
-                final tDir = Directory(targetPath);
-                if (await bDir.exists() && !await tDir.exists()) {
-                  await bDir.rename(tDir.path);
+                if (await delFn(rawId)) {
+                  resolved.add(entry.key);
+                }
+              } catch (rbErr) {
+                debugPrint(
+                  '[BodockModuleManager] startup web candidate cleanup failed for $rawId: ${BodockErrorSanitizer.sanitize(rbErr)}',
+                );
+              }
+            } else if (isSafeModuleSubpath(targetPath)) {
+              try {
+                final tDir = Directory(targetPath!);
+                if (await tDir.exists()) {
+                  await tDir.delete(recursive: true);
+                }
+                if (!await tDir.exists()) {
+                  resolved.add(entry.key);
+                }
+              } catch (rbErr) {
+                debugPrint(
+                  '[BodockModuleManager] startup native candidate cleanup failed for $rawId: ${BodockErrorSanitizer.sanitize(rbErr)}',
+                );
+              }
+            }
+          } else if (action == 'restore_backup' && !isWebEnv) {
+            if (isSafeModuleSubpath(backupPath) &&
+                isSafeModuleSubpath(targetPath)) {
+              try {
+                final bDir = Directory(backupPath!);
+                final tDir = Directory(targetPath!);
+                if (installedRec != null &&
+                    candidateVersion != null &&
+                    installedRec.version == candidateVersion &&
+                    await tDir.exists()) {
+                  // Candidate was already committed in prefs before crash; keep targetPath.
+                  if (await bDir.exists()) {
+                    try {
+                      await bDir.delete(recursive: true);
+                    } catch (delErr) {
+                      debugPrint('[BodockModuleManager] startup backup cleanup failed: ${BodockErrorSanitizer.sanitize(delErr)}');
+                    }
+                  }
+                  resolved.add(entry.key);
+                } else if (await bDir.exists()) {
+                  Directory? discardDir;
                   if (await tDir.exists()) {
+                    final ts = DateTime.now().microsecondsSinceEpoch;
+                    discardDir = Directory(
+                      '${modulesRoot!.path}${Platform.pathSeparator}.rollback_discard_${entry.key}_$ts',
+                    );
+                    try {
+                      await tDir.rename(discardDir.path);
+                    } catch (mvErr) {
+                      debugPrint('[BodockModuleManager] startup discard move failed: ${BodockErrorSanitizer.sanitize(mvErr)}');
+                      discardDir = null;
+                      await tDir.delete(recursive: true);
+                    }
+                  }
+                  if (!await tDir.exists()) {
+                    await bDir.rename(tDir.path);
+                  }
+                  if (discardDir != null && await discardDir.exists()) {
+                    try {
+                      await discardDir.delete(recursive: true);
+                    } catch (delErr) {
+                      debugPrint('[BodockModuleManager] startup backup cleanup failed: ${BodockErrorSanitizer.sanitize(delErr)}');
+                    }
+                  }
+                  if (await tDir.exists() && !await bDir.exists()) {
                     resolved.add(entry.key);
                   }
                 }
@@ -5041,13 +5248,121 @@ class BodockModuleManager extends ChangeNotifier {
                 );
               }
             }
+          } else if (action == 'pending_install') {
+            if (!isWebEnv) {
+              if (isSafeModuleSubpath(backupPath) &&
+                  isSafeModuleSubpath(targetPath)) {
+                try {
+                  final bDir = Directory(backupPath!);
+                  final tDir = Directory(targetPath!);
+                  if (await bDir.exists()) {
+                    if (installedRec != null &&
+                        candidateVersion != null &&
+                        installedRec.version == candidateVersion &&
+                        await tDir.exists()) {
+                      try {
+                        await bDir.delete(recursive: true);
+                      } catch (delErr) {
+                      debugPrint('[BodockModuleManager] startup backup cleanup failed: ${BodockErrorSanitizer.sanitize(delErr)}');
+                    }
+                      resolved.add(entry.key);
+                    } else {
+                      Directory? discardDir;
+                      if (await tDir.exists()) {
+                        final ts = DateTime.now().microsecondsSinceEpoch;
+                        discardDir = Directory(
+                          '${modulesRoot!.path}${Platform.pathSeparator}.rollback_discard_${entry.key}_$ts',
+                        );
+                        try {
+                          await tDir.rename(discardDir.path);
+                        } catch (mvErr) {
+                          debugPrint('[BodockModuleManager] startup pending discard move failed: ${BodockErrorSanitizer.sanitize(mvErr)}');
+                          discardDir = null;
+                          await tDir.delete(recursive: true);
+                        }
+                      }
+                      if (!await tDir.exists()) {
+                        await bDir.rename(tDir.path);
+                      }
+                      if (discardDir != null && await discardDir.exists()) {
+                        try {
+                          await discardDir.delete(recursive: true);
+                        } catch (delErr) {
+                      debugPrint('[BodockModuleManager] startup backup cleanup failed: ${BodockErrorSanitizer.sanitize(delErr)}');
+                    }
+                      }
+                      if (await tDir.exists() && !await bDir.exists()) {
+                        resolved.add(entry.key);
+                      }
+                    }
+                  } else if (installedRec != null && await tDir.exists()) {
+                    resolved.add(entry.key);
+                  } else if (hadPriorInstall == false && installedRec == null) {
+                    if (await tDir.exists()) {
+                      await tDir.delete(recursive: true);
+                    }
+                    if (!await tDir.exists()) {
+                      resolved.add(entry.key);
+                    }
+                  } else if (installedRec == null && !await tDir.exists()) {
+                    resolved.add(entry.key);
+                  }
+                } catch (rbErr) {
+                  debugPrint(
+                    '[BodockModuleManager] startup pending_install native reconciliation failed for $rawId: ${BodockErrorSanitizer.sanitize(rbErr)}',
+                  );
+                }
+              } else if (hadPriorInstall == false &&
+                  isSafeModuleSubpath(targetPath)) {
+                try {
+                  final tDir = Directory(targetPath!);
+                  if (installedRec != null) {
+                    resolved.add(entry.key);
+                  } else {
+                    if (await tDir.exists()) {
+                      await tDir.delete(recursive: true);
+                    }
+                    if (!await tDir.exists()) {
+                      resolved.add(entry.key);
+                    }
+                  }
+                } catch (rbErr) {
+                  debugPrint(
+                    '[BodockModuleManager] startup pending_install first-install cleanup failed for $rawId: ${BodockErrorSanitizer.sanitize(rbErr)}',
+                  );
+                }
+              }
+            } else {
+              // Web pending_install reconciliation
+              if (hadPriorInstall == false) {
+                if (installedRec != null) {
+                  resolved.add(entry.key);
+                } else {
+                  final delFn = webDeleteModulePackageOverride ??
+                      bodockWebDeleteModulePackage;
+                  try {
+                    if (await delFn(rawId)) {
+                      resolved.add(entry.key);
+                    }
+                  } catch (rbErr) {
+                    debugPrint(
+                      '[BodockModuleManager] startup pending_install web cleanup failed for $rawId: ${BodockErrorSanitizer.sanitize(rbErr)}',
+                    );
+                  }
+                }
+              } else if (installedRec != null &&
+                  candidateVersion != null &&
+                  installedRec.version == candidateVersion) {
+                resolved.add(entry.key);
+              }
+            }
           }
         }
         if (resolved.isNotEmpty) {
           for (final k in resolved) {
             _recoveryJournal.remove(k);
           }
-          await _persistRecoveryJournal();
+          await _persistRecoveryJournal(strict: false);
         }
       }
       if (!isStandalone && _ensureCoreSystemServicesRegistered()) {
@@ -10565,13 +10880,15 @@ class BodockModuleManager extends ChangeNotifier {
 
       final removedTombstone = _commitInstalledModule(branded);
       var persistedInstalledOk = false;
+      var persistedTombstoneOk = false;
       try {
         await _persistInstalled(strict: true);
         persistedInstalledOk = true;
         if (removedTombstone) {
           await _persistUserUninstalledIds(strict: true);
+          persistedTombstoneOk = true;
         }
-        await _clearModuleRecoveryRequired(canonical);
+        await _clearModuleRecoveryRequired(canonical, strict: true);
       } catch (e) {
         _installed.removeWhere(
           (k, _) => BodockModuleIds.canonicalize(k) == canonical,
@@ -10589,7 +10906,7 @@ class BodockModuleManager extends ChangeNotifier {
         _installedModulesVersion++;
 
         // Restore durable installed prefs if the candidate write succeeded
-        // before tombstone persistence failed, OR if SharedPreferences
+        // before tombstone/journal persistence failed, OR if SharedPreferences
         // partially mutated before returning false/throwing.
         var needsPrefsRestore = persistedInstalledOk;
         if (!needsPrefsRestore && persistInstalledOverride == null) {
@@ -10605,27 +10922,72 @@ class BodockModuleManager extends ChangeNotifier {
             );
           }
         }
+        var prefsRestoreFailed = false;
+        Object? prefsRestoreErr;
         if (needsPrefsRestore) {
           try {
-            await _persistInstalled(strict: false);
+            await _persistInstalled(strict: true);
           } catch (rbPersistErr) {
+            prefsRestoreFailed = true;
+            prefsRestoreErr = rbPersistErr;
             debugPrint(
               '[BodockModuleManager] rollback persist installed failed for ${branded.id}: $rbPersistErr',
             );
           }
         }
+        if (persistedTombstoneOk) {
+          try {
+            await _persistUserUninstalledIds(strict: true);
+          } catch (rbTombErr) {
+            prefsRestoreFailed = true;
+            prefsRestoreErr ??= rbTombErr;
+            debugPrint(
+              '[BodockModuleManager] rollback persist tombstones failed for ${branded.id}: $rbTombErr',
+            );
+          }
+        }
+        var abRollbackFailed = false;
+        Object? abRollbackErr;
         if (abRuntime != null) {
           try {
-            if (hadPriorAbRecord) {
-              await abRuntime.abStore.rollback(branded.id);
+            final abHook = abRollbackOverrideForTest;
+            if (abHook != null) {
+              final ok = await abHook(branded.id, hadPriorAbRecord);
+              if (!ok) {
+                abRollbackFailed = true;
+              }
+            } else if (hadPriorAbRecord) {
+              final ok = await abRuntime.abStore.rollback(branded.id);
+              if (!ok) {
+                abRollbackFailed = true;
+              }
             } else {
               await abRuntime.abStore.removeModule(branded.id);
             }
           } catch (rbErr) {
+            abRollbackFailed = true;
+            abRollbackErr = rbErr;
             debugPrint(
               '[BodockModuleManager] A/B rollback after persist failure failed for ${branded.id}: $rbErr',
             );
           }
+        }
+        if (abRollbackFailed || prefsRestoreFailed) {
+          final rbAction =
+              abRollbackFailed ? 'rollback_ab_slot' : 'reconcile_prefs';
+          final rbError = abRollbackErr ?? prefsRestoreErr;
+          await _recordModuleRecoveryRequired(
+            branded.id,
+            action: rbAction,
+            candidateVersion: branded.version,
+            reason: BodockErrorSanitizer.sanitize(rbError ?? e),
+          );
+          throw BodockModuleRecoveryRequiredException(
+            moduleId: branded.id,
+            cause: e,
+            action: rbAction,
+            rollbackError: rbError,
+          );
         }
         rethrow;
       }
@@ -10740,96 +11102,253 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
 
-      final String? extractedHtml = (isPlainZipWebBdm || kIsWeb)
+      final isWebPath = forceWebInstallPathForTest ?? kIsWeb;
+      final String? extractedHtml = (isPlainZipWebBdm || isWebPath)
           ? extractInlineHtmlFromWebBdmBytes(
               bytes,
               targetEntry: _resolvedWebEntry(manifest),
             )
           : null;
 
-      if (kIsWeb) {
-        final extractedWidgetHtml =
-            extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
-        final widgetEntry = manifest.widget?.entry?.trim() ?? '';
-        final savedWeb = await bodockWebSaveModulePackage(
+      final loadWebPkg =
+          webLoadModulePackageOverride ?? bodockWebLoadModulePackage;
+      final saveWebPkg =
+          webSaveModulePackageOverride ?? bodockWebSaveModulePackage;
+      final deleteWebPkg =
+          webDeleteModulePackageOverride ?? bodockWebDeleteModulePackage;
+      final priorInstalled = _findInstalledByCanonicalId(
+        BodockModuleIds.canonicalize(manifest.id),
+      );
+      String? previousWebPackage;
+      if (isWebPath) {
+        previousWebPackage = await loadWebPkg(manifest.id);
+        await _beginInstallIntent(
           manifest.id,
-          jsonEncode({
-            'id': manifest.id,
-            'version': manifest.version,
-            'format': manifest.format,
-            'savedAt': DateTime.now().millisecondsSinceEpoch,
-            'base64': base64Encode(bytes),
-            if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
-            if (extractedHtml != null) 'html': extractedHtml,
-            if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
-              'widgetHtml': extractedWidgetHtml,
-          }),
+          platform: 'web',
+          hadPriorInstall: priorInstalled != null || previousWebPackage != null,
+          priorVersion: priorInstalled?.version,
+          candidateVersion: manifest.version,
         );
-        if (!savedWeb) {
-          throw StateError(
-            '웹 저장소(IndexedDB/localStorage)에 모듈(${manifest.id})을 저장하지 못했습니다. 기존 설치된 모듈은 유지됩니다.',
-          );
-        }
       }
 
       final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
       var hadPriorAbRecord = false;
       var swappedAbSlot = false;
-      if (rt != null) {
-        hadPriorAbRecord = rt.abStore.getRecord(manifest.id) != null;
-        if (isPlainZipWebBdm) {
-          final payloadBytes = buildWebBdmRuntimePayloadBytes(
-            manifest,
-            bytes,
-            extractedHtml: extractedHtml,
-          );
-          final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
-          final swapped = await rt.abStore.silentAbUpdate(
-            moduleId: manifest.id,
-            tier: BodockModKind.web.tier,
-            version: manifest.version,
-            encryptedBytes: payloadBytes,
-            expectedSha256: payloadSha,
-            masterKey: rt.masterKey,
-            skipIfInUse: skipIfInUse,
-          );
-          if (!swapped) {
-            return BodockModuleInstallResult(
-              manifest:
-                  _installed[manifest.id] ?? _withBodockBrandName(manifest),
-              status: BodockModuleInstallStatus.skippedInUse,
-            );
+      var abRolledBack = false;
+      var attemptedWebWrite = false;
+      final branded = _withBodockBrandName(manifest);
+
+      Future<void> rollbackRemoteWebOnSkip() async {
+        if (!isWebPath || !attemptedWebWrite) return;
+        var webRollbackOk = false;
+        Object? webRollbackErr;
+        final rbAction = previousWebPackage != null
+            ? 'restore_web_package'
+            : 'delete_candidate';
+        try {
+          if (previousWebPackage != null) {
+            webRollbackOk = await saveWebPkg(manifest.id, previousWebPackage);
+          } else {
+            webRollbackOk = await deleteWebPkg(manifest.id);
           }
-          swappedAbSlot = true;
-        } else {
-          final swapped = await rt.abStore.silentAbUpdate(
-            moduleId: manifest.id,
-            tier: manifest.resolvedTier.name,
-            version: manifest.version,
-            encryptedBytes: bytes,
-            expectedSha256: manifest.sha256,
-            masterKey: rt.masterKey,
-            skipIfInUse: skipIfInUse,
-          );
-          if (!swapped) {
-            // Module is currently in use during a background sync; do not
-            // mark the new version installed until the A/B slot actually swaps.
-            return BodockModuleInstallResult(
-              manifest:
-                  _installed[manifest.id] ?? _withBodockBrandName(manifest),
-              status: BodockModuleInstallStatus.skippedInUse,
-            );
-          }
-          swappedAbSlot = true;
+        } catch (webRbErr) {
+          webRollbackErr = webRbErr;
         }
+        if (!webRollbackOk) {
+          await _recordModuleRecoveryRequired(
+            manifest.id,
+            action: rbAction,
+            platform: 'web',
+            hadPriorInstall: previousWebPackage != null,
+            priorVersion: priorInstalled?.version,
+            candidateVersion: manifest.version,
+            reason: BodockErrorSanitizer.sanitize(
+              webRollbackErr ?? 'web rollback failed on skippedInUse',
+            ),
+          );
+          throw BodockModuleRecoveryRequiredException(
+            moduleId: manifest.id,
+            cause: StateError('Module ${manifest.id} skippedInUse web rollback failed'),
+            action: rbAction,
+            rollbackError: webRollbackErr,
+          );
+        }
+        await _clearModuleRecoveryRequired(manifest.id, strict: false);
       }
 
-      final branded = _withBodockBrandName(manifest);
-      await _commitAndPersistInstalledModule(
-        branded,
-        abRuntime: swappedAbSlot ? rt : null,
-        hadPriorAbRecord: hadPriorAbRecord,
-      );
+      try {
+        if (isWebPath) {
+          final extractedWidgetHtml =
+              extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
+          final widgetEntry = manifest.widget?.entry?.trim() ?? '';
+          attemptedWebWrite = true;
+          final savedWeb = await saveWebPkg(
+            manifest.id,
+            jsonEncode({
+              'id': manifest.id,
+              'version': manifest.version,
+              'format': manifest.format,
+              'savedAt': DateTime.now().millisecondsSinceEpoch,
+              'base64': base64Encode(bytes),
+              if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
+              if (extractedHtml != null) 'html': extractedHtml,
+              if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+                'widgetHtml': extractedWidgetHtml,
+            }),
+          );
+          if (!savedWeb) {
+            throw StateError(
+              '웹 저장소(IndexedDB/localStorage)에 모듈(${manifest.id})을 저장하지 못했습니다. 기존 설치된 모듈은 유지됩니다.',
+            );
+          }
+        }
+
+        if (rt != null) {
+          hadPriorAbRecord = rt.abStore.getRecord(manifest.id) != null;
+          if (isPlainZipWebBdm) {
+            final payloadBytes = buildWebBdmRuntimePayloadBytes(
+              manifest,
+              bytes,
+              extractedHtml: extractedHtml,
+            );
+            final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
+            final swapped = await rt.abStore.silentAbUpdate(
+              moduleId: manifest.id,
+              tier: BodockModKind.web.tier,
+              version: manifest.version,
+              encryptedBytes: payloadBytes,
+              expectedSha256: payloadSha,
+              masterKey: rt.masterKey,
+              skipIfInUse: skipIfInUse,
+            );
+            if (!swapped) {
+              await rollbackRemoteWebOnSkip();
+              return BodockModuleInstallResult(
+                manifest: _installed[manifest.id] ?? branded,
+                status: BodockModuleInstallStatus.skippedInUse,
+              );
+            }
+            swappedAbSlot = true;
+          } else {
+            final swapped = await rt.abStore.silentAbUpdate(
+              moduleId: manifest.id,
+              tier: manifest.resolvedTier.name,
+              version: manifest.version,
+              encryptedBytes: bytes,
+              expectedSha256: manifest.sha256,
+              masterKey: rt.masterKey,
+              skipIfInUse: skipIfInUse,
+            );
+            if (!swapped) {
+              // Module is currently in use during a background sync; do not
+              // mark the new version installed until the A/B slot actually swaps.
+              await rollbackRemoteWebOnSkip();
+              return BodockModuleInstallResult(
+                manifest: _installed[manifest.id] ?? branded,
+                status: BodockModuleInstallStatus.skippedInUse,
+              );
+            }
+            swappedAbSlot = true;
+          }
+        }
+
+        try {
+          await _commitAndPersistInstalledModule(
+            branded,
+            abRuntime: swappedAbSlot ? rt : null,
+            hadPriorAbRecord: hadPriorAbRecord,
+          );
+        } on Object {
+          abRolledBack = true;
+          rethrow;
+        }
+      } catch (e) {
+        var abRollbackFailed = false;
+        Object? abRollbackErr;
+        if (swappedAbSlot && rt != null && !abRolledBack) {
+          try {
+            final abHook = abRollbackOverrideForTest;
+            if (abHook != null) {
+              if (!await abHook(manifest.id, hadPriorAbRecord)) {
+                abRollbackFailed = true;
+              }
+            } else if (hadPriorAbRecord) {
+              if (!await rt.abStore.rollback(manifest.id)) {
+                abRollbackFailed = true;
+              }
+            } else {
+              await rt.abStore.removeModule(manifest.id);
+            }
+          } catch (abErr) {
+            abRollbackFailed = true;
+            abRollbackErr = abErr;
+            debugPrint('[BodockModuleManager] remote BDM A/B rollback error: $abErr');
+          }
+        }
+        if (isWebPath && attemptedWebWrite) {
+          var webRollbackOk = false;
+          Object? webRollbackErr;
+          final rbAction = previousWebPackage != null
+              ? 'restore_web_package'
+              : 'delete_candidate';
+          try {
+            if (previousWebPackage != null) {
+              webRollbackOk = await saveWebPkg(manifest.id, previousWebPackage);
+            } else {
+              webRollbackOk = await deleteWebPkg(manifest.id);
+            }
+          } catch (webRbErr) {
+            webRollbackErr = webRbErr;
+            debugPrint(
+              '[BodockModuleManager] remote BDM web rollback error: $webRbErr',
+            );
+          }
+          if (!webRollbackOk || abRollbackFailed) {
+            final effectiveAction =
+                !webRollbackOk ? rbAction : 'rollback_ab_slot';
+            final effectiveErr = webRollbackErr ?? abRollbackErr;
+            await _recordModuleRecoveryRequired(
+              manifest.id,
+              action: effectiveAction,
+              platform: 'web',
+              hadPriorInstall:
+                  priorInstalled != null || previousWebPackage != null,
+              priorVersion: priorInstalled?.version,
+              candidateVersion: manifest.version,
+              reason: BodockErrorSanitizer.sanitize(effectiveErr ?? e),
+            );
+            throw BodockModuleRecoveryRequiredException(
+              moduleId: manifest.id,
+              cause: e,
+              action: effectiveAction,
+              rollbackError: effectiveErr,
+            );
+          }
+        } else if (abRollbackFailed) {
+          await _recordModuleRecoveryRequired(
+            manifest.id,
+            action: 'rollback_ab_slot',
+            platform: isWebPath ? 'web' : 'native',
+            hadPriorInstall: priorInstalled != null,
+            priorVersion: priorInstalled?.version,
+            candidateVersion: manifest.version,
+            reason: BodockErrorSanitizer.sanitize(abRollbackErr ?? e),
+          );
+          throw BodockModuleRecoveryRequiredException(
+            moduleId: manifest.id,
+            cause: e,
+            action: 'rollback_ab_slot',
+            rollbackError: abRollbackErr,
+          );
+        }
+        if (e is BodockModuleRecoveryRequiredException) {
+          rethrow;
+        }
+        if (isWebPath) {
+          await _clearModuleRecoveryRequired(manifest.id, strict: false);
+        }
+        rethrow;
+      }
       if (swappedAbSlot &&
           !isPlainZipWebBdm &&
           manifest.hasBoot &&
@@ -11549,6 +12068,16 @@ class BodockModuleManager extends ChangeNotifier {
         final deleteWebPkg =
             webDeleteModulePackageOverride ?? bodockWebDeleteModulePackage;
         final previousWebPackage = await loadWebPkg(safeId);
+        final priorInstalled = _findInstalledByCanonicalId(
+          BodockModuleIds.canonicalize(safeId),
+        );
+        await _beginInstallIntent(
+          safeId,
+          platform: 'web',
+          hadPriorInstall: priorInstalled != null || previousWebPackage != null,
+          priorVersion: priorInstalled?.version,
+          candidateVersion: parsedManifest.version,
+        );
         BodockEvcRuntime? abRuntime;
         var hadPriorAbRecord = false;
         var swappedAbSlot = false;
@@ -11609,14 +12138,25 @@ class BodockModuleManager extends ChangeNotifier {
             rethrow;
           }
         } catch (e) {
+          var abRollbackFailed = false;
+          Object? abRollbackErr;
           if (swappedAbSlot && abRuntime != null && !abRolledBack) {
             try {
-              if (hadPriorAbRecord) {
-                await abRuntime.abStore.rollback(safeId);
+              final abHook = abRollbackOverrideForTest;
+              if (abHook != null) {
+                if (!await abHook(safeId, hadPriorAbRecord)) {
+                  abRollbackFailed = true;
+                }
+              } else if (hadPriorAbRecord) {
+                if (!await abRuntime.abStore.rollback(safeId)) {
+                  abRollbackFailed = true;
+                }
               } else {
                 await abRuntime.abStore.removeModule(safeId);
               }
             } catch (abErr) {
+              abRollbackFailed = true;
+              abRollbackErr = abErr;
               debugPrint('[BodockModuleManager] web A/B rollback error: $abErr');
             }
           }
@@ -11637,19 +12177,31 @@ class BodockModuleManager extends ChangeNotifier {
               '[BodockModuleManager] web storage rollback error: $webRbErr',
             );
           }
-          if (!webRollbackOk) {
+          if (!webRollbackOk || abRollbackFailed) {
+            final effectiveAction =
+                !webRollbackOk ? rbAction : 'rollback_ab_slot';
+            final effectiveErr = webRollbackErr ?? abRollbackErr;
             await _recordModuleRecoveryRequired(
               safeId,
-              action: rbAction,
-              reason: BodockErrorSanitizer.sanitize(webRollbackErr ?? e),
+              action: effectiveAction,
+              platform: 'web',
+              hadPriorInstall:
+                  priorInstalled != null || previousWebPackage != null,
+              priorVersion: priorInstalled?.version,
+              candidateVersion: parsedManifest.version,
+              reason: BodockErrorSanitizer.sanitize(effectiveErr ?? e),
             );
             throw BodockModuleRecoveryRequiredException(
               moduleId: safeId,
               cause: e,
-              action: rbAction,
-              rollbackError: webRollbackErr,
+              action: effectiveAction,
+              rollbackError: effectiveErr,
             );
           }
+          if (e is BodockModuleRecoveryRequiredException) {
+            rethrow;
+          }
+          await _clearModuleRecoveryRequired(safeId, strict: false);
           rethrow;
         }
         notifyListeners();
@@ -11694,6 +12246,23 @@ class BodockModuleManager extends ChangeNotifier {
           await outFile.writeAsBytes(content, flush: true);
         }
 
+        final priorInstalled = _findInstalledByCanonicalId(
+          BodockModuleIds.canonicalize(safeId),
+        );
+        final hadPriorModDir = await modDir.exists();
+        final plannedBackupPath = hadPriorModDir
+            ? '${root.path}${Platform.pathSeparator}.backup_${safeId}_$ts'
+            : null;
+        await _beginInstallIntent(
+          safeId,
+          platform: 'native',
+          hadPriorInstall: hadPriorModDir || priorInstalled != null,
+          priorVersion: priorInstalled?.version,
+          candidateVersion: parsedManifest.version,
+          backupPath: plannedBackupPath,
+          targetPath: modDir.path,
+        );
+
         Directory? backupDir;
         var swappedModDir = false;
         BodockEvcRuntime? abRuntime;
@@ -11701,10 +12270,8 @@ class BodockModuleManager extends ChangeNotifier {
         var swappedAbSlot = false;
         var abRolledBack = false;
         try {
-          if (await modDir.exists()) {
-            backupDir = Directory(
-              '${root.path}${Platform.pathSeparator}.backup_${safeId}_$ts',
-            );
+          if (hadPriorModDir && plannedBackupPath != null) {
+            backupDir = Directory(plannedBackupPath);
             await modDir.rename(backupDir.path);
           }
 
@@ -11786,6 +12353,10 @@ class BodockModuleManager extends ChangeNotifier {
             );
             var movedAside = false;
             try {
+              final rmHook = beforeDiskRollbackRemoveCandidateForTest;
+              if (rmHook != null) {
+                await rmHook(safeId, modDir, discardDir);
+              }
               await modDir.rename(discardDir.path);
               movedAside = true;
             } catch (err) {
@@ -11794,6 +12365,10 @@ class BodockModuleManager extends ChangeNotifier {
                 '[BodockModuleManager] rollback move-aside failed: $err',
               );
               try {
+                final rmHook = beforeDiskRollbackRemoveCandidateForTest;
+                if (rmHook != null) {
+                  await rmHook(safeId, modDir, discardDir);
+                }
                 await modDir.delete(recursive: true);
                 diskRollbackErr = null;
               } catch (delErr) {
@@ -11843,19 +12418,29 @@ class BodockModuleManager extends ChangeNotifier {
             }
           }
           // Verify disk rollback actually succeeded; never report clean rollback
-          // if backupDir could not be restored or first-install candidate remains.
+          // if backupDir still exists (including when BOTH candidate modDir AND
+          // backupDir remain after rename+delete both fail), modDir is missing,
+          // or a first-install candidate modDir remains.
+          final backupStillExists =
+              backupDir != null && await backupDir.exists();
+          final modDirExists = await modDir.exists();
           final needsBackupRestore =
-              backupDir != null && !await modDir.exists();
+              backupDir != null && (backupStillExists || !modDirExists);
           final needsCandidateCleanup =
-              backupDir == null && swappedModDir && await modDir.exists();
+              backupDir == null && swappedModDir && modDirExists;
           if (needsBackupRestore || needsCandidateCleanup) {
             final rbAction =
                 needsBackupRestore ? 'restore_backup' : 'delete_candidate';
             await _recordModuleRecoveryRequired(
               safeId,
               action: rbAction,
+              platform: 'native',
+              hadPriorInstall: backupDir != null || priorInstalled != null,
+              priorVersion: priorInstalled?.version,
+              candidateVersion: parsedManifest.version,
               backupPath: backupDir?.path,
               targetPath: modDir.path,
+              candidatePresent: modDirExists,
               reason: BodockErrorSanitizer.sanitize(diskRollbackErr ?? e),
             );
             throw BodockModuleRecoveryRequiredException(
@@ -11865,6 +12450,10 @@ class BodockModuleManager extends ChangeNotifier {
               rollbackError: diskRollbackErr,
             );
           }
+          if (e is BodockModuleRecoveryRequiredException) {
+            rethrow;
+          }
+          await _clearModuleRecoveryRequired(safeId, strict: false);
           rethrow;
         }
       } catch (e) {
@@ -11899,13 +12488,9 @@ class BodockModuleManager extends ChangeNotifier {
           BodockModuleIds.isSystemModule(canonical)) {
         throw StateError('시스템 모듈($id)은 제거할 수 없습니다. 스토어에서 업데이트만 가능합니다.');
       }
-      if (kIsWeb) {
-        await bodockWebDeleteModulePackage(id);
-        if (canonical != id) {
-          await bodockWebDeleteModulePackage(canonical);
-        }
-      }
-      if (!kIsWeb && existing?.localPath != null) {
+      final isWebEnv = forceWebInstallPathForTest ?? kIsWeb;
+      Directory? nativeDirToDelete;
+      if (!isWebEnv && existing?.localPath != null) {
         final modulesRoot = await _modulesRootDir();
         final dir = Directory(existing!.localPath!);
         if (!_isPathWithin(modulesRoot.path, dir.path)) {
@@ -11913,18 +12498,28 @@ class BodockModuleManager extends ChangeNotifier {
             '허용되지 않은 모듈 경로(${existing.localPath})는 삭제할 수 없습니다.',
           );
         }
-        if (await dir.exists()) {
-          await dir.delete(recursive: true);
-        }
+        nativeDirToDelete = dir;
       }
-      final rt = _evcRuntime;
-      if (rt != null) {
-        await rt.abStore.removeModule(id);
-        if (canonical != id) {
-          await rt.abStore.removeModule(canonical);
-        }
-      }
+
+      // Commit metadata removal + durable uninstall tombstone FIRST with strict
+      // persistence so a preferences failure never deletes disk/web data or
+      // reports false uninstall success.
       await _runSerializedStateCommit(() async {
+        final prevInstalledForModule = <String, BodockModuleManifest>{
+          for (final e in _installed.entries)
+            if (BodockModuleIds.canonicalize(e.key) == canonical)
+              e.key: e.value,
+        };
+        final prevAvailableForModule = <String, BodockModuleManifest>{
+          for (final e in _availableUpdates.entries)
+            if (BodockModuleIds.canonicalize(e.key) == canonical)
+              e.key: e.value,
+        };
+        final hadPriorTombstone = _userUninstalledIds.contains(canonical);
+        final prevRecoveryEntry = _recoveryJournal[canonical] == null
+            ? null
+            : Map<String, dynamic>.from(_recoveryJournal[canonical]!);
+
         final toRemove = <String>{id, canonical};
         for (final k in _installed.keys.toList()) {
           if (BodockModuleIds.canonicalize(k) == canonical) {
@@ -11936,11 +12531,96 @@ class BodockModuleManager extends ChangeNotifier {
           _availableUpdates.remove(k);
         }
         _userUninstalledIds.add(canonical);
-        await _persistUserUninstalledIds();
         _installedModulesVersion++;
-        await _persistInstalled();
-        await _clearModuleRecoveryRequired(canonical);
+
+        var persistedTombstoneOk = false;
+        var persistedInstalledOk = false;
+        try {
+          await _persistUserUninstalledIds(strict: true);
+          persistedTombstoneOk = true;
+          await _persistInstalled(strict: true);
+          persistedInstalledOk = true;
+          await _clearModuleRecoveryRequired(canonical, strict: true);
+        } catch (e) {
+          _installed.addAll(prevInstalledForModule);
+          _availableUpdates.addAll(prevAvailableForModule);
+          if (!hadPriorTombstone) {
+            _userUninstalledIds.remove(canonical);
+          }
+          if (prevRecoveryEntry != null) {
+            _recoveryJournal[canonical] = prevRecoveryEntry;
+          }
+          _installedModulesVersion++;
+          if (persistedInstalledOk) {
+            try {
+              await _persistInstalled(strict: false);
+            } catch (rbErr) {
+              debugPrint('[BodockModuleManager] uninstall rollback prefs restore failed: ${BodockErrorSanitizer.sanitize(rbErr)}');
+            }
+          }
+          if (persistedTombstoneOk) {
+            try {
+              await _persistUserUninstalledIds(strict: false);
+            } catch (rbErr) {
+              debugPrint('[BodockModuleManager] uninstall rollback prefs restore failed: ${BodockErrorSanitizer.sanitize(rbErr)}');
+            }
+          }
+          rethrow;
+        }
       });
+
+      Object? storageDeleteErr;
+      if (isWebEnv) {
+        final delFn =
+            webDeleteModulePackageOverride ?? bodockWebDeleteModulePackage;
+        try {
+          final ok1 = await delFn(id);
+          final ok2 = canonical == id ? true : await delFn(canonical);
+          if (!ok1 || !ok2) {
+            storageDeleteErr = StateError(
+              'Failed to delete web package for uninstalled module $id',
+            );
+          }
+        } catch (err) {
+          storageDeleteErr = err;
+        }
+      }
+      if (!isWebEnv && nativeDirToDelete != null) {
+        try {
+          if (await nativeDirToDelete.exists()) {
+            await nativeDirToDelete.delete(recursive: true);
+          }
+        } catch (err) {
+          storageDeleteErr ??= err;
+        }
+      }
+      final rt = _evcRuntime;
+      if (rt != null) {
+        try {
+          await rt.abStore.removeModule(id);
+          if (canonical != id) {
+            await rt.abStore.removeModule(canonical);
+          }
+        } catch (err) {
+          storageDeleteErr ??= err;
+        }
+      }
+      if (storageDeleteErr != null) {
+        await _recordModuleRecoveryRequired(
+          id,
+          action: 'delete_candidate',
+          platform: isWebEnv ? 'web' : 'native',
+          hadPriorInstall: false,
+          targetPath: nativeDirToDelete?.path,
+          reason: BodockErrorSanitizer.sanitize(storageDeleteErr),
+        );
+        throw BodockModuleRecoveryRequiredException(
+          moduleId: id,
+          cause: storageDeleteErr,
+          action: 'delete_candidate',
+          rollbackError: storageDeleteErr,
+        );
+      }
       notifyListeners();
     });
   }
@@ -15697,6 +16377,24 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     Directory modDir,
     Directory? backupDir,
   )? beforeDiskRollbackRestoreForTest;
+
+  @visibleForTesting
+  Future<void> Function(
+    String moduleId,
+    Directory modDir,
+    Directory discardDir,
+  )? beforeDiskRollbackRemoveCandidateForTest;
+
+  @visibleForTesting
+  Future<bool> Function(String key, String? encoded)?
+      persistRecoveryJournalOverride;
+
+  @visibleForTesting
+  void Function()? onStateCommitQueuedForTest;
+
+  @visibleForTesting
+  Future<bool> Function(String moduleId, bool hadPriorRecord)?
+      abRollbackOverrideForTest;
 
   /// Flushes any previously failed/deferred installed-module persistence turn.
   Future<void> flushPendingInstalledPersist() {

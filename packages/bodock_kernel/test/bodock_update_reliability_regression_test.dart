@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:bodock_kernel/src/runtime/bodock_web_package_store_engine.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2829,13 +2830,16 @@ void main() {
         expect(manager.getInstalled(moduleId)?.version, '2.0.0');
         expect(manager.getAvailableUpdate(moduleId), isNull);
 
-        // Static invariant: bodock_web_platform_web.dart must only write _memModPackages[moduleId] AFTER persistedDurably == true
+        // Static invariant: bodock_web_platform_web.dart delegates to BodockWebPackageStoreEngine,
+        // which only writes memCache[moduleId] AFTER persistedDurably == true.
         final webPlatSrc = File('lib/src/runtime/bodock_web_platform_web.dart').readAsStringSync();
-        final fnStart = webPlatSrc.indexOf('Future<bool> bodockWebSaveModulePackage(');
-        final fnEnd = webPlatSrc.indexOf('Future<String?> bodockWebLoadModulePackage(', fnStart);
-        final fnBody = webPlatSrc.substring(fnStart, fnEnd);
-        final idbPutIdx = fnBody.indexOf('await _idbPut(moduleId, payload)');
-        final memWriteIdx = fnBody.indexOf('_memModPackages[moduleId] = payload');
+        expect(webPlatSrc, contains('_webModPackageStoreEngine.save(moduleId, payload)'));
+        final engineSrc = File('lib/src/runtime/bodock_web_package_store_engine.dart').readAsStringSync();
+        final fnStart = engineSrc.indexOf('Future<bool> save(');
+        final fnEnd = engineSrc.indexOf('Future<String?> load(', fnStart);
+        final fnBody = engineSrc.substring(fnStart, fnEnd);
+        final idbPutIdx = fnBody.indexOf('await idbPut(moduleId, payload)');
+        final memWriteIdx = fnBody.indexOf('memCache[moduleId] = payload');
         expect(idbPutIdx, greaterThan(0));
         expect(memWriteIdx, greaterThan(idbPutIdx));
       },
@@ -2909,13 +2913,22 @@ void main() {
         );
         await aEnteredTombstonePersist.future;
 
+        // Deterministic barrier: wait until B actually enters the state-commit wait queue behind A
+        final bQueuedOnStateCommit = Completer<void>();
+        manager.onStateCommitQueuedForTest = () {
+          if (!bQueuedOnStateCommit.isCompleted) {
+            bQueuedOnStateCommit.complete();
+          }
+        };
+
         // Start module B concurrently while A is blocked in commit/persist
         final futureB = manager.installThirdPartyFromBytes(
           bBytes,
           fileName: 'conc-b.web.BDM',
         );
+        await bQueuedOnStateCommit.future;
 
-        // Fail module A's tombstone persist
+        // Fail module A's tombstone persist ONLY after B is proven queued on the commit lock
         releaseATombstonePersist.complete(false);
 
         await expectLater(futureA, throwsA(isA<StateError>()));
@@ -2993,10 +3006,19 @@ void main() {
         );
         await aEnteredTombstonePersist.future;
 
+        // Deterministic barrier: wait until uninstall(conc-b2) actually queues behind A's commit lock
+        final bUninstallQueued = Completer<void>();
+        manager.onStateCommitQueuedForTest = () {
+          if (!bUninstallQueued.isCompleted) {
+            bUninstallQueued.complete();
+          }
+        };
+
         // Concurrently uninstall conc-b2 while conc-a2 is in commit/persist
         final futureUninstallB = manager.uninstallModule('conc-b2');
+        await bUninstallQueued.future;
 
-        // Fail conc-a2
+        // Fail conc-a2 ONLY after B's uninstall is proven queued on the commit lock
         releaseATombstonePersist.complete(false);
 
         await expectLater(futureA, throwsA(isA<StateError>()));
@@ -3257,15 +3279,644 @@ void main() {
         expect(delBody, contains('_idbWaitForTransaction(txn, req)'));
         expect(delBody, isNot(contains('_idbRequestToFuture')));
 
-        // 3. bodockWebLoadModulePackage checks localStorage non-marker fallback BEFORE _idbGet
-        final loadStart = webPlatSrc.indexOf('Future<String?> bodockWebLoadModulePackage(');
-        final loadEnd = webPlatSrc.indexOf('Future<bool> bodockWebDeleteModulePackage(', loadStart);
-        final loadBody = webPlatSrc.substring(loadStart, loadEnd);
-        final lsIdx = loadBody.indexOf('html.window.localStorage[');
-        final idbGetIdx = loadBody.indexOf('await _idbGet(moduleId)');
+        // 3. bodockWebLoadModulePackage delegates to engine which checks localStorage non-marker fallback BEFORE idbGet
+        expect(webPlatSrc, contains('_webModPackageStoreEngine.load(moduleId)'));
+        final engineSrc = File('lib/src/runtime/bodock_web_package_store_engine.dart').readAsStringSync();
+        final loadStart = engineSrc.indexOf('Future<String?> load(');
+        final loadEnd = engineSrc.indexOf('Future<bool> delete(', loadStart);
+        final loadBody = engineSrc.substring(loadStart, loadEnd);
+        final lsIdx = loadBody.indexOf('lsGet(');
+        final idbGetIdx = loadBody.indexOf('await idbGet(moduleId)');
         expect(lsIdx, greaterThan(0));
         expect(idbGetIdx, greaterThan(lsIdx));
       },
     );
   });
+
+  group('23. Write-ahead recovery journal fail-closed write/clear, stale delete_candidate guard & malformed JSON resilience', () {
+    Uint8List buildWebBdmZip(String id, String version, String htmlBody) {
+      final manifestBytes = utf8.encode(jsonEncode({
+        'id': id,
+        'name': 'Wal $id',
+        'version': version,
+        'layer': 'secondmod',
+        'format': 'web.BDM',
+        'entry': 'index.html',
+      }));
+      final htmlBytes = utf8.encode('<html><body>$htmlBody</body></html>');
+      final archive = Archive()
+        ..addFile(ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
+        ..addFile(ArchiveFile('index.html', htmlBytes.length, htmlBytes));
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    test(
+      'WAL write failure aborts before mutating disk; post-rollback journal write failure still recovers via pre-written WAL; journal clear failure fails closed; stale delete_candidate never deletes live reinstall; malformed journal never crashes startup',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_wal_tx_');
+        addTearDown(() async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tempDir.path,
+        );
+
+        final v1Bytes = buildWebBdmZip('wal-app', '1.0.0', 'WAL_V1_TRUSTED');
+        final v2Bytes = buildWebBdmZip('wal-app', '2.0.0', 'WAL_V2_CANDIDATE');
+
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+        final v1Installed = await manager.installThirdPartyFromBytes(
+          v1Bytes,
+          fileName: 'wal-app-v1.web.BDM',
+        );
+        final modDirPath = v1Installed.localPath!;
+        expect(File('$modDirPath/index.html').readAsStringSync(), contains('WAL_V1_TRUSTED'));
+
+        // Case A: WAL write returns false BEFORE disk swap -> aborts fail-closed with zero disk mutation
+        manager.persistRecoveryJournalOverride = (_, __) async => false;
+        await expectLater(
+          manager.installThirdPartyFromBytes(v2Bytes, fileName: 'wal-app-v2.web.BDM'),
+          throwsA(isA<StateError>()),
+        );
+        expect(File('$modDirPath/index.html').readAsStringSync(), contains('WAL_V1_TRUSTED'));
+        expect(manager.getInstalled('wal-app')?.version, '1.0.0');
+        expect(manager.isModuleNeedingRecovery('wal-app'), isFalse);
+
+        // Case B: Journal clear fails (returns false) during commit -> commit fails closed & rolls back v2 -> v1!
+        var journalCalls = 0;
+        manager.persistRecoveryJournalOverride = (key, encoded) async {
+          journalCalls++;
+          final prefs = await SharedPreferences.getInstance();
+          if (encoded == null) {
+            return false;
+          }
+          return prefs.setString(key, encoded);
+        };
+        await expectLater(
+          manager.installThirdPartyFromBytes(v2Bytes, fileName: 'wal-app-v2.web.BDM'),
+          throwsA(isA<StateError>()),
+        );
+        expect(journalCalls, greaterThanOrEqualTo(2));
+        expect(File('$modDirPath/index.html').readAsStringSync(), contains('WAL_V1_TRUSTED'));
+        expect(manager.getInstalled('wal-app')?.version, '1.0.0');
+
+        // Case C: WAL write succeeds, then prefs commit fails, disk restore fails, AND journal update ALSO returns false!
+        // Pre-written durable pending_install WAL in SharedPreferences MUST still recover v1 on restart!
+        manager.persistRecoveryJournalOverride = (key, encoded) async {
+          final prefs = await SharedPreferences.getInstance();
+          if (encoded != null && encoded.contains('"pending_install"')) {
+            return prefs.setString(key, encoded);
+          }
+          return false;
+        };
+        manager.persistInstalledOverride = (_, __) async => false;
+        manager.beforeDiskRollbackRestoreForTest = (_, modDir, __) async {
+          throw FileSystemException('Locked disk during backup restore', modDir.path);
+        };
+        await expectLater(
+          manager.installThirdPartyFromBytes(v2Bytes, fileName: 'wal-app-v2.web.BDM'),
+          throwsA(isA<BodockModuleRecoveryRequiredException>()),
+        );
+        expect(Directory(modDirPath).existsSync(), isFalse);
+
+        // Simulate crash/restart: loadLocalState reads pre-written pending_install WAL and restores backup -> modDir!
+        final restarted = BodockModuleManager();
+        addTearDown(restarted.dispose);
+        await restarted.loadLocalState();
+        expect(restarted.isModuleNeedingRecovery('wal-app'), isFalse);
+        expect(Directory(modDirPath).existsSync(), isTrue);
+        expect(File('$modDirPath/index.html').readAsStringSync(), contains('WAL_V1_TRUSTED'));
+        expect(restarted.getInstalled('wal-app')?.version, '1.0.0');
+        expect(restarted.isModuleRunnable('wal-app'), isTrue);
+
+        // Case D: Stale delete_candidate injected into prefs while wal-app IS installed -> must NOT delete live modDir!
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'bodock_modules_needing_recovery_v1',
+          jsonEncode({
+            'wal-app': {
+              'moduleId': 'wal-app',
+              'action': 'delete_candidate',
+              'targetPath': modDirPath,
+            },
+          }),
+        );
+        final restartedStale = BodockModuleManager();
+        addTearDown(restartedStale.dispose);
+        await restartedStale.loadLocalState();
+        expect(Directory(modDirPath).existsSync(), isTrue);
+        expect(File('$modDirPath/index.html').readAsStringSync(), contains('WAL_V1_TRUSTED'));
+        expect(restartedStale.isModuleNeedingRecovery('wal-app'), isFalse);
+
+        // Case E: Malformed JSON / wrong field types / out-of-root path -> startup succeeds with zero destructive actions
+        final outsideDir = await Directory.systemTemp.createTemp('bodock_outside_guard_');
+        addTearDown(() async {
+          if (await outsideDir.exists()) {
+            await outsideDir.delete(recursive: true);
+          }
+        });
+        await prefs.setString('bodock_modules_needing_recovery_v1', '{not valid json');
+        final restartedBadJson = BodockModuleManager();
+        addTearDown(restartedBadJson.dispose);
+        await restartedBadJson.loadLocalState();
+        expect(restartedBadJson.getInstalled('wal-app')?.version, '1.0.0');
+
+        await prefs.setString(
+          'bodock_modules_needing_recovery_v1',
+          jsonEncode({
+            'bad-types': {
+              'moduleId': 12345,
+              'action': ['not-a-string'],
+              'targetPath': outsideDir.path,
+            },
+            'escape-attempt': {
+              'moduleId': 'escape-attempt',
+              'action': 'delete_candidate',
+              'targetPath': outsideDir.path,
+            },
+          }),
+        );
+        final restartedBadTypes = BodockModuleManager();
+        addTearDown(restartedBadTypes.dispose);
+        await restartedBadTypes.loadLocalState();
+        expect(outsideDir.existsSync(), isTrue);
+      },
+    );
+  });
+
+  group('24. Native rollback when BOTH modDir & backupDir remain + native delete_candidate startup cleanup', () {
+    Uint8List buildWebBdmZip(String id, String version, String htmlBody) {
+      final manifestBytes = utf8.encode(jsonEncode({
+        'id': id,
+        'name': 'BothDir $id',
+        'version': version,
+        'layer': 'secondmod',
+        'format': 'web.BDM',
+        'entry': 'index.html',
+      }));
+      final htmlBytes = utf8.encode('<html><body>$htmlBody</body></html>');
+      final archive = Archive()
+        ..addFile(ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
+        ..addFile(ArchiveFile('index.html', htmlBytes.length, htmlBytes));
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    test(
+      'upgrade rollback where BOTH candidate modDir rename and delete fail leaves both dirs, records restore_backup recovery journal, blocks runnable, and safely restores v1 on restart without data loss',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_bothdirs_');
+        addTearDown(() async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tempDir.path,
+        );
+
+        final v1Bytes = buildWebBdmZip('both-dirs-app', '1.0.0', 'BOTH_V1_ORIGINAL');
+        final v2Bytes = buildWebBdmZip('both-dirs-app', '2.0.0', 'BOTH_V2_UNCOMMITTED');
+
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+        final v1 = await manager.installThirdPartyFromBytes(
+          v1Bytes,
+          fileName: 'both-dirs-app-v1.web.BDM',
+        );
+        final modDirPath = v1.localPath!;
+
+        // Inject prefs commit failure + BOTH candidate rename AND delete failure!
+        manager.persistInstalledOverride = (_, __) async => false;
+        manager.beforeDiskRollbackRemoveCandidateForTest = (_, modDir, __) async {
+          throw FileSystemException('Simulated locked candidate dir', modDir.path);
+        };
+
+        await expectLater(
+          manager.installThirdPartyFromBytes(v2Bytes, fileName: 'both-dirs-app-v2.web.BDM'),
+          throwsA(
+            isA<BodockModuleRecoveryRequiredException>()
+                .having((e) => e.action, 'action', 'restore_backup'),
+          ),
+        );
+
+        // Verify BOTH modDir (v2 candidate) AND backupDir (v1) exist on disk simultaneously!
+        expect(Directory(modDirPath).existsSync(), isTrue);
+        expect(File('$modDirPath/index.html').readAsStringSync(), contains('BOTH_V2_UNCOMMITTED'));
+        final modulesRoot = Directory('${tempDir.path}/bodock_modules');
+        final backups = modulesRoot
+            .listSync()
+            .whereType<Directory>()
+            .where((d) => d.path.contains('.backup_both-dirs-app_'))
+            .toList();
+        expect(backups, hasLength(1));
+        expect(File('${backups.first.path}/index.html').readAsStringSync(), contains('BOTH_V1_ORIGINAL'));
+
+        // Must be marked needing recovery & non-runnable!
+        expect(manager.isModuleNeedingRecovery('both-dirs-app'), isTrue);
+        expect(manager.isModuleRunnable('both-dirs-app'), isFalse);
+
+        // Restart -> loadLocalState safely discards uncommitted modDir and restores backupDir (v1)
+        final restarted = BodockModuleManager();
+        addTearDown(restarted.dispose);
+        await restarted.loadLocalState();
+        expect(restarted.isModuleNeedingRecovery('both-dirs-app'), isFalse);
+        expect(restarted.isModuleRunnable('both-dirs-app'), isTrue);
+        expect(restarted.getInstalled('both-dirs-app')?.version, '1.0.0');
+        expect(Directory(modDirPath).existsSync(), isTrue);
+        expect(File('$modDirPath/index.html').readAsStringSync(), contains('BOTH_V1_ORIGINAL'));
+        expect(backups.first.existsSync(), isFalse);
+
+        // Retry upgrade to v2 succeeds cleanly
+        final v2 = await restarted.installThirdPartyFromBytes(
+          v2Bytes,
+          fileName: 'both-dirs-app-v2.web.BDM',
+        );
+        expect(v2.version, '2.0.0');
+        expect(File('$modDirPath/index.html').readAsStringSync(), contains('BOTH_V2_UNCOMMITTED'));
+      },
+    );
+
+    test(
+      'first-install native rollback delete failure records delete_candidate and loadLocalState cleans orphan modDir on restart',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_nat_delcand_');
+        addTearDown(() async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tempDir.path,
+        );
+
+        final v1Bytes = buildWebBdmZip('first-orphan-app', '1.0.0', 'ORPHAN_V1');
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+        manager.persistInstalledOverride = (_, __) async => false;
+        manager.beforeDiskRollbackRemoveCandidateForTest = (_, modDir, __) async {
+          throw FileSystemException('Locked orphan dir', modDir.path);
+        };
+
+        await expectLater(
+          manager.installThirdPartyFromBytes(v1Bytes, fileName: 'first-orphan-app.web.BDM'),
+          throwsA(
+            isA<BodockModuleRecoveryRequiredException>()
+                .having((e) => e.action, 'action', 'delete_candidate'),
+          ),
+        );
+        final orphanDir = Directory('${tempDir.path}/bodock_modules/first-orphan-app');
+        expect(orphanDir.existsSync(), isTrue);
+        expect(manager.isModuleNeedingRecovery('first-orphan-app'), isTrue);
+
+        // Restart -> native delete_candidate cleans up orphanDir and clears journal
+        final restarted = BodockModuleManager();
+        addTearDown(restarted.dispose);
+        await restarted.loadLocalState();
+        expect(orphanDir.existsSync(), isFalse);
+        expect(restarted.isModuleNeedingRecovery('first-orphan-app'), isFalse);
+        expect(restarted.getInstalled('first-orphan-app'), isNull);
+      },
+    );
+  });
+
+  group('25. Remote public installModuleWithResult BDM web rollback & A/B rollback failure propagation', () {
+    Uint8List buildWebBdmZip(String id, String version, String htmlBody) {
+      final manifestBytes = utf8.encode(jsonEncode({
+        'id': id,
+        'name': 'Remote $id',
+        'version': version,
+        'layer': 'secondmod',
+        'format': 'web.BDM',
+        'entry': 'index.html',
+      }));
+      final htmlBytes = utf8.encode('<html><body>$htmlBody</body></html>');
+      final archive = Archive()
+        ..addFile(ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
+        ..addFile(ArchiveFile('index.html', htmlBytes.length, htmlBytes));
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    test(
+      'remote installModuleWithResult web BDM restores prior web package on prefs failure and skippedInUse, and throws BodockModuleRecoveryRequiredException on web or A/B rollback failure',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_remote_web_bdm_');
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+
+        final abStore = BodockAbSlotStore(Directory('${tempDir.path}/ab_slots'));
+        final bridge = BodockRootBridge();
+        await abStore.init();
+        await bridge.init();
+        final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+
+        final v1Bytes = buildWebBdmZip('remote-web-bdm', '1.0.0', 'REMOTE_V1_BODY');
+        final v2Bytes = buildWebBdmZip('remote-web-bdm', '2.0.0', 'REMOTE_V2_BODY');
+        final v1Sha = BodockModuleCrypto.sha256Hex(v1Bytes);
+        final v2Sha = BodockModuleCrypto.sha256Hex(v2Bytes);
+
+        final client = MockClient((req) async {
+          if (req.url.toString().contains('v1.web.BDM')) {
+            return http.Response.bytes(v1Bytes, 200);
+          }
+          if (req.url.toString().contains('v2.web.BDM')) {
+            return http.Response.bytes(v2Bytes, 200);
+          }
+          return http.Response('not found', 404);
+        });
+
+        final webStore = <String, String>{};
+        final manager = BodockModuleManager()
+          ..forceWebInstallPathForTest = true
+          ..configureModuleHttpClientForTest(client)
+          ..attachEvcRuntime(runtime);
+        addTearDown(manager.dispose);
+        manager.webLoadModulePackageOverride = (id) async => webStore[id];
+        manager.webSaveModulePackageOverride = (id, payload) async {
+          webStore[id] = payload;
+          return true;
+        };
+        manager.webDeleteModulePackageOverride = (id) async {
+          webStore.remove(id);
+          return true;
+        };
+
+        final v1Manifest = BodockModuleManifest(
+          id: 'remote-web-bdm',
+          name: 'Remote Web BDM',
+          version: '1.0.0',
+          layer: BodockLayer.secondmod,
+          format: 'web.BDM',
+          entry: 'index.html',
+          downloadUrl: 'https://bdo.753210.xyz/mod/remote-web-bdm-v1.web.BDM',
+          sha256: v1Sha,
+        );
+        final v2Manifest = BodockModuleManifest(
+          id: 'remote-web-bdm',
+          name: 'Remote Web BDM',
+          version: '2.0.0',
+          layer: BodockLayer.secondmod,
+          format: 'web.BDM',
+          entry: 'index.html',
+          downloadUrl: 'https://bdo.753210.xyz/mod/remote-web-bdm-v2.web.BDM',
+          sha256: v2Sha,
+        );
+
+        // Install v1 cleanly
+        final r1 = await manager.installModuleWithResult(v1Manifest);
+        expect(r1.wasInstalled, isTrue);
+        final v1SavedPayload = webStore['remote-web-bdm']!;
+        expect(v1SavedPayload, contains('REMOTE_V1_BODY'));
+        expect(abStore.getRecord('remote-web-bdm')?.activeVersion, '1.0.0');
+
+        // Case A: v2 skippedInUse -> must restore v1 web payload (not leave v2 in webStore!)
+        abStore.markInUse('remote-web-bdm');
+        final rSkip = await manager.installModuleWithResult(v2Manifest, skipIfInUse: true);
+        expect(rSkip.status, BodockModuleInstallStatus.skippedInUse);
+        expect(webStore['remote-web-bdm'], v1SavedPayload);
+        expect(manager.getInstalled('remote-web-bdm')?.version, '1.0.0');
+        abStore.markIdle('remote-web-bdm');
+
+        // Case B: v2 prefs commit fails -> restores exact v1 web payload & A/B slot
+        manager.persistInstalledOverride = (_, __) async => false;
+        await expectLater(
+          manager.installModuleWithResult(v2Manifest),
+          throwsA(isA<StateError>()),
+        );
+        expect(webStore['remote-web-bdm'], v1SavedPayload);
+        expect(abStore.getRecord('remote-web-bdm')?.activeVersion, '1.0.0');
+        expect(manager.getInstalled('remote-web-bdm')?.version, '1.0.0');
+        expect(manager.isModuleNeedingRecovery('remote-web-bdm'), isFalse);
+
+        // Case C: v2 prefs commit fails AND A/B rollback throws -> MUST NOT be log-only!
+        manager.abRollbackOverrideForTest = (_, __) async {
+          throw StateError('Simulated A/B rollback corruption');
+        };
+        await expectLater(
+          manager.installModuleWithResult(v2Manifest),
+          throwsA(
+            isA<BodockModuleRecoveryRequiredException>()
+                .having((e) => e.action, 'action', 'rollback_ab_slot'),
+          ),
+        );
+        expect(manager.isModuleNeedingRecovery('remote-web-bdm'), isTrue);
+        expect(manager.isModuleRunnable('remote-web-bdm'), isFalse);
+
+        // Case D: v2 prefs commit fails AND web rollback re-save returns false -> restore_web_package recovery required
+        manager.abRollbackOverrideForTest = null;
+        var saveStep = 0;
+        manager.webSaveModulePackageOverride = (id, payload) async {
+          saveStep++;
+          if (saveStep == 2) return false;
+          webStore[id] = payload;
+          return true;
+        };
+        await expectLater(
+          manager.installModuleWithResult(v2Manifest),
+          throwsA(
+            isA<BodockModuleRecoveryRequiredException>()
+                .having((e) => e.action, 'action', 'restore_web_package'),
+          ),
+        );
+        expect(manager.isModuleNeedingRecovery('remote-web-bdm'), isTrue);
+        expect(manager.isModuleRunnable('remote-web-bdm'), isFalse);
+      },
+    );
+  });
+
+  group('26. BodockWebPackageStoreEngine bidirectional stale fallback & public uninstallModule failure handling', () {
+    test(
+      'BodockWebPackageStoreEngine handles both stale-IDB and stale-localStorage directions fail-closed (VM engine unit test, not Chromium)',
+      () async {
+        final idb = <String, String>{};
+        final ls = <String, String>{};
+        var failIdbPut = false;
+        var failIdbDelete = false;
+        var failLsSet = false;
+        var failLsRemove = false;
+
+        BodockWebPackageStoreEngine makeEngine() {
+          return BodockWebPackageStoreEngine(
+            idbPut: (id, payload) async {
+              if (failIdbPut) return false;
+              idb[id] = payload;
+              return true;
+            },
+            idbGet: (id) async => idb[id],
+            idbDelete: (id) async {
+              if (failIdbDelete) return false;
+              idb.remove(id);
+              return true;
+            },
+            lsGet: (k) => ls[k],
+            lsSet: (k, v) {
+              if (failLsSet) throw StateError('QuotaExceededError');
+              ls[k] = v;
+            },
+            lsRemove: (k) {
+              if (failLsRemove) throw StateError('SecurityError');
+              ls.remove(k);
+            },
+            lsKeys: () => ls.keys,
+          );
+        }
+
+        // Direction 1: IDB has old v1; v2 IDB put fails -> localStorage fallback succeeds -> stale IDB delete fails!
+        // Reload (fresh engine with empty memCache) MUST read newer v2 from localStorage, NOT stale v1 from IDB.
+        idb['eng-mod'] = '{"version":"1.0.0","body":"STALE_IDB_V1"}';
+        failIdbPut = true;
+        failIdbDelete = true;
+        final eng1 = makeEngine();
+        expect(await eng1.save('eng-mod', '{"version":"2.0.0","body":"NEWER_LS_V2"}'), isTrue);
+        final reloaded1 = makeEngine();
+        expect(await reloaded1.load('eng-mod'), contains('NEWER_LS_V2'));
+
+        // Direction 2: localStorage has old v2; v3 IDB put succeeds, BOTH localStorage marker write AND remove FAIL!
+        // Save MUST fail closed (false) and NOT populate memCache so callers never treat shadowed IDB as success.
+        failIdbPut = false;
+        failIdbDelete = false;
+        failLsSet = true;
+        failLsRemove = true;
+        final eng2 = makeEngine();
+        expect(await eng2.save('eng-mod', '{"version":"3.0.0","body":"SHADOWED_IDB_V3"}'), isFalse);
+        expect(eng2.memCache.containsKey('eng-mod'), isFalse);
+        // Reload remains consistent with v2 in localStorage (no split-brain IDB v3 left behind)
+        final reloaded2 = makeEngine();
+        expect(await reloaded2.load('eng-mod'), contains('NEWER_LS_V2'));
+
+        // Direction 3: localStorage marker write fails, BUT localStorage.remove succeeds -> IDB v3 is authoritative!
+        failLsSet = true;
+        failLsRemove = false;
+        final eng3 = makeEngine();
+        expect(await eng3.save('eng-mod', '{"version":"3.0.0","body":"AUTHORITATIVE_IDB_V3"}'), isTrue);
+        final reloaded3 = makeEngine();
+        expect(await reloaded3.load('eng-mod'), contains('AUTHORITATIVE_IDB_V3'));
+      },
+    );
+
+    test(
+      'public uninstallModule fails closed on prefs persistence failure without deleting disk files, and records recovery journal on web delete failure',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_uninst_fail_');
+        addTearDown(() async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tempDir.path,
+        );
+
+        final manifestBytes = utf8.encode(jsonEncode({
+          'id': 'uninst-fail-app',
+          'name': 'Uninstall Fail App',
+          'version': '1.0.0',
+          'layer': 'secondmod',
+          'format': 'web.BDM',
+          'entry': 'index.html',
+        }));
+        final htmlBytes = utf8.encode('<html><body>UNINST_FAIL</body></html>');
+        final archive = Archive()
+          ..addFile(ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
+          ..addFile(ArchiveFile('index.html', htmlBytes.length, htmlBytes));
+        final bytes = Uint8List.fromList(ZipEncoder().encode(archive));
+
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+        final installed = await manager.installThirdPartyFromBytes(
+          bytes,
+          fileName: 'uninst-fail-app.web.BDM',
+        );
+        final modDir = Directory(installed.localPath!);
+
+        // Case A: tombstone persist fails -> uninstallModule throws & preserves installed state + disk files
+        manager.persistUninstalledOverride = (_, __) async => false;
+        await expectLater(
+          manager.uninstallModule('uninst-fail-app'),
+          throwsA(isA<StateError>()),
+        );
+        expect(manager.getInstalled('uninst-fail-app')?.version, '1.0.0');
+        expect(modDir.existsSync(), isTrue);
+
+        // Case B: installed persist fails -> uninstallModule throws & preserves installed state + disk files
+        manager.persistUninstalledOverride = null;
+        manager.persistInstalledOverride = (_, __) async => false;
+        await expectLater(
+          manager.uninstallModule('uninst-fail-app'),
+          throwsA(isA<StateError>()),
+        );
+        expect(manager.getInstalled('uninst-fail-app')?.version, '1.0.0');
+        expect(modDir.existsSync(), isTrue);
+
+        // Case C: Web uninstall where prefs commit succeeds but webDeleteModulePackage returns false -> recovery required!
+        manager.persistInstalledOverride = null;
+        manager.forceWebInstallPathForTest = true;
+        final webStore = <String, String>{'uninst-fail-app': '{"v":"1.0.0"}'};
+        manager.webDeleteModulePackageOverride = (_) async => false;
+        await expectLater(
+          manager.uninstallModule('uninst-fail-app'),
+          throwsA(
+            isA<BodockModuleRecoveryRequiredException>()
+                .having((e) => e.action, 'action', 'delete_candidate'),
+          ),
+        );
+        expect(manager.isModuleNeedingRecovery('uninst-fail-app'), isTrue);
+
+        // Restart once web delete works -> startup cleans orphan web package & clears journal
+        final restarted = BodockModuleManager()..forceWebInstallPathForTest = true;
+        addTearDown(restarted.dispose);
+        restarted.webDeleteModulePackageOverride = (id) async {
+          webStore.remove(id);
+          return true;
+        };
+        await restarted.loadLocalState();
+        expect(webStore.containsKey('uninst-fail-app'), isFalse);
+        expect(restarted.isModuleNeedingRecovery('uninst-fail-app'), isFalse);
+      },
+    );
+  });
+
 }
