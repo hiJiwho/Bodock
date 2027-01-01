@@ -89,23 +89,28 @@ test('CICD-SPLIT-02: ci-bodock-web.yml runs safely on PR/feature-branch/main pus
     assert.ok(ciActive.includes(requiredCmd), `ci-bodock-web.yml must preserve test command: ${requiredCmd}`);
   }
 
-  // All 10 Bodock web/hosting artifact paths restored
+  // All 10 Bodock web/hosting artifact paths + allowlisted .well-known hidden files + round-trip download verification
   for (const requiredPath of [
-    'ci-dist/bodock-web',
-    'ci-dist/hosting/bodock',
-    'ci-dist/hosting/bdo',
-    'ci-dist/hosting/codock',
-    'ci-dist/hosting/bodock-login',
-    'ci-dist/hosting/bodock-admin',
-    'ci-dist/hosting/bodock-shell',
-    'ci-dist/hosting/bdm',
-    'ci-dist/hosting/clouddock',
-    'ci-dist/hosting/install',
-    'ci-dist/SHA256SUMS.txt',
-    'ci-dist/artifact-manifest.json',
+    '"bodock-web"',
+    '"hosting/bodock"',
+    '"hosting/bdo"',
+    '"hosting/codock"',
+    '"hosting/bodock-login"',
+    '"hosting/bodock-admin"',
+    '"hosting/bodock-shell"',
+    '"hosting/bdm"',
+    '"hosting/clouddock"',
+    '"hosting/install"',
+    'hosting/clouddock/.well-known/assetlinks.json',
+    'hosting/clouddock/.well-known/webauthn',
+    'SHA256SUMS.txt',
+    'artifact-manifest.json',
   ]) {
-    assert.ok(ciActive.includes(requiredPath), `ci-bodock-web.yml must package and upload '${requiredPath}'`);
+    assert.ok(ciActive.includes(requiredPath), `ci-bodock-web.yml must include '${requiredPath}'`);
   }
+  assert.match(ciActive, /path:\s*ci-dist\b/, 'ci-bodock-web.yml must upload single ci-dist root');
+  assert.match(ciActive, /include-hidden-files:\s*true/, 'ci-bodock-web.yml must enable include-hidden-files for allowlisted .well-known files');
+  assert.match(ciActive, /uses:\s*actions\/download-artifact@v4/, 'ci-bodock-web.yml must verify uploaded artifact via download-artifact@v4');
   assert.ok(ciActive.includes('bundleSha256'), 'ci-bodock-web.yml must record bundleSha256');
   assert.ok(ciActive.includes('apiKeyVerified'), 'ci-bodock-web.yml must record apiKeyVerified');
   assert.ok(ciActive.includes('eligibleForLivePromotion'), 'ci-bodock-web.yml must record eligibleForLivePromotion');
@@ -124,7 +129,11 @@ test('CICD-SPLIT-03: ci-codock-web.yml decouples Codock/dist build/test with zer
   assert.match(codockActive, /repository:\s*hiJiwho\/Codock/, 'ci-codock-web.yml must checkout hiJiwho/Codock');
   assert.ok(codockActive.includes('npm install --no-audit --no-fund'), 'ci-codock-web.yml must run npm install --no-audit --no-fund');
   assert.ok(codockActive.includes('npm run build:web'), 'ci-codock-web.yml must run npm run build:web');
-  assert.ok(codockActive.includes('Codock/dist'), 'ci-codock-web.yml must upload Codock/dist artifact');
+  assert.ok(codockActive.includes('ci-codock-dist/Codock/dist'), 'ci-codock-web.yml must stage Codock/dist under ci-codock-dist/Codock/dist');
+  assert.match(codockActive, /find Codock\/dist -type f/, 'ci-codock-web.yml must hash Codock/dist/... paths');
+  assert.match(codockActive, /path:\s*ci-codock-dist\b/, 'ci-codock-web.yml must upload single ci-codock-dist root');
+  assert.match(codockActive, /include-hidden-files:\s*false/, 'ci-codock-web.yml must exclude hidden files from upload');
+  assert.match(codockActive, /uses:\s*actions\/download-artifact@v4/, 'ci-codock-web.yml must verify uploaded Codock artifact via download-artifact@v4');
   assert.doesNotMatch(codockActive, /secrets\./, 'ci-codock-web.yml must not reference any repository secrets');
   assert.doesNotMatch(codockActive, /firebase-tools|firebase\s+deploy|firebase\s+hosting:/i, 'ci-codock-web.yml must never run Firebase deploy commands');
   assert.doesNotMatch(codockActive, /jiwhosboardest|wrangler/i, 'ci-codock-web.yml must not reference jiwhosboardest or Cloudflare Workers');
@@ -195,9 +204,9 @@ test('CICD-SPLIT-05: API key verification & manifest generation fail closed on m
     ciRaw,
     'Generate Immutable Artifact Digest & Provenance Manifest',
   );
-  const pyMatch = manifestStep.match(/python3 - <<'PY'\n([\s\S]*?)\nPY/);
-  assert.ok(pyMatch, 'Manifest step must contain embedded Python generator');
-  const manifestPy = pyMatch[1];
+  const pyBlocks = [...manifestStep.matchAll(/python3 - <<'PY'\n([\s\S]*?)\nPY/g)].map((m) => m[1]);
+  const manifestPy = pyBlocks.find((b) => b.includes('eligibleForLivePromotion'));
+  assert.ok(manifestPy, 'Manifest step must contain embedded Python manifest generator');
 
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bodock-cicd-guard-'));
   try {
@@ -320,6 +329,98 @@ test('CICD-SPLIT-05: API key verification & manifest generation fail closed on m
     assert.equal(mainOkManifest.status, 0);
     assert.equal(mainOkManifest.manifest.apiKeyVerified, true);
     assert.equal(mainOkManifest.manifest.eligibleForLivePromotion, true);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CICD-SPLIT-06: Artifact staging, hidden-file allowlist, Codock/dist layout, and sha256sum round-trip detect missing/tampered/unexpected hidden files', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bodock-artifact-rt-'));
+  try {
+    // 1. Bodock artifact staging & round-trip with real .well-known hidden files
+    const bodockDist = path.join(tmpRoot, 'ci-dist');
+    fs.mkdirSync(path.join(bodockDist, 'bodock-web'), { recursive: true });
+    fs.writeFileSync(path.join(bodockDist, 'bodock-web/main.dart.js'), 'console.log("ok");');
+    fs.mkdirSync(path.join(bodockDist, 'hosting/clouddock/.well-known'), { recursive: true });
+    fs.copyFileSync(
+      path.join(REPO_ROOT, 'hosting/clouddock/.well-known/assetlinks.json'),
+      path.join(bodockDist, 'hosting/clouddock/.well-known/assetlinks.json'),
+    );
+    fs.copyFileSync(
+      path.join(REPO_ROOT, 'hosting/clouddock/.well-known/webauthn'),
+      path.join(bodockDist, 'hosting/clouddock/.well-known/webauthn'),
+    );
+
+    const hashBodock = spawnSync(
+      'bash',
+      [
+        '-c',
+        'set -euo pipefail; cd "$T"; LC_ALL=C find bodock-web hosting -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS.txt; sha256sum -c SHA256SUMS.txt >/dev/null',
+      ],
+      { env: { ...process.env, T: bodockDist }, encoding: 'utf8' },
+    );
+    assert.equal(hashBodock.status, 0, `Bodock initial sha256sum failed: ${hashBodock.stderr}`);
+    const sumsText = fs.readFileSync(path.join(bodockDist, 'SHA256SUMS.txt'), 'utf8');
+    assert.ok(sumsText.includes('hosting/clouddock/.well-known/assetlinks.json'));
+    assert.ok(sumsText.includes('hosting/clouddock/.well-known/webauthn'));
+
+    // Simulate upload-artifact@v4 with include-hidden-files: false (dropping .well-known/webauthn) -> MUST FAIL sha256sum -c
+    const bodockMissingHidden = path.join(tmpRoot, 'dl-missing-hidden');
+    fs.cpSync(bodockDist, bodockMissingHidden, { recursive: true });
+    fs.rmSync(path.join(bodockMissingHidden, 'hosting/clouddock/.well-known/webauthn'));
+    const failMissing = spawnSync('bash', ['-c', 'cd "$T" && sha256sum -c SHA256SUMS.txt'], {
+      env: { ...process.env, T: bodockMissingHidden },
+      encoding: 'utf8',
+    });
+    assert.notEqual(failMissing.status, 0, 'Dropping hidden .well-known file must fail sha256sum -c');
+
+    // Simulate 1-byte tamper -> MUST FAIL sha256sum -c
+    const bodockTampered = path.join(tmpRoot, 'dl-tampered');
+    fs.cpSync(bodockDist, bodockTampered, { recursive: true });
+    fs.appendFileSync(path.join(bodockTampered, 'bodock-web/main.dart.js'), ' ');
+    const failTamper = spawnSync('bash', ['-c', 'cd "$T" && sha256sum -c SHA256SUMS.txt'], {
+      env: { ...process.env, T: bodockTampered },
+      encoding: 'utf8',
+    });
+    assert.notEqual(failTamper.status, 0, 'Tampering 1 byte in artifact must fail sha256sum -c');
+
+    // Simulate unexpected hidden file (.env) -> hidden-file allowlist check from ci-bodock-web.yml MUST FAIL
+    const ciRaw = fs.readFileSync(CI_BODOCK_PATH, 'utf8');
+    const allowlistPy = ciRaw.match(/allowed_hidden = \{[\s\S]*?print\(f"Verified hidden-file allowlist[^"]*"\)/);
+    assert.ok(allowlistPy, 'ci-bodock-web.yml must contain hidden-file allowlist Python guard');
+    const bodockLeak = path.join(tmpRoot, 'leak-check');
+    fs.cpSync(bodockDist, path.join(bodockLeak, 'ci-dist'), { recursive: true });
+    fs.writeFileSync(path.join(bodockLeak, 'ci-dist/bodock-web/.env'), 'SECRET=1');
+    const failLeak = spawnSync(
+      'python3',
+      ['-c', `import sys\nfrom pathlib import Path\nroot = Path("ci-dist")\n${allowlistPy[0]}`],
+      { cwd: bodockLeak, encoding: 'utf8' },
+    );
+    assert.notEqual(failLeak.status, 0, 'Unexpected hidden file (.env) must be rejected by hidden-file allowlist');
+
+    // 2. Codock artifact layout consistency (Codock/dist/... matches SHA256SUMS.txt after download)
+    const codockDist = path.join(tmpRoot, 'ci-codock-dist');
+    fs.mkdirSync(path.join(codockDist, 'Codock/dist'), { recursive: true });
+    fs.writeFileSync(path.join(codockDist, 'Codock/dist/index.html'), '<!doctype html><title>Codock</title>');
+    const hashCodock = spawnSync(
+      'bash',
+      [
+        '-c',
+        'set -euo pipefail; cd "$T"; LC_ALL=C find Codock/dist -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS.txt; sha256sum -c SHA256SUMS.txt >/dev/null',
+      ],
+      { env: { ...process.env, T: codockDist }, encoding: 'utf8' },
+    );
+    assert.equal(hashCodock.status, 0, `Codock sha256sum failed: ${hashCodock.stderr}`);
+    const codockSums = fs.readFileSync(path.join(codockDist, 'SHA256SUMS.txt'), 'utf8');
+    assert.match(codockSums, /Codock\/dist\/index\.html/, 'Codock SHA256SUMS must use Codock/dist/... relative paths');
+
+    // Tamper Codock/dist/index.html -> MUST FAIL sha256sum -c
+    fs.appendFileSync(path.join(codockDist, 'Codock/dist/index.html'), '<!--x-->');
+    const failCodockTamper = spawnSync('bash', ['-c', 'cd "$T" && sha256sum -c SHA256SUMS.txt'], {
+      env: { ...process.env, T: codockDist },
+      encoding: 'utf8',
+    });
+    assert.notEqual(failCodockTamper.status, 0, 'Tampering Codock/dist must fail sha256sum -c');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

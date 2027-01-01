@@ -6,13 +6,17 @@ name: CI - Bodock Web Build & Verification
 #   and from Firebase Hosting CD deployment (handled separately by fail-closed cd-bodock-hosting.yml).
 # - ZERO deployment secrets (FIREBASE_SERVICE_ACCOUNT_*), ZERO firebase-tools execution,
 #   ZERO jiwhosboardest references, and ZERO Cloudflare Workers usage.
-# - Runs safely on pull_request (to main), feature branch push, and main push.
-#   BODOCK_FIREBASE_API_KEY is strictly gated to trusted `push` on `refs/heads/main` and NEVER exposed
-#   to pull_request or feature branch runs.
+# - Runs on pull_request (to main), feature branch push, and main push.
+#   BODOCK_FIREBASE_API_KEY is gated in this YAML to `push && refs/heads/main`.
+#   NOTE: A YAML expression alone is a workflow hygiene guard, NOT an independent security
+#   boundary against a same-repo branch author who has write permission to modify workflow YAML;
+#   real secret isolation requires GitHub Environment/branch protection or fork PR isolation.
 # - Fail-closed API key verification: on refs/heads/main push, missing or unembedded API key FAILS
 #   the workflow and NEVER marks `eligibleForLivePromotion: true`.
-# - Packages ALL Bodock web/hosting artifact paths (Bodock Flutter Web + all 9 hosting/* directories)
-#   with deterministic SHA256SUMS.txt + artifact-manifest.json bound to GITHUB_SHA and GITHUB_RUN_ID.
+# - Packages ALL 10 Bodock web/hosting artifact paths into a single `ci-dist` root with strict
+#   hidden-file allowlisting (ONLY `hosting/clouddock/.well-known/assetlinks.json` and
+#   `hosting/clouddock/.well-known/webauthn`), deterministic `SHA256SUMS.txt` + `artifact-manifest.json`,
+#   and post-upload `download-artifact` + `sha256sum -c` round-trip verification.
 
 on:
   pull_request:
@@ -68,8 +72,8 @@ jobs:
       - name: Build Bo-dock Web (static bundle verification only; zero deploy)
         working-directory: apps/bodock_class
         env:
-          # Prevent untrusted pull_request and feature-branch push runs from accessing any repository secret.
-          # Only trusted push runs on refs/heads/main bind the public client Web API key.
+          # Hygiene guard: unmodified PR and feature-branch runs do not bind the web API key.
+          # (Not an independent security boundary against a writer who edits this YAML.)
           BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}
         run: |
           flutter pub get
@@ -132,6 +136,8 @@ jobs:
           rm -rf ci-dist
           mkdir -p ci-dist/bodock-web ci-dist/hosting
           cp -R apps/bodock_class/build/web/. ci-dist/bodock-web/
+          # Remove Flutter internal build metadata dotfile so only allowlisted public hidden files remain.
+          rm -f ci-dist/bodock-web/.last_build_id
           HOSTING_DIRS=(
             bodock
             bdo
@@ -151,11 +157,39 @@ jobs:
             mkdir -p "ci-dist/hosting/${dir}"
             cp -R "hosting/${dir}/." "ci-dist/hosting/${dir}/"
           done
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+
+          root = Path("ci-dist")
+          allowed_hidden = {
+              "hosting/clouddock/.well-known/assetlinks.json",
+              "hosting/clouddock/.well-known/webauthn",
+          }
+          found_hidden = set()
+          for p in root.rglob("*"):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(root).as_posix()
+              if any(part.startswith(".") for part in rel.split("/")):
+                  found_hidden.add(rel)
+
+          unexpected = sorted(found_hidden - allowed_hidden)
+          missing = sorted(allowed_hidden - found_hidden)
+          if unexpected:
+              print(f"::error::Unexpected hidden file(s) in ci-dist: {unexpected}", file=sys.stderr)
+              sys.exit(1)
+          if missing:
+              print(f"::error::Missing required public hidden file(s) in ci-dist: {missing}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified hidden-file allowlist in ci-dist: {sorted(found_hidden)}")
+          PY
           (
             cd ci-dist
             LC_ALL=C find bodock-web hosting -type f -print0 \
               | LC_ALL=C sort -z \
               | xargs -0 sha256sum > SHA256SUMS.txt
+            test -s SHA256SUMS.txt
             sha256sum -c SHA256SUMS.txt >/dev/null
           )
           python3 - <<'PY'
@@ -205,6 +239,10 @@ jobs:
                   "hosting/clouddock",
                   "hosting/install",
               ],
+              "allowedHiddenFiles": [
+                  "hosting/clouddock/.well-known/assetlinks.json",
+                  "hosting/clouddock/.well-known/webauthn",
+              ],
               "bundleSha256": bundle_sha256,
               "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
           }
@@ -222,17 +260,70 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bodock-web-ci-artifact
-          path: |
-            ci-dist/bodock-web
-            ci-dist/hosting/bodock
-            ci-dist/hosting/bdo
-            ci-dist/hosting/codock
-            ci-dist/hosting/bodock-login
-            ci-dist/hosting/bodock-admin
-            ci-dist/hosting/bodock-shell
-            ci-dist/hosting/bdm
-            ci-dist/hosting/clouddock
-            ci-dist/hosting/install
-            ci-dist/SHA256SUMS.txt
-            ci-dist/artifact-manifest.json
+          path: ci-dist
+          include-hidden-files: true
           retention-days: 14
+
+      - name: Download Bodock Web CI Artifact for Round-Trip Integrity Verification
+        uses: actions/download-artifact@v4
+        with:
+          name: bodock-web-ci-artifact
+          path: ci-verify-download
+
+      - name: Verify Uploaded Bodock Artifact Layout, Hidden Files & SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd ci-verify-download
+          test -f SHA256SUMS.txt
+          test -f artifact-manifest.json
+          test -f hosting/clouddock/.well-known/assetlinks.json
+          test -f hosting/clouddock/.well-known/webauthn
+          sha256sum -c SHA256SUMS.txt >/dev/null
+          python3 - <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          root = Path(".")
+          manifest = json.loads((root / "artifact-manifest.json").read_text(encoding="utf-8"))
+          sums_bytes = (root / "SHA256SUMS.txt").read_bytes()
+          actual_bundle_sha = hashlib.sha256(sums_bytes).hexdigest()
+          if actual_bundle_sha != manifest["bundleSha256"]:
+              print("::error::Downloaded SHA256SUMS.txt digest mismatch with artifact-manifest.json", file=sys.stderr)
+              sys.exit(1)
+
+          for rel_dir in manifest["includedPaths"]:
+              d = root / rel_dir
+              if not d.is_dir() or not any(p.is_file() for p in d.rglob("*")):
+                  print(f"::error::Missing or empty includedPath in downloaded artifact: {rel_dir}", file=sys.stderr)
+                  sys.exit(1)
+
+          hashed_files = {
+              line.split("  ", 1)[1]
+              for line in sums_bytes.decode("utf-8").splitlines()
+              if line.strip()
+          }
+          actual_files = {
+              p.relative_to(root).as_posix()
+              for p in root.rglob("*")
+              if p.is_file() and p.name not in {"SHA256SUMS.txt", "artifact-manifest.json"}
+          }
+          if hashed_files != actual_files:
+              print(
+                  f"::error::Downloaded artifact file set mismatch. missing={sorted(hashed_files - actual_files)} extra={sorted(actual_files - hashed_files)}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          allowed_hidden = set(manifest["allowedHiddenFiles"])
+          actual_hidden = {
+              f for f in actual_files if any(part.startswith(".") for part in f.split("/"))
+          }
+          if actual_hidden != allowed_hidden:
+              print(
+                  f"::error::Downloaded hidden file set mismatch. actual={sorted(actual_hidden)} allowed={sorted(allowed_hidden)}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          print(f"Round-trip verified {len(actual_files)} files (including {len(actual_hidden)} allowlisted .well-known files).")
+          PY

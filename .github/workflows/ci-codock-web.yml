@@ -1,12 +1,16 @@
 name: CI - Codock Web Build & Verification (Decoupled)
 
-# Dedicated Codock Web CI workflow (PR #383 blocker #3 & #4):
+# Dedicated Codock Web CI workflow (PR #383 blocker #3 & #4 + artifact layout fix):
 # - Decouples hiJiwho/Codock checkout, npm install, build:web, and Codock/dist
 #   artifact packaging from Bodock Web CI (`ci-bodock-web.yml`) and from
 #   Bodock Hosting CD (`cd-bodock-hosting.yml`).
 # - Strictly read-only CI (`permissions: contents: read`, `persist-credentials: false`).
 # - ZERO secrets of any kind, ZERO firebase-tools execution, ZERO jiwhosboardest
 #   references, and ZERO Cloudflare Workers usage.
+# - Stages `ci-codock-dist/Codock/dist` so `SHA256SUMS.txt` (`Codock/dist/...`),
+#   `artifact-manifest.json` (`includedPaths: ["Codock/dist"]`), and the uploaded
+#   artifact layout (`path: ci-codock-dist`) match 1:1 and pass post-upload
+#   `download-artifact` + `sha256sum -c SHA256SUMS.txt` verification.
 
 on:
   pull_request:
@@ -56,13 +60,27 @@ jobs:
             exit 1
           fi
           rm -rf ci-codock-dist
-          mkdir -p ci-codock-dist/dist
-          cp -R Codock/dist/. ci-codock-dist/dist/
+          mkdir -p ci-codock-dist/Codock/dist
+          cp -R Codock/dist/. ci-codock-dist/Codock/dist/
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+
+          root = Path("ci-codock-dist")
+          hidden = sorted(
+              p.relative_to(root).as_posix()
+              for p in root.rglob("*")
+              if p.is_file() and any(part.startswith(".") for part in p.relative_to(root).as_posix().split("/"))
+          )
+          if hidden:
+              print(f"::error::Unexpected hidden file(s) in ci-codock-dist: {hidden}", file=sys.stderr)
+              sys.exit(1)
+          PY
           CODOCK_COMMIT_SHA="$(git -C Codock rev-parse HEAD)"
           export CODOCK_COMMIT_SHA
           (
             cd ci-codock-dist
-            LC_ALL=C find dist -type f -print0 \
+            LC_ALL=C find Codock/dist -type f -print0 \
               | LC_ALL=C sort -z \
               | xargs -0 sha256sum > SHA256SUMS.txt
             test -s SHA256SUMS.txt
@@ -97,8 +115,56 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: codock-web-ci-artifact
-          path: |
-            Codock/dist
-            ci-codock-dist/SHA256SUMS.txt
-            ci-codock-dist/artifact-manifest.json
+          path: ci-codock-dist
+          include-hidden-files: false
           retention-days: 14
+
+      - name: Download Codock Web CI Artifact for Round-Trip Integrity Verification
+        uses: actions/download-artifact@v4
+        with:
+          name: codock-web-ci-artifact
+          path: ci-codock-verify-download
+
+      - name: Verify Uploaded Codock Artifact Layout & SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd ci-codock-verify-download
+          test -f SHA256SUMS.txt
+          test -f artifact-manifest.json
+          test -d Codock/dist
+          sha256sum -c SHA256SUMS.txt >/dev/null
+          python3 - <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          root = Path(".")
+          manifest = json.loads((root / "artifact-manifest.json").read_text(encoding="utf-8"))
+          sums_bytes = (root / "SHA256SUMS.txt").read_bytes()
+          actual_bundle_sha = hashlib.sha256(sums_bytes).hexdigest()
+          if actual_bundle_sha != manifest["bundleSha256"]:
+              print("::error::Downloaded Codock SHA256SUMS.txt digest mismatch with artifact-manifest.json", file=sys.stderr)
+              sys.exit(1)
+
+          hashed_files = {
+              line.split("  ", 1)[1]
+              for line in sums_bytes.decode("utf-8").splitlines()
+              if line.strip()
+          }
+          if not hashed_files or not all(f.startswith("Codock/dist/") for f in hashed_files):
+              print("::error::Codock SHA256SUMS.txt entries must all be under Codock/dist/", file=sys.stderr)
+              sys.exit(1)
+
+          actual_files = {
+              p.relative_to(root).as_posix()
+              for p in root.rglob("*")
+              if p.is_file() and p.name not in {"SHA256SUMS.txt", "artifact-manifest.json"}
+          }
+          if hashed_files != actual_files:
+              print(
+                  f"::error::Downloaded Codock artifact file set mismatch. missing={sorted(hashed_files - actual_files)} extra={sorted(actual_files - hashed_files)}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          print(f"Round-trip verified {len(actual_files)} Codock/dist files.")
+          PY
