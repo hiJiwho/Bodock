@@ -1,0 +1,151 @@
+name: CI - Bodock Web Build & Verification
+
+# Split CI workflow (Pickle seq 33 draft):
+# - Runs ONLY Bodock web unit tests, static security/hosting/CSP audits, and Flutter Web build verification.
+# - Completely decoupled from hiJiwho/Codock checkout/build and from Firebase Hosting CD deployment.
+# - ZERO deployment secrets (FIREBASE_SERVICE_ACCOUNT_*), ZERO firebase-tools execution,
+#   ZERO jiwhosboardest references, and ZERO Cloudflare Workers usage.
+# - Produces a deterministic artifact + SHA256SUMS.txt + artifact-manifest.json bound to
+#   GITHUB_SHA and GITHUB_RUN_ID so future CD (cd-bodock-hosting.yml) can verify provenance
+#   and reuse the exact same artifact without rebuilding.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-bodock-web-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  ci-bodock-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Bodock
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test Firebase Functions (local unit suite, zero network/deploy)
+        working-directory: functions
+        run: |
+          test -f test/bdm_cloud.test.mjs
+          node --test test/*.test.mjs
+
+      - name: Test Cross-Subdomain SSO Bridge, Landing Pages, Hosting/CSP & CI/CD Split Guards
+        run: |
+          node --test tools/sso_tests/test_sso_bridge.mjs
+          node --test tools/landing_tests/test_landing_pages.mjs
+          node --test tools/installer_tests/test_round29_sdk_and_hosting.mjs
+          node --test tools/installer_tests/test_round30_csp_and_regressions.mjs
+          node --test tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs
+          node --test tools/installer_tests/test_round32_deep_audit.mjs
+          node --test tools/installer_tests/test_cicd_split_guard.mjs
+
+      - name: Build Bo-dock Web (static bundle verification only; zero deploy)
+        working-directory: apps/bodock_class
+        env:
+          # Prevent untrusted pull_request runs from accessing any repository secret.
+          # Only trusted push runs on refs/heads/main bind the public client Web API key.
+          BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}
+        run: |
+          flutter pub get
+          flutter build web --release --no-tree-shake-icons --no-wasm-dry-run --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
+          grep -q "login\.bodock\.753210\.xyz" build/web/main.dart.js
+          ! grep -q "bodock-login\.web\.app" build/web/main.dart.js
+          grep -q "NotoSansKR-Regular\.otf" build/web/assets/FontManifest.json
+          grep -q '"family":"Roboto"' build/web/assets/FontManifest.json
+          grep -q "SEOLEIMcool\.ttf" build/web/assets/FontManifest.json
+          grep -q "fontFallbackBaseUrl" build/web/flutter_bootstrap.js
+          test -s build/web/assets/assets/fonts/NotoSansKR-Regular.otf
+          test -s build/web/assets/packages/bodock_kernel/assets/fonts/NotoSansKR-Regular.otf
+
+      - name: Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle (main push only)
+        working-directory: apps/bodock_class
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" != "push" || "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "Non-main-push CI run (${GITHUB_EVENT_NAME} / ${GITHUB_REF}); skipping secret bundle check."
+            exit 0
+          fi
+          if [[ -z "${BODOCK_FIREBASE_API_KEY:-}" ]]; then
+            echo "::warning title=API Key Secret Missing::BODOCK_FIREBASE_API_KEY secret is not set; skipping bundle verification."
+            exit 0
+          fi
+          if [[ ! -f build/web/main.dart.js ]]; then
+            echo "::error::Expected build/web/main.dart.js not found."
+            exit 1
+          fi
+          if ! printf '%s' "${BODOCK_FIREBASE_API_KEY}" | grep -Fqf - build/web/main.dart.js; then
+            echo "::error::BODOCK_FIREBASE_API_KEY was not embedded in build/web/main.dart.js."
+            exit 1
+          fi
+          echo "Verified BODOCK_FIREBASE_API_KEY is embedded in build/web/main.dart.js."
+
+      - name: Generate Immutable Artifact Digest & Provenance Manifest
+        run: |
+          mkdir -p ci-dist/bodock-web ci-dist/hosting-bodock
+          cp -R apps/bodock_class/build/web/. ci-dist/bodock-web/
+          cp -R hosting/bodock/. ci-dist/hosting-bodock/
+          (
+            cd ci-dist
+            LC_ALL=C find bodock-web hosting-bodock -type f -print0 \
+              | LC_ALL=C sort -z \
+              | xargs -0 sha256sum > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt >/dev/null
+          )
+          python3 - <<'PY'
+          import datetime, hashlib, json, os
+          from pathlib import Path
+
+          sums_path = Path("ci-dist/SHA256SUMS.txt")
+          bundle_sha256 = hashlib.sha256(sums_path.read_bytes()).hexdigest()
+          manifest = {
+              "workflow": "ci-bodock-web.yml",
+              "runId": os.environ.get("GITHUB_RUN_ID", ""),
+              "runAttempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+              "commitSha": os.environ.get("GITHUB_SHA", ""),
+              "ref": os.environ.get("GITHUB_REF", ""),
+              "eventName": os.environ.get("GITHUB_EVENT_NAME", ""),
+              "eligibleForLivePromotion": (
+                  os.environ.get("GITHUB_EVENT_NAME") == "push"
+                  and os.environ.get("GITHUB_REF") == "refs/heads/main"
+              ),
+              "bundleSha256": bundle_sha256,
+              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          }
+          Path("ci-dist/artifact-manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          print(f"CI Artifact bundleSha256={bundle_sha256}")
+          PY
+
+      - name: Upload Bodock Web CI Artifact (Read-Only Build Output)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodock-web-ci-artifact
+          path: |
+            ci-dist/bodock-web
+            ci-dist/hosting-bodock
+            ci-dist/SHA256SUMS.txt
+            ci-dist/artifact-manifest.json
+          retention-days: 14

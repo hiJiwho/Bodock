@@ -48,13 +48,13 @@ function getCsp(lines) {
   return line ? line.slice('Content-Security-Policy:'.length).trim() : '';
 }
 
-test('BDK-R31-01: deploy-web.yml and functions/package.json run full Functions + Hosting/CSP suites', () => {
-  const deployYml = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/deploy-web.yml'), 'utf8');
-  assert.match(deployYml, /node --test test\/\*\.test\.mjs/, 'deploy-web.yml must run all functions/test/*.test.mjs');
-  assert.ok(deployYml.includes('tools/installer_tests/test_round29_sdk_and_hosting.mjs'));
-  assert.ok(deployYml.includes('tools/installer_tests/test_round30_csp_and_regressions.mjs'));
-  assert.ok(deployYml.includes('tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs'));
-  assert.ok(deployYml.includes("'tools/installer_tests/**'"));
+test('BDK-R31-01: ci-bodock-web.yml and functions/package.json run full Functions + Hosting/CSP suites', () => {
+  const ciWebYml = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/ci-bodock-web.yml'), 'utf8');
+  assert.match(ciWebYml, /node --test test\/\*\.test\.mjs/, 'ci-bodock-web.yml must run all functions/test/*.test.mjs');
+  assert.ok(ciWebYml.includes('tools/installer_tests/test_round29_sdk_and_hosting.mjs'));
+  assert.ok(ciWebYml.includes('tools/installer_tests/test_round30_csp_and_regressions.mjs'));
+  assert.ok(ciWebYml.includes('tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs'));
+  assert.ok(ciWebYml.includes('tools/installer_tests/test_cicd_split_guard.mjs'));
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'functions/package.json'), 'utf8'));
   assert.ok(pkg.scripts.test.includes('test/round29_cloud_auth.test.mjs'));

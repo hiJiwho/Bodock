@@ -71,7 +71,7 @@ void main() {
       final fnSrc = File('${root.path}/functions/src/bdm_cloud.js').readAsStringSync();
       final firebaseJson = File('${root.path}/firebase.json').readAsStringSync();
       final deployWorkflow =
-          File('${root.path}/.github/workflows/deploy-web.yml').readAsStringSync();
+          File('${root.path}/.github/workflows/ci-bodock-web.yml').readAsStringSync();
 
       expect(fnSrc, contains('/api/bdm-cloud/files'));
       expect(fnSrc, contains('/api/bdm-cloud/tbp-links'));

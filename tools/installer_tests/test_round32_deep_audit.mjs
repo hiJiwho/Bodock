@@ -120,7 +120,7 @@ test('BDK-R32-10: CLI id validation, SDK mirror parity, HTML escaping, and insta
   assert.match(installSh, /"sha256": payload\.get\("sha256"\)/);
   assert.match(installSh, /if staging_app\.is_symlink\(\):\s+staging_app\.unlink\(\)/);
 
-  // deploy-web.yml has timeout-minutes on deploy-firebase
-  const deployYml = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/deploy-web.yml'), 'utf8');
-  assert.match(deployYml, /deploy-firebase:\n\s+runs-on: ubuntu-latest\n\s+timeout-minutes: 30/);
+  // ci-bodock-web.yml has timeout-minutes on ci-bodock-web
+  const ciWebYml = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/ci-bodock-web.yml'), 'utf8');
+  assert.match(ciWebYml, /ci-bodock-web:\n\s+runs-on: ubuntu-latest\n\s+timeout-minutes: 30/);
 });

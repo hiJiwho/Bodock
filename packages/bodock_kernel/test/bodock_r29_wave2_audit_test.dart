@@ -162,10 +162,14 @@ void main() {
       expect(firestore, contains("request.auth.token.get('email_verified', false) == true"));
       expect(firestore, contains('request.resource.data.keys().size() <= 16'));
 
-      final deployYml =
-          File('$root/.github/workflows/deploy-web.yml').readAsStringSync();
-      expect(deployYml, contains('persist-credentials: false'));
-      expect(deployYml, contains('mktemp'));
+      final ciWebYml =
+          File('$root/.github/workflows/ci-bodock-web.yml').readAsStringSync();
+      final ciWebActive = ciWebYml
+          .split(RegExp(r'\r?\n'))
+          .where((l) => !RegExp(r'^\s*#').hasMatch(l))
+          .join('\n');
+      expect(ciWebActive, contains('persist-credentials: false'));
+      expect(ciWebActive, isNot(contains('FIREBASE_SERVICE_ACCOUNT')));
 
       final docTools = File(
         '$root/packages/bodock_kernel/lib/src/services/document_tools_service.dart',
