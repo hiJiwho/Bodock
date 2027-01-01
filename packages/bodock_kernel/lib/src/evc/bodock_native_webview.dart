@@ -6,16 +6,174 @@ import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel, MissingPluginException;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 
 import '../models/bodock_module.dart';
 import '../ui/bodock_tbp_close_diag_stub.dart'
     if (dart.library.io) '../ui/bodock_tbp_close_diag_io.dart';
+import 'bodock_cef_webview_windows.dart';
 import 'bodock_local_html_host.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_windows/webview_windows.dart' as ww;
 
+export 'bodock_cef_webview_windows.dart';
 export 'bodock_local_html_host.dart';
+
+/// Compile-time flag enabling the embedded Windows CEF WebView backend first,
+/// with automatic fallback to `webview_windows` (Edge WebView2) when the CEF
+/// native channel is unavailable or fails to initialize.
+const bool kBodockEnableCef = bool.fromEnvironment(
+  'BODOCK_ENABLE_CEF',
+  defaultValue: false,
+);
+
+/// Windows native WebView backend candidates.
+enum BodockWindowsWebViewBackend {
+  cef,
+  webView2,
+}
+
+/// Required runtime artifacts that must live beside the Windows runner
+/// executable when built with `BODOCK_ENABLE_CEF=ON`.
+const List<String> kBodockCefRequiredRuntimeFiles = <String>[
+  'libcef.dll',
+  'chrome_elf.dll',
+  'icudtl.dat',
+  'bodock_cef_helper.exe',
+  'locales/*.pak',
+];
+
+/// Returns the ordered Windows WebView backends to attempt.
+/// When [cefEnabled] is true, CEF is preferred and WebView2 serves as fallback.
+List<BodockWindowsWebViewBackend> resolveWindowsWebViewBackendOrder({
+  bool cefEnabled = kBodockEnableCef,
+}) {
+  if (cefEnabled) {
+    return const <BodockWindowsWebViewBackend>[
+      BodockWindowsWebViewBackend.cef,
+      BodockWindowsWebViewBackend.webView2,
+    ];
+  }
+  return const <BodockWindowsWebViewBackend>[
+    BodockWindowsWebViewBackend.webView2,
+  ];
+}
+
+/// Extracts known missing CEF runtime file names from a native/Dart error string.
+List<String> detectMissingBodockCefFiles(String rawError) {
+  final lower = rawError.toLowerCase();
+  final missing = <String>[];
+  if (lower.contains('libcef.dll')) missing.add('libcef.dll');
+  if (lower.contains('chrome_elf.dll')) missing.add('chrome_elf.dll');
+  if (lower.contains('icudtl.dat')) missing.add('icudtl.dat');
+  if (lower.contains('bodock_cef_helper.exe')) {
+    missing.add('bodock_cef_helper.exe');
+  }
+  if (lower.contains('locales') ||
+      lower.contains('ko.pak') ||
+      lower.contains('en-us.pak')) {
+    missing.add('locales/*.pak');
+  }
+  if (lower.contains('v8_context_snapshot.bin')) {
+    missing.add('v8_context_snapshot.bin');
+  }
+  if (lower.contains('snapshot_blob.bin')) {
+    missing.add('snapshot_blob.bin');
+  }
+  if (lower.contains('cef.pak') || lower.contains('resources.pak')) {
+    missing.add('resources.pak');
+  }
+  return missing;
+}
+
+bool _looksLikeMissingWebView2Error(String rawLower) {
+  return rawLower.contains('webview2') ||
+      rawLower.contains('environment_creation_failed') ||
+      rawLower.contains('webview2loader') ||
+      rawLower.contains('0x80070002') ||
+      rawLower.contains('error_file_not_found') ||
+      rawLower.contains('edge runtime');
+}
+
+/// Normalizes Windows CEF and WebView2 initialization/load failures into
+/// actionable Korean diagnostic messages compatible with [BodockNativeWebView]
+/// `onError` and the built-in error card.
+String formatBodockWindowsWebViewError(
+  Object? error, {
+  BodockWindowsWebViewBackend? backend,
+  Object? fallbackError,
+}) {
+  final primaryRaw = error?.toString() ?? '';
+  final fallbackRaw = fallbackError?.toString() ?? '';
+  final combinedRaw =
+      fallbackRaw.isEmpty ? primaryRaw : '$primaryRaw\n$fallbackRaw';
+  final primaryLower = primaryRaw.toLowerCase();
+  final fallbackLower = fallbackRaw.toLowerCase();
+  final combinedLower = combinedRaw.toLowerCase();
+
+  final missingCefFiles = detectMissingBodockCefFiles(combinedRaw);
+  final isCefMissingPlugin = error is MissingPluginException ||
+      primaryLower.contains('missingpluginexception') ||
+      primaryLower.contains('no implementation found');
+  final isCefInitFailure = backend == BodockWindowsWebViewBackend.cef ||
+      primaryLower.contains('cef_init_failed') ||
+      primaryLower.contains('cef_browser_create_failed') ||
+      primaryLower.contains('cef_texture_failed') ||
+      missingCefFiles.isNotEmpty;
+  final isWebView2Missing = _looksLikeMissingWebView2Error(combinedLower) ||
+      (fallbackError != null &&
+          _looksLikeMissingWebView2Error(fallbackLower));
+
+  if (fallbackError != null) {
+    final cefHint = missingCefFiles.isNotEmpty
+        ? 'CEF 누락 파일(${missingCefFiles.join(', ')})'
+        : (isCefMissingPlugin
+            ? 'CEF 플러그인 미등록(BODOCK_ENABLE_CEF 미포함 빌드)'
+            : 'CEF 초기화 실패');
+    final wv2Hint = isWebView2Missing
+        ? 'Microsoft Edge WebView2 런타임 미설치'
+        : 'WebView2 폴백 실패';
+    return '내장 브라우저(CEF)와 WebView2를 모두 시작하지 못했습니다 '
+        '($cefHint / $wv2Hint). '
+        '해결 방법: 보독 Windows 배포 ZIP 전체를 다시 압축 해제(필수: '
+        '${kBodockCefRequiredRuntimeFiles.join(', ')})하거나 '
+        'Microsoft Edge WebView2 런타임을 설치해 주세요.';
+  }
+
+  if (missingCefFiles.isNotEmpty) {
+    return '내장 CEF 브라우저 필수 파일이 누락되었습니다: '
+        '${missingCefFiles.join(', ')}. '
+        '해결 방법: 설치 폴더에 CEF 런타임 파일이 모두 포함되어 있는지 확인하고 '
+        '보독 Windows 배포본을 다시 설치하거나 압축을 완전히 해제해 주세요.';
+  }
+
+  if (backend == BodockWindowsWebViewBackend.cef && isCefMissingPlugin) {
+    return '현재 Windows 실행 파일에 내장 CEF 플러그인이 등록되어 있지 않습니다 '
+        '(BODOCK_ENABLE_CEF 미활성 빌드). '
+        '해결 방법: CEF 포함 배포본을 사용하거나 Edge WebView2 런타임을 설치해 주세요.';
+  }
+
+  if (isCefInitFailure) {
+    return '내장 CEF 브라우저를 초기화하지 못했습니다. '
+        '실행 폴더에 ${kBodockCefRequiredRuntimeFiles.join(', ')} 파일이 '
+        '모두 있는지 확인하고 보독 앱을 재설치해 주세요.';
+  }
+
+  if (backend == BodockWindowsWebViewBackend.webView2 || isWebView2Missing) {
+    if (isWebView2Missing) {
+      return 'Microsoft Edge WebView2 런타임이 설치되어 있지 않거나 손상되었습니다. '
+          '해결 방법: Microsoft Edge WebView2 Runtime(Evergreen)을 설치하거나 '
+          'CEF 내장(BODOCK_ENABLE_CEF) 보독 배포본을 사용해 주세요.';
+    }
+  }
+
+  final sanitized = BodockErrorSanitizer.sanitize(error ?? '알 수 없는 오류');
+  if (sanitized.isEmpty) {
+    return '웹 페이지를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  }
+  return '웹 페이지를 불러오지 못했습니다: $sanitized';
+}
 
 /// Envelope key carrying the per-session JS bridge nonce.
 const String kBodockJsBridgeNonceKey = '__bodockNonce';
@@ -304,12 +462,14 @@ class BodockNativeWebViewController extends ChangeNotifier {
 
   wf.WebViewController? _flutterController;
   ww.WebviewController? _windowsController;
+  BodockCefWindowsController? _cefController;
   BodockHostedHtmlHandle? _hostedHtmlHandle;
   int _loadGeneration = 0;
   int _disposeGeneration = 0;
   bool _navigationIssued = false;
   Future<bool>? _inFlightReclaim;
   bool _windowsReady = false;
+  bool _cefReady = false;
   bool _isReady = false;
   bool _disposed = false;
   String _engineName = 'headless';
@@ -370,6 +530,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
   bool get _hasTransport =>
       _customTransport != null ||
       _flutterController != null ||
+      (_cefReady && _cefController != null) ||
       (_windowsReady && _windowsController != null);
 
   void _safeNotifyListeners() {
@@ -396,6 +557,8 @@ class BodockNativeWebViewController extends ChangeNotifier {
   }
 
   void _attachWindows(ww.WebviewController controller) {
+    _cefController = null;
+    _cefReady = false;
     _windowsController = controller;
     _windowsReady = true;
     _navigationIssued = false;
@@ -404,10 +567,23 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
+  void _attachCef(BodockCefWindowsController controller) {
+    _windowsController = null;
+    _windowsReady = false;
+    _cefController = controller;
+    _cefReady = true;
+    _navigationIssued = false;
+    _engineName = 'cef_windows';
+    _isReady = true;
+    _safeNotifyListeners();
+  }
+
   void _attachHeadless({String? error}) {
     _flutterController = null;
     _windowsController = null;
     _windowsReady = false;
+    _cefController = null;
+    _cefReady = false;
     _engineName = 'headless';
     _lastError = error;
     _isReady = true;
@@ -541,6 +717,16 @@ class BodockNativeWebViewController extends ChangeNotifier {
       }
       return;
     }
+    if (_cefReady && _cefController != null) {
+      await _cefController!.setNavigationPolicy(
+        enforce: allowedNavigationOrigins.isNotEmpty,
+        allowedOrigins: allowedNavigationOrigins,
+        loopbackOrigin: activeLoopbackOrigin?.toString(),
+        allowedHostedFileUri: activeHostedFileUri?.toString(),
+      );
+      await _cefController!.loadUrl(url);
+      return;
+    }
     if (_windowsReady && _windowsController != null) {
       await _windowsController!.loadUrl(url);
       return;
@@ -554,6 +740,16 @@ class BodockNativeWebViewController extends ChangeNotifier {
     }
     if (_flutterController != null) {
       await _flutterController!.loadHtmlString(html, baseUrl: baseUrl);
+      return;
+    }
+    if (_cefReady && _cefController != null) {
+      await _cefController!.setNavigationPolicy(
+        enforce: allowedNavigationOrigins.isNotEmpty,
+        allowedOrigins: allowedNavigationOrigins,
+        loopbackOrigin: activeLoopbackOrigin?.toString(),
+        allowedHostedFileUri: activeHostedFileUri?.toString(),
+      );
+      await _cefController!.loadStringContent(html, baseUrl: baseUrl);
       return;
     }
     if (_windowsReady && _windowsController != null) {
@@ -692,6 +888,30 @@ class BodockNativeWebViewController extends ChangeNotifier {
         debugPrint('[BodockNativeWebView] reload error: $e');
       }
     }
+    if (_cefReady && _cefController != null) {
+      try {
+        if (_currentHtml != null) {
+          await loadHtmlString(_currentHtml!, baseUrl: _baseUrl);
+          return;
+        }
+        if (_currentUrl != null &&
+            _currentUrl!.isNotEmpty &&
+            _currentUrl != 'about:blank') {
+          await loadUrl(_currentUrl!);
+          return;
+        }
+        await _cefController!.reload();
+        return;
+      } catch (e) {
+        _lastError = formatBodockWindowsWebViewError(
+          e,
+          backend: BodockWindowsWebViewBackend.cef,
+        );
+        onError?.call(_lastError!);
+        _safeNotifyListeners();
+        return;
+      }
+    }
     if (_windowsReady && _windowsController != null) {
       // If we know the target URL/HTML, prefer explicit re-navigation on error
       // or if reload fails so a blank/stuck WebView2 page actually recovers.
@@ -709,7 +929,10 @@ class BodockNativeWebViewController extends ChangeNotifier {
         await _windowsController!.reload();
         return;
       } catch (e) {
-        _lastError = e.toString();
+        _lastError = formatBodockWindowsWebViewError(
+          e,
+          backend: BodockWindowsWebViewBackend.webView2,
+        );
         onError?.call(_lastError!);
         _safeNotifyListeners();
         return;
@@ -726,6 +949,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
     if (_flutterController != null) {
       return _flutterController!.canGoBack();
     }
+    if (_cefReady && _cefController != null) {
+      return _cefController!.canGoBack();
+    }
     return false;
   }
 
@@ -736,13 +962,25 @@ class BodockNativeWebViewController extends ChangeNotifier {
       }
       return;
     }
+    if (_cefReady && _cefController != null) {
+      await _cefController!.goBack();
+      return;
+    }
     if (_windowsReady && _windowsController != null) {
       await _windowsController!.goBack();
     }
   }
 
-  /// Adjusts the native WebView zoom factor when supported (Windows WebView2).
+  /// Adjusts the native WebView zoom factor when supported (Windows CEF / WebView2).
   Future<void> setZoomFactor(double zoomFactor) async {
+    if (_cefReady && _cefController != null) {
+      try {
+        await _cefController!.setZoomFactor(zoomFactor);
+      } catch (e) {
+        debugPrint('[BodockNativeWebView] CEF setZoomFactor error: $e');
+      }
+      return;
+    }
     if (_windowsReady && _windowsController != null) {
       try {
         await _windowsController!.setZoomFactor(zoomFactor);
@@ -763,6 +1001,14 @@ class BodockNativeWebViewController extends ChangeNotifier {
         return result.toString();
       } catch (_) {
         await _flutterController!.runJavaScript(script);
+        return null;
+      }
+    }
+    if (_cefReady && _cefController != null) {
+      try {
+        final result = await _cefController!.executeScript(script);
+        return result?.toString();
+      } catch (_) {
         return null;
       }
     }
@@ -1030,11 +1276,13 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _loadGeneration++;
     _jsBridgeNonce = null;
     _windowsReady = false;
+    _cefReady = false;
     _isReady = false;
     final cancelSubs = _onCancelWindowsSubs;
     _onCancelWindowsSubs = null;
     cancelSubs?.call();
     final wc = _windowsController;
+    final cef = _cefController;
     if (wc != null) {
       final slot = _windowsSlotsByController[wc];
       if (slot != null) {
@@ -1044,16 +1292,20 @@ class BodockNativeWebViewController extends ChangeNotifier {
       }
     }
     _windowsController = null;
+    _cefController = null;
     _flutterController = null;
     _safeNotifyListeners();
     BodockTbpCloseDiag.log(
       'NativeWebView.detachWindowsForBackgroundDispose',
-      'hasWc=${wc != null}',
+      'hasWc=${wc != null} hasCef=${cef != null}',
     );
-    if (wc != null) {
+    if (wc != null || cef != null) {
       await _awaitTextureUnmountFrame();
     }
     unawaited(releaseHostedHtml());
+    if (cef != null) {
+      unawaited(cef.dispose());
+    }
     if (wc != null) {
       unawaited(_enqueueWindowsDispose(wc));
     }
@@ -1064,18 +1316,24 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _loadGeneration++;
     _jsBridgeNonce = null;
     _windowsReady = false;
+    _cefReady = false;
     _isReady = false;
     final cancelSubs = _onCancelWindowsSubs;
     _onCancelWindowsSubs = null;
     cancelSubs?.call();
     final wc = _windowsController;
+    final cef = _cefController;
     _windowsController = null;
+    _cefController = null;
     _flutterController = null;
     _safeNotifyListeners();
-    if (wc != null) {
+    if (wc != null || cef != null) {
       await _awaitTextureUnmountFrame();
     }
     await releaseHostedHtml();
+    if (cef != null) {
+      await cef.dispose();
+    }
     if (wc != null) {
       await _enqueueWindowsDispose(wc);
     }
@@ -1145,14 +1403,25 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _navigationIssued = false;
     _inFlightReclaim = null;
     _windowsReady = false;
+    _cefReady = false;
     _isReady = false;
     unawaited(releaseHostedHtml());
     final cancelSubs = _onCancelWindowsSubs;
     _onCancelWindowsSubs = null;
     cancelSubs?.call();
     final wc = _windowsController;
+    final cef = _cefController;
     _windowsController = null;
-    BodockTbpCloseDiag.log('NativeWebView.dispose', 'hasWc=${wc != null}');
+    _cefController = null;
+    BodockTbpCloseDiag.log(
+      'NativeWebView.dispose',
+      'hasWc=${wc != null} hasCef=${cef != null}',
+    );
+    if (cef != null) {
+      unawaited(
+        _awaitTextureUnmountFrame().then((_) => cef.dispose()),
+      );
+    }
     if (wc != null) {
       unawaited(
         _awaitTextureUnmountFrame().then((_) => _enqueueWindowsDispose(wc)),
@@ -1188,6 +1457,8 @@ class BodockNativeWebView extends StatefulWidget {
     this.onRetry,
     this.loadTimeout,
     this.backgroundColor = Colors.transparent,
+    this.enableCefOverride,
+    this.cefControllerFactory,
   });
 
   final String? initialUrl;
@@ -1211,6 +1482,10 @@ class BodockNativeWebView extends StatefulWidget {
   final VoidCallback? onRetry;
   final Duration? loadTimeout;
   final Color backgroundColor;
+  /// Optional override for [kBodockEnableCef] (useful in tests or per-view opt-out).
+  final bool? enableCefOverride;
+  /// Optional factory for creating [BodockCefWindowsController] instances in tests.
+  final BodockCefWindowsController Function()? cefControllerFactory;
 
   @override
   State<BodockNativeWebView> createState() => _BodockNativeWebViewState();
@@ -1221,6 +1496,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
   late final bool _ownsController;
   int _initGeneration = 0;
   StreamSubscription<ww.LoadingState>? _windowsLoadingSub;
+  StreamSubscription<BodockCefLoadingState>? _cefLoadingSub;
+  StreamSubscription<dynamic>? _cefWebMessageSub;
+  StreamSubscription<String>? _cefErrorSub;
   Timer? _loadTimeoutTimer;
   bool _pageFinished = false;
 
@@ -1347,6 +1625,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     _initGeneration++;
     _loadTimeoutTimer?.cancel();
     unawaited(_windowsLoadingSub?.cancel());
+    unawaited(_cefLoadingSub?.cancel());
+    unawaited(_cefWebMessageSub?.cancel());
+    unawaited(_cefErrorSub?.cancel());
     if (_ownsController) {
       _controller.dispose();
     } else {
@@ -1422,6 +1703,180 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     if (Platform.isWindows) {
       final gen = ++_initGeneration;
       final disposeGen = _controller._disposeGeneration;
+      final cefEnabled = widget.enableCefOverride ?? kBodockEnableCef;
+      final backendOrder = resolveWindowsWebViewBackendOrder(
+        cefEnabled: cefEnabled,
+      );
+      Object? cefInitError;
+
+      if (backendOrder.first == BodockWindowsWebViewBackend.cef) {
+        BodockCefWindowsController? cef;
+        try {
+          cef = widget.cefControllerFactory?.call() ??
+              BodockCefWindowsController();
+          await cef
+              .initialize(jsChannelName: widget.jsChannelName)
+              .timeout(const Duration(seconds: 8));
+          if (!mounted ||
+              _controller.isDisposed ||
+              gen != _initGeneration ||
+              disposeGen != _controller._disposeGeneration) {
+            await cef.dispose();
+            return;
+          }
+          await cef
+              .setBackgroundColor(widget.backgroundColor)
+              .timeout(const Duration(seconds: 2));
+          await cef
+              .setNavigationPolicy(
+                enforce: _effectiveAllowedOrigins().isNotEmpty,
+                allowedOrigins: _effectiveAllowedOrigins(),
+                loopbackOrigin: _controller.activeLoopbackOrigin?.toString(),
+                allowedHostedFileUri: _controller.activeHostedFileUri?.toString(),
+              )
+              .timeout(const Duration(seconds: 2));
+          for (final script in widget.initialDocumentScripts) {
+            if (script.trim().isEmpty) continue;
+            try {
+              await cef
+                  .addScriptToExecuteOnDocumentCreated(script)
+                  .timeout(const Duration(seconds: 2));
+              _controller._registeredDocumentScripts.add(script);
+            } catch (e) {
+              debugPrint('[BodockNativeWebView] CEF script register error: $e');
+            }
+          }
+          if (_controller.enforceJsBridgeNonce) {
+            final bootstrap = buildBodockJsBridgeNonceBootstrapScript(
+              channelName: widget.jsChannelName,
+            );
+            try {
+              await cef
+                  .addScriptToExecuteOnDocumentCreated(bootstrap)
+                  .timeout(const Duration(seconds: 2));
+            } catch (e) {
+              debugPrint(
+                '[BodockNativeWebView] CEF nonce bootstrap register error: ${BodockErrorSanitizer.sanitize(e)}',
+              );
+            }
+            _controller.rotateJsBridgeNonce(enforce: true);
+          }
+          _cefWebMessageSub = cef.webMessage.listen((msg) {
+            final raw =
+                msg is Map || msg is List ? jsonEncode(msg) : msg.toString();
+            _controller.dispatchJsMessage(raw);
+          });
+          _cefLoadingSub = cef.loadingState.listen((state) {
+            if (!mounted) return;
+            final activeUrl =
+                _controller.currentUrl ?? widget.baseUrl ?? 'about:blank';
+            if (state == BodockCefLoadingState.loading) {
+              _pageFinished = false;
+              if (_loadTimeoutTimer == null || !_loadTimeoutTimer!.isActive) {
+                _startLoadTimeout();
+              }
+              _syncBridgeNonceToPage();
+              widget.onPageStarted?.call(activeUrl);
+            } else if (state == BodockCefLoadingState.navigationCompleted) {
+              if (!_controller._navigationIssued) {
+                return;
+              }
+              final expectsRealContent = (widget.initialUrl != null &&
+                      widget.initialUrl!.isNotEmpty &&
+                      widget.initialUrl != 'about:blank') ||
+                  (widget.initialHtml != null &&
+                      widget.initialHtml!.isNotEmpty);
+              if (expectsRealContent && activeUrl == 'about:blank') {
+                return;
+              }
+              _markPageFinished(activeUrl);
+            }
+          });
+          _cefErrorSub = cef.navigationError.listen((rawErr) {
+            if (!mounted) return;
+            _loadTimeoutTimer?.cancel();
+            final friendly = formatBodockWindowsWebViewError(
+              rawErr,
+              backend: BodockWindowsWebViewBackend.cef,
+            );
+            _controller.reportError(friendly);
+          });
+          final cefWebMsgSub = _cefWebMessageSub;
+          final cefLoadSub = _cefLoadingSub;
+          final cefErrSub = _cefErrorSub;
+          _controller._onCancelWindowsSubs = () {
+            unawaited(cefWebMsgSub?.cancel());
+            unawaited(cefLoadSub?.cancel());
+            unawaited(cefErrSub?.cancel());
+            if (identical(_cefWebMessageSub, cefWebMsgSub)) {
+              _cefWebMessageSub = null;
+            }
+            if (identical(_cefLoadingSub, cefLoadSub)) {
+              _cefLoadingSub = null;
+            }
+            if (identical(_cefErrorSub, cefErrSub)) {
+              _cefErrorSub = null;
+            }
+          };
+          _controller._attachCef(cef);
+          _pageFinished = false;
+          _startLoadTimeout();
+          if (widget.initialHtml != null) {
+            await _controller.loadHtmlString(
+              widget.initialHtml!,
+              baseUrl: widget.baseUrl,
+            );
+          } else if (widget.initialUrl != null &&
+              widget.initialUrl!.isNotEmpty) {
+            await _controller.loadUrl(appendBodockEmbedParam(widget.initialUrl!));
+          }
+          if (mounted) setState(() {});
+          return;
+        } on MissingPluginException catch (e) {
+          cefInitError = e;
+          debugPrint(
+            '[BodockNativeWebView] CEF channel unavailable (MissingPluginException) — falling back to webview_windows: ${BodockErrorSanitizer.sanitize(e)}',
+          );
+          BodockTbpCloseDiag.log(
+            'NativeWebView.cefFallback',
+            'reason=MissingPluginException',
+          );
+          if (cef != null && _controller._cefController != cef) {
+            unawaited(cef.dispose());
+          }
+        } on PlatformException catch (e) {
+          cefInitError = e;
+          debugPrint(
+            '[BodockNativeWebView] CEF PlatformException (${e.code}) — falling back to webview_windows: ${BodockErrorSanitizer.sanitize(e)}',
+          );
+          BodockTbpCloseDiag.log(
+            'NativeWebView.cefFallback',
+            'reason=PlatformException(${e.code})',
+          );
+          if (cef != null && _controller._cefController != cef) {
+            unawaited(cef.dispose());
+          }
+        } catch (e) {
+          cefInitError = e;
+          debugPrint(
+            '[BodockNativeWebView] CEF init failed (${e.runtimeType}) — falling back to webview_windows: ${BodockErrorSanitizer.sanitize(e)}',
+          );
+          BodockTbpCloseDiag.log(
+            'NativeWebView.cefFallback',
+            'reason=${e.runtimeType}',
+          );
+          if (cef != null && _controller._cefController != cef) {
+            unawaited(cef.dispose());
+          }
+        }
+        if (!mounted ||
+            _controller.isDisposed ||
+            gen != _initGeneration ||
+            disposeGen != _controller._disposeGeneration) {
+          return;
+        }
+      }
+
       await BodockNativeWebViewController._awaitPendingWindowsDispose();
       if (!mounted ||
           _controller.isDisposed ||
@@ -1604,7 +2059,17 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           }
         }
         if (!mounted || _controller.isDisposed || gen != _initGeneration || disposeGen != _controller._disposeGeneration) return;
-        await _mountHeadless(error: e.toString());
+        final friendlyError = cefInitError != null
+            ? formatBodockWindowsWebViewError(
+                cefInitError,
+                backend: BodockWindowsWebViewBackend.cef,
+                fallbackError: e,
+              )
+            : formatBodockWindowsWebViewError(
+                e,
+                backend: BodockWindowsWebViewBackend.webView2,
+              );
+        await _mountHeadless(error: friendlyError);
         return;
       }
     }
@@ -1661,7 +2126,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
                 Text(
                   '페이지를 불러올 수 없습니다.\n$error',
                   textAlign: TextAlign.center,
-                  maxLines: 3,
+                  maxLines: 5,
                   overflow: TextOverflow.ellipsis,
                   textDirection: TextDirection.ltr,
                   style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
@@ -1679,6 +2144,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
         }
         if (_controller._flutterController != null) {
           return wf.WebViewWidget(controller: _controller._flutterController!);
+        }
+        if (_controller._cefReady && _controller._cefController != null) {
+          return BodockCefWebView(_controller._cefController!);
         }
         if (_controller._windowsReady && _controller._windowsController != null) {
           return ww.Webview(_controller._windowsController!);

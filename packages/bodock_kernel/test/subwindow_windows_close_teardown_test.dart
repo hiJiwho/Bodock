@@ -33,7 +33,12 @@ void main() {
     expect(handleTopLevelIdx, greaterThan(wmCloseIdx));
 
     final wmCloseBlock = cpp.substring(wmCloseIdx, handleTopLevelIdx);
-    expect(wmCloseBlock, contains('is_sub_window_ || g_native_webview_created.load()'));
+    // PR #378: when embedded CEF handled the session, a sub-window that never
+    // created a WebView2 may tear down normally, so the guard is CEF-aware.
+    final closeGuard = RegExp(
+      r'g_native_webview_created\.load\(\)\s*\|\|\s*\(is_sub_window_ && !g_cef_was_used\.load\(\)\)',
+    );
+    expect(wmCloseBlock, matches(closeGuard));
     expect(wmCloseBlock, contains('::ShowWindow(hwnd, SW_HIDE);'));
     expect(wmCloseBlock, contains('flutter_controller_.release();'));
     expect(wmCloseBlock, contains('::TerminateProcess(::GetCurrentProcess(), 0);'));
@@ -44,8 +49,15 @@ void main() {
 
     final onDestroyIdx = cpp.indexOf('void FlutterWindow::OnDestroy()');
     expect(onDestroyIdx, greaterThanOrEqualTo(0));
-    final onDestroyBlock = cpp.substring(onDestroyIdx, onDestroyIdx + 950);
-    expect(onDestroyBlock, contains('is_sub_window_ || g_native_webview_created.load()'));
+    // Slice the whole OnDestroy() body: the CEF teardown branch (#378) moved
+    // the guard past the old fixed 950-char window.
+    final onDestroyEnd = cpp.indexOf('\n}\n', onDestroyIdx);
+    expect(onDestroyEnd, greaterThan(onDestroyIdx));
+    final onDestroyBlock = cpp.substring(onDestroyIdx, onDestroyEnd);
+    final closeGuard = RegExp(
+      r'g_native_webview_created\.load\(\)\s*\|\|\s*\(is_sub_window_ && !g_cef_was_used\.load\(\)\)',
+    );
+    expect(onDestroyBlock, matches(closeGuard));
     expect(onDestroyBlock, contains('flutter_controller_.release();'));
     expect(onDestroyBlock, contains('::TerminateProcess(::GetCurrentProcess(), 0);'));
     expect(onDestroyBlock, contains('flutter_controller_ = nullptr;'));

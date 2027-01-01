@@ -728,9 +728,14 @@ void main() {
       expect(dialogSrc, contains('canPop: false'));
 
       // 4. BodockNativeWebViewController.dispose() must await _awaitTextureUnmountFrame before _enqueueWindowsDispose
+      // Slice the whole dispose() body (not a fixed 600-char window) so the CEF
+      // branch (_cefController / BodockTbpCloseDiag) can grow without pushing
+      // the WebView2 dispose wiring out of the pinned slice.
       final dispIdx = webviewSrc.indexOf('void dispose() {');
       expect(dispIdx, greaterThan(0));
-      final dispBody = webviewSrc.substring(dispIdx, dispIdx + 600);
+      final dispEnd = webviewSrc.indexOf('\n  }\n', dispIdx);
+      expect(dispEnd, greaterThan(dispIdx));
+      final dispBody = webviewSrc.substring(dispIdx, dispEnd);
       expect(dispBody, contains('_awaitTextureUnmountFrame().then((_) => _enqueueWindowsDispose(wc))'));
     },
   );
