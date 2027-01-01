@@ -182,11 +182,15 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     if (!kIsWeb &&
         allowNativeWebViewFallback &&
         (html.isNotEmpty || url.isNotEmpty)) {
-      return BodockNativeWebView(
+      return BodockDesktopWebWidgetHost(
         key: ValueKey('bodock_native_webview_fallback_${widget.module.id}'),
-        initialHtml: html.isNotEmpty ? html : null,
-        initialUrl: html.isEmpty && url.isNotEmpty ? url : null,
-        baseUrl: html.isNotEmpty && url.isNotEmpty ? url : null,
+        manager: widget.manager,
+        module: widget.module,
+        html: html,
+        url: url,
+        spanX: spanX,
+        spanY: spanY,
+        isWidgetMode: widget.isWidgetMode,
       );
     }
     return null;
@@ -1111,6 +1115,7 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
     this.spanY = 2,
     this.controller,
     this.widgetId = 'default',
+    this.isWidgetMode = true,
     this.loadTimeout = const Duration(seconds: 10),
     this.dataWatchdogTimeout = const Duration(seconds: 8),
     this.onOpenModule,
@@ -1125,6 +1130,7 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
   final int spanX;
   final int spanY;
   final String widgetId;
+  final bool isWidgetMode;
   final BodockNativeWebViewController? controller;
   final Duration loadTimeout;
   final Duration dataWatchdogTimeout;
@@ -1138,6 +1144,7 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
     String widgetId = 'default',
     int spanX = 2,
     int spanY = 2,
+    bool isWidgetMode = true,
     BodockHostMode hostMode = BodockHostMode.bodockHost,
     Map<String, bool>? capabilities,
   }) {
@@ -1149,7 +1156,7 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
     final safeCapabilitiesJson = jsonEncode(capabilities ?? hostMode.defaultCapabilities);
     return '''
 (function() {
-  window.__BODOCK_WIDGET_MODE__ = true;
+  window.__BODOCK_WIDGET_MODE__ = ${isWidgetMode ? 'true' : 'false'};
   window.__BODOCK_MODULE_ID__ = $safeModId;
   window.__BODOCK_WIDGET_ID__ = $safeWidgetId;
   window.__BODOCK_WIDGET_SPAN_X__ = $safeSpanX;
@@ -1215,7 +1222,9 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
         method: method,
         params: params || {}
       });
-      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+      if (window.__BODOCK_WEBVIEW_BRIDGE__ && typeof window.__BODOCK_WEBVIEW_BRIDGE__.postMessage === 'function') {
+        window.__BODOCK_WEBVIEW_BRIDGE__.postMessage(payload);
+      } else if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
         window.chrome.webview.postMessage(payload);
       } else if (window.BodockNativeChannel && window.BodockNativeChannel.postMessage) {
         window.BodockNativeChannel.postMessage(payload);
@@ -1252,11 +1261,23 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
     }
   });
 
+  if (!window.__BODOCK_WEBVIEW_BRIDGE__ || typeof window.__BODOCK_WEBVIEW_BRIDGE__ !== 'object') {
+    var _nativePost = (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function')
+      ? function(p) { window.chrome.webview.postMessage(p); }
+      : ((window.BodockNativeChannel && typeof window.BodockNativeChannel.postMessage === 'function')
+          ? function(p) { window.BodockNativeChannel.postMessage(p); }
+          : null);
+    if (_nativePost) {
+      window.__BODOCK_WEBVIEW_BRIDGE__ = { postMessage: _nativePost };
+    }
+  }
+
   var sdk = (window.BodockSDK && typeof window.BodockSDK === 'object') ? window.BodockSDK : {};
   sdk.__injected = true;
   sdk.version = sdk.version || '2.0.0';
   sdk.moduleId = $safeModId;
   sdk.hostMode = $safeHostMode;
+  sdk._send = _send;
   sdk.capabilities = Object.assign({}, $safeCapabilitiesJson, sdk.capabilities || {});
   sdk.can = function(feature) {
     var f = String(feature || '').trim();
@@ -1328,7 +1349,7 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
 
   sdk.widget = Object.assign({
     id: $safeWidgetId,
-    isWidgetMode: true,
+    isWidgetMode: ${isWidgetMode ? 'true' : 'false'},
     getSize: function() { return Object.assign({}, _currentSize); },
     onResize: function(cb) {
       if (typeof cb === 'function') _resizeListeners.push(cb);
@@ -1417,13 +1438,16 @@ class _BodockDesktopWebWidgetHostState
       widgetId: widget.widgetId,
       spanX: widget.spanX,
       spanY: widget.spanY,
+      isWidgetMode: widget.isWidgetMode,
       hostMode: widget.manager.hostMode,
     );
   }
 
   void _onPageFinished(String _) {
     unawaited(_controller.evaluateJavascript(_buildBridgeShimScript()));
-    _startDataWatchdog();
+    if (widget.isWidgetMode) {
+      _startDataWatchdog();
+    }
   }
 
   void _startDataWatchdog() {
@@ -1696,9 +1720,11 @@ class _BodockDesktopWebWidgetHostState
       );
     }
 
+    final shimScript = _buildBridgeShimScript();
     return BodockNativeWebView(
       key: ValueKey('bodock_desktop_widget_wv_$_reloadGeneration'),
       controller: _controller,
+      initialDocumentScripts: <String>[shimScript],
       initialHtml: widget.html.isNotEmpty
           ? bodockInjectWebWidgetHtmlPrelude(
               html: widget.html,
@@ -1706,6 +1732,8 @@ class _BodockDesktopWebWidgetHostState
               widgetId: widget.widgetId,
               spanX: widget.spanX,
               spanY: widget.spanY,
+              isWidgetMode: widget.isWidgetMode,
+              hostMode: widget.manager.hostMode,
             )
           : null,
       initialUrl:
