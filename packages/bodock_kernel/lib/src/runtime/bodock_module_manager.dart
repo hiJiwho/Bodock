@@ -10309,26 +10309,45 @@ class BodockModuleManager extends ChangeNotifier {
   /// - Otherwise downloads, verifies SHA-256, and unpacks the `.bodock` zip bundle.
   Future<void> _persistUninstalledChain = Future<void>.value();
 
-  Future<void> _persistUserUninstalledIds() {
+  Future<void> _persistUserUninstalledIds({bool strict = false}) {
     final snapshot = _userUninstalledIds.toList()..sort();
-    _persistUninstalledChain = _persistUninstalledChain.then((_) async {
+    final prev = _persistUninstalledChain;
+    late final Future<void> current;
+    current = prev.catchError((_) {}).then((_) async {
+      final override = persistUninstalledOverride;
+      if (override != null) {
+        final ok = await override(_uninstalledPrefKey, snapshot);
+        if (!ok && strict) {
+          throw StateError('Failed to persist uninstalled module tombstones');
+        }
+        return;
+      }
       try {
         final prefs = await BodockSafePrefsGuard.safeGetInstance();
-        if (prefs != null) {
-          await prefs.setStringList(_uninstalledPrefKey, snapshot);
+        if (prefs == null) {
+          if (strict) {
+            throw StateError(
+              'Preferences storage unavailable while persisting uninstalled module tombstones',
+            );
+          }
+          return;
+        }
+        final ok = await prefs.setStringList(_uninstalledPrefKey, snapshot);
+        if (!ok && strict) {
+          throw StateError('Failed to persist uninstalled module tombstones');
         }
       } catch (e) {
         debugPrint('[BodockModuleManager] persist uninstall tombstones failed: $e');
+        if (strict) rethrow;
       }
     });
-    return _persistUninstalledChain;
+    _persistUninstalledChain = current.catchError((_) {});
+    return current;
   }
 
-  void _commitInstalledModule(BodockModuleManifest branded) {
+  bool _commitInstalledModule(BodockModuleManifest branded) {
     final canonical = BodockModuleIds.canonicalize(branded.id);
-    if (_userUninstalledIds.remove(canonical)) {
-      unawaited(_persistUserUninstalledIds());
-    }
+    final removedTombstone = _userUninstalledIds.remove(canonical);
     _installed.removeWhere(
       (k, _) => k != branded.id && BodockModuleIds.canonicalize(k) == canonical,
     );
@@ -10337,6 +10356,7 @@ class BodockModuleManager extends ChangeNotifier {
     );
     _installed[branded.id] = branded;
     _installedModulesVersion++;
+    return removedTombstone;
   }
 
   Future<void> _commitAndPersistInstalledModule(
@@ -10350,9 +10370,14 @@ class BodockModuleManager extends ChangeNotifier {
     final prevUninstalled = Set<String>.from(_userUninstalledIds);
     final prevVersion = _installedModulesVersion;
 
-    _commitInstalledModule(branded);
+    final removedTombstone = _commitInstalledModule(branded);
+    var persistedInstalledOk = false;
     try {
       await _persistInstalled(strict: true);
+      persistedInstalledOk = true;
+      if (removedTombstone) {
+        await _persistUserUninstalledIds(strict: true);
+      }
     } catch (e) {
       _installed
         ..clear()
@@ -10364,6 +10389,15 @@ class BodockModuleManager extends ChangeNotifier {
         ..clear()
         ..addAll(prevUninstalled);
       _installedModulesVersion = prevVersion;
+      if (persistedInstalledOk) {
+        try {
+          await _persistInstalled(strict: false);
+        } catch (rbPersistErr) {
+          debugPrint(
+            '[BodockModuleManager] rollback persist installed failed for ${branded.id}: $rbPersistErr',
+          );
+        }
+      }
       if (abRuntime != null) {
         try {
           if (hadPriorAbRecord) {
@@ -11286,37 +11320,41 @@ class BodockModuleManager extends ChangeNotifier {
           )
         : null;
 
-    if (kIsWeb) {
+    if (forceWebInstallPathForTest ?? kIsWeb) {
       final extractedWidgetHtml =
           extractWidgetHtmlFromWebBdmBytes(parsedManifest, rawBytes);
       final widgetEntry = parsedManifest.widget?.entry?.trim() ?? '';
-      final previousWebPackage = await bodockWebLoadModulePackage(safeId);
-      final savedWeb = await bodockWebSaveModulePackage(
-        safeId,
-        jsonEncode({
-          'id': safeId,
-          'version': parsedManifest.version,
-          'format': parsedManifest.format ?? (extractedHtml != null ? 'web.BDM' : 'zip'),
-          'savedAt': DateTime.now().millisecondsSinceEpoch,
-          'base64': base64Encode(rawBytes),
-          if (fileName != null && fileName.isNotEmpty) 'fileName': fileName,
-          if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
-          if (extractedHtml != null) 'html': extractedHtml,
-          if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
-            'widgetHtml': extractedWidgetHtml,
-        }),
-      );
-      if (!savedWeb) {
-        throw StateError(
-          '웹 저장소(IndexedDB/localStorage)에 모듈($safeId)을 저장하지 못했습니다. 기존 설치된 모듈은 유지됩니다.',
-        );
-      }
+      final loadWebPkg = webLoadModulePackageOverride ?? bodockWebLoadModulePackage;
+      final saveWebPkg = webSaveModulePackageOverride ?? bodockWebSaveModulePackage;
+      final deleteWebPkg =
+          webDeleteModulePackageOverride ?? bodockWebDeleteModulePackage;
+      final previousWebPackage = await loadWebPkg(safeId);
       BodockEvcRuntime? abRuntime;
       var hadPriorAbRecord = false;
       var swappedAbSlot = false;
       var abRolledBack = false;
       final installed = _withBodockBrandName(parsedManifest);
       try {
+        final savedWeb = await saveWebPkg(
+          safeId,
+          jsonEncode({
+            'id': safeId,
+            'version': parsedManifest.version,
+            'format': parsedManifest.format ?? (extractedHtml != null ? 'web.BDM' : 'zip'),
+            'savedAt': DateTime.now().millisecondsSinceEpoch,
+            'base64': base64Encode(rawBytes),
+            if (fileName != null && fileName.isNotEmpty) 'fileName': fileName,
+            if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
+            if (extractedHtml != null) 'html': extractedHtml,
+            if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+              'widgetHtml': extractedWidgetHtml,
+          }),
+        );
+        if (!savedWeb) {
+          throw StateError(
+            '웹 저장소(IndexedDB/localStorage)에 모듈($safeId)을 저장하지 못했습니다. 기존 설치된 모듈은 유지됩니다.',
+          );
+        }
         if (extractedHtml != null) {
           final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
           if (rt != null) {
@@ -11363,9 +11401,9 @@ class BodockModuleManager extends ChangeNotifier {
         }
         try {
           if (previousWebPackage != null) {
-            await bodockWebSaveModulePackage(safeId, previousWebPackage);
+            await saveWebPkg(safeId, previousWebPackage);
           } else {
-            await bodockWebDeleteModulePackage(safeId);
+            await deleteWebPkg(safeId);
           }
         } catch (webRbErr) {
           debugPrint('[BodockModuleManager] web storage rollback error: $webRbErr');
@@ -11439,6 +11477,10 @@ class BodockModuleManager extends ChangeNotifier {
           await modDir.rename(backupDir.path);
         }
 
+        final swapHook = beforeStagingSwapForTest;
+        if (swapHook != null) {
+          await swapHook(safeId, stagingDir, modDir, backupDir);
+        }
         await stagingDir.rename(modDir.path);
         swappedModDir = true;
 
@@ -15345,6 +15387,29 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
   @visibleForTesting
   Future<bool> Function(String key, String encoded)? persistInstalledOverride;
+
+  @visibleForTesting
+  Future<bool> Function(String key, List<String> ids)? persistUninstalledOverride;
+
+  @visibleForTesting
+  bool? forceWebInstallPathForTest;
+
+  @visibleForTesting
+  Future<String?> Function(String moduleId)? webLoadModulePackageOverride;
+
+  @visibleForTesting
+  Future<bool> Function(String moduleId, String payload)? webSaveModulePackageOverride;
+
+  @visibleForTesting
+  Future<void> Function(String moduleId)? webDeleteModulePackageOverride;
+
+  @visibleForTesting
+  Future<void> Function(
+    String moduleId,
+    Directory stagingDir,
+    Directory modDir,
+    Directory? backupDir,
+  )? beforeStagingSwapForTest;
 
   /// Flushes any previously failed/deferred installed-module persistence turn.
   Future<void> flushPendingInstalledPersist() {

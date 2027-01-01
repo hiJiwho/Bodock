@@ -661,7 +661,6 @@ int _estimateModLocalStorageBytes() {
 /// (`bodock_bdm_cache_v1`), with quota-safe `localStorage` fallback so large
 /// `.BDM` binaries persist across reloads without exhausting `localStorage`.
 Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
-  _memModPackages[moduleId] = payload;
   final savedIdb = await _idbPut(moduleId, payload);
   var persistedDurably = savedIdb;
   try {
@@ -685,13 +684,15 @@ Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
       existing.add(moduleId);
       html.window.localStorage[_kWebModIndexKey] = existing.join(',');
     }
-    return persistedDurably;
   } catch (e) {
     debugPrint(
       '[BodockWebPlatform] localStorage persistence failed for $moduleId (idb=$savedIdb): $e',
     );
-    return persistedDurably;
   }
+  if (persistedDurably) {
+    _memModPackages[moduleId] = payload;
+  }
+  return persistedDurably;
 }
 
 /// Loads a previously persisted module package payload from memory, IndexedDB,

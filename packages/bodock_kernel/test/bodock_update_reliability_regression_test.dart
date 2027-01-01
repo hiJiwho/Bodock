@@ -2305,4 +2305,533 @@ void main() {
       },
     );
   });
+
+  group('17. First-install rollback & user-uninstalled tombstone durability across restart (Bytes & LocalFile)', () {
+    Uint8List buildWebBdmZip(String id, String version, String htmlBody) {
+      final manifestBytes = utf8.encode(jsonEncode({
+        'id': id,
+        'name': 'First $id',
+        'version': version,
+        'layer': 'secondmod',
+        'format': 'web.BDM',
+        'entry': 'index.html',
+      }));
+      final htmlBytes = utf8.encode('<html><body>$htmlBody</body></html>');
+      final archive = Archive()
+        ..addFile(ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
+        ..addFile(ArchiveFile('index.html', htmlBytes.length, htmlBytes));
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    for (final viaLocalFile in <bool>[false, true]) {
+      final modeLabel = viaLocalFile ? 'installThirdPartyFromLocalFile' : 'installThirdPartyFromBytes';
+      test(
+        '$modeLabel first-install failure (prefs false, prefs exception, tombstone persist false) leaves zero disk/A-B residue and preserves durable uninstall tombstone across restart, then succeeds on retry',
+        () async {
+          TestWidgetsFlutterBinding.ensureInitialized();
+          final moduleId = viaLocalFile ? 'first-file-app' : 'first-bytes-app';
+          SharedPreferences.setMockInitialValues({
+            'bodock_uninstalled_modules_v1': <String>[moduleId],
+          });
+          final tempDir = await Directory.systemTemp.createTemp('bodock_first_install_tx_');
+          addTearDown(() async {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(
+              const MethodChannel('plugins.flutter.io/path_provider'),
+              null,
+            );
+            if (await tempDir.exists()) {
+              await tempDir.delete(recursive: true);
+            }
+          });
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (call) async => tempDir.path,
+          );
+
+          final abStore = BodockAbSlotStore(Directory('${tempDir.path}/ab_slots'));
+          final bridge = BodockRootBridge();
+          await abStore.init();
+          await bridge.init();
+          final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+
+          final v1Bytes = buildWebBdmZip(moduleId, '1.0.0', 'FIRST_V1_BODY');
+          final v1File = File('${tempDir.path}/$moduleId-v1.web.BDM')
+            ..writeAsBytesSync(v1Bytes);
+
+          final manager = BodockModuleManager()..attachEvcRuntime(runtime);
+          addTearDown(manager.dispose);
+          await manager.loadLocalState();
+
+          Future<BodockModuleManifest> runInstall() {
+            if (viaLocalFile) {
+              return manager.installThirdPartyFromLocalFile(v1File.path);
+            }
+            return manager.installThirdPartyFromBytes(
+              v1Bytes,
+              fileName: '$moduleId-v1.web.BDM',
+            );
+          }
+
+          final modulesRoot = Directory('${tempDir.path}/bodock_modules');
+          final expectedModDir = Directory('${modulesRoot.path}/$moduleId');
+
+          // Case A: first-install prefs.setString == false
+          manager.persistInstalledOverride = (_, __) async => false;
+          await expectLater(runInstall(), throwsA(isA<StateError>()));
+          expect(expectedModDir.existsSync(), isFalse);
+          expect(abStore.getRecord(moduleId), isNull);
+          expect(manager.getInstalled(moduleId), isNull);
+          expect(manager.isModuleRunnable(moduleId), isFalse);
+          // Durable tombstone MUST remain in SharedPreferences (surviving restart!)
+          final prefsAfterA = await SharedPreferences.getInstance();
+          expect(
+            prefsAfterA.getStringList('bodock_uninstalled_modules_v1'),
+            contains(moduleId),
+          );
+
+          // Case B: first-install prefs throws exception
+          manager.persistInstalledOverride =
+              (_, __) async => throw Exception('simulated first-install prefs exception');
+          await expectLater(runInstall(), throwsA(isA<Exception>()));
+          expect(expectedModDir.existsSync(), isFalse);
+          expect(abStore.getRecord(moduleId), isNull);
+          expect(manager.getInstalled(moduleId), isNull);
+          final prefsAfterB = await SharedPreferences.getInstance();
+          expect(
+            prefsAfterB.getStringList('bodock_uninstalled_modules_v1'),
+            contains(moduleId),
+          );
+
+          // Case C: installed prefs succeeds, but tombstone persistence fails -> full rollback!
+          manager.persistInstalledOverride = null;
+          manager.persistUninstalledOverride = (_, __) async => false;
+          await expectLater(runInstall(), throwsA(isA<StateError>()));
+          expect(expectedModDir.existsSync(), isFalse);
+          expect(abStore.getRecord(moduleId), isNull);
+          expect(manager.getInstalled(moduleId), isNull);
+          // Simulate restart: new manager loads durable prefs -> still uninstalled & tombstone intact!
+          final restarted = BodockModuleManager();
+          addTearDown(restarted.dispose);
+          await restarted.loadLocalState();
+          expect(restarted.getInstalled(moduleId), isNull);
+          final prefsAfterC = await SharedPreferences.getInstance();
+          expect(
+            prefsAfterC.getStringList('bodock_uninstalled_modules_v1'),
+            contains(moduleId),
+          );
+
+          // Zero leftover temp directories
+          if (modulesRoot.existsSync()) {
+            final leftovers = modulesRoot.listSync().where(
+              (e) =>
+                  e.path.contains('.backup_') ||
+                  e.path.contains('.staging_') ||
+                  e.path.contains('.rollback_discard_'),
+            );
+            expect(leftovers, isEmpty);
+          }
+
+          // Case D: normal retry succeeds cleanly and durably removes tombstone
+          manager.persistUninstalledOverride = null;
+          final installed = await runInstall();
+          expect(installed.version, '1.0.0');
+          expect(expectedModDir.existsSync(), isTrue);
+          expect(
+            File('${expectedModDir.path}/index.html').readAsStringSync(),
+            '<html><body>FIRST_V1_BODY</body></html>',
+          );
+          expect(abStore.getRecord(moduleId)?.activeVersion, '1.0.0');
+          expect(manager.getInstalled(moduleId)?.version, '1.0.0');
+          expect(manager.isModuleRunnable(moduleId), isTrue);
+          final prefsAfterD = await SharedPreferences.getInstance();
+          expect(
+            prefsAfterD.getStringList('bodock_uninstalled_modules_v1') ?? const <String>[],
+            isNot(contains(moduleId)),
+          );
+        },
+      );
+    }
+  });
+
+  group('18. Post-backup-move mid-swap filesystem failure rollback (Bytes & LocalFile)', () {
+    Uint8List buildWebBdmZip(String id, String version, String htmlBody) {
+      final manifestBytes = utf8.encode(jsonEncode({
+        'id': id,
+        'name': 'MidSwap $id',
+        'version': version,
+        'layer': 'secondmod',
+        'format': 'web.BDM',
+        'entry': 'index.html',
+      }));
+      final htmlBytes = utf8.encode('<html><body>$htmlBody</body></html>');
+      final archive = Archive()
+        ..addFile(ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
+        ..addFile(ArchiveFile('index.html', htmlBytes.length, htmlBytes));
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    for (final viaLocalFile in <bool>[false, true]) {
+      final modeLabel = viaLocalFile ? 'installThirdPartyFromLocalFile' : 'installThirdPartyFromBytes';
+      test(
+        '$modeLabel restores exact prior disk bytes, A/B slot, metadata, runnable state & availableUpdates when real stagingDir.rename fails AFTER modDir was moved to backupDir, then succeeds on retry',
+        () async {
+          TestWidgetsFlutterBinding.ensureInitialized();
+          SharedPreferences.setMockInitialValues({});
+          final tempDir = await Directory.systemTemp.createTemp('bodock_midswap_tx_');
+          addTearDown(() async {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(
+              const MethodChannel('plugins.flutter.io/path_provider'),
+              null,
+            );
+            if (await tempDir.exists()) {
+              await tempDir.delete(recursive: true);
+            }
+          });
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (call) async => tempDir.path,
+          );
+
+          final abStore = BodockAbSlotStore(Directory('${tempDir.path}/ab_slots'));
+          final bridge = BodockRootBridge();
+          await abStore.init();
+          await bridge.init();
+          final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+
+          final moduleId = viaLocalFile ? 'midswap-file-app' : 'midswap-bytes-app';
+          final v1Bytes = buildWebBdmZip(moduleId, '1.0.0', 'MIDSWAP_V1_ORIGINAL');
+          final v2Bytes = buildWebBdmZip(moduleId, '2.0.0', 'MIDSWAP_V2_NEW');
+          final v2Sha = BodockModuleCrypto.sha256Hex(v2Bytes);
+          final v1File = File('${tempDir.path}/$moduleId-v1.web.BDM')
+            ..writeAsBytesSync(v1Bytes);
+          final v2File = File('${tempDir.path}/$moduleId-v2.web.BDM')
+            ..writeAsBytesSync(v2Bytes);
+
+          final httpClient = MockClient((req) async {
+            if (req.url.toString().contains('registry.json')) {
+              return _jsonResp({
+                'schemaVersion': 3,
+                'generatedAt': '2027-01-01T09:00:00Z',
+                'modules': [
+                  {
+                    'id': moduleId,
+                    'name': 'MidSwap $moduleId',
+                    'version': '2.0.0',
+                    'layer': 'secondmod',
+                    'format': 'web.BDM',
+                    'entry': 'index.html',
+                    'url': 'https://bdo.753210.xyz/mod/$moduleId-v2.web.BDM',
+                    'sha256': v2Sha,
+                  },
+                ],
+              });
+            }
+            return http.Response('not found', 404);
+          });
+
+          final manager = BodockModuleManager()
+            ..attachEvcRuntime(runtime)
+            ..configureModuleHttpClientForTest(httpClient);
+          addTearDown(manager.dispose);
+
+          Future<BodockModuleManifest> installPkg(Uint8List bytes, File file, String name) {
+            if (viaLocalFile) {
+              return manager.installThirdPartyFromLocalFile(file.path);
+            }
+            return manager.installThirdPartyFromBytes(bytes, fileName: name);
+          }
+
+          final installedV1 = await installPkg(v1Bytes, v1File, '$moduleId-v1.web.BDM');
+          final modDirPath = installedV1.localPath!;
+          await manager.checkAllUpdates();
+          expect(manager.getAvailableUpdate(moduleId)?.version, '2.0.0');
+
+          // Inject REAL post-backup-move filesystem failure:
+          // Verify modDir was ALREADY moved to backupDir, then delete stagingDir so
+          // the real `await stagingDir.rename(modDir.path)` throws FileSystemException.
+          var hookObservedBackupMoved = false;
+          manager.beforeStagingSwapForTest = (id, stagingDir, modDir, backupDir) async {
+            if (backupDir != null && backupDir.existsSync() && !modDir.existsSync()) {
+              hookObservedBackupMoved = true;
+            }
+            await stagingDir.delete(recursive: true);
+          };
+
+          await expectLater(
+            installPkg(v2Bytes, v2File, '$moduleId-v2.web.BDM'),
+            throwsA(isA<FileSystemException>()),
+          );
+          expect(hookObservedBackupMoved, isTrue);
+
+          // Exact prior disk bytes, A/B slot, metadata, runnable state & availableUpdates restored!
+          expect(
+            File('$modDirPath/index.html').readAsStringSync(),
+            '<html><body>MIDSWAP_V1_ORIGINAL</body></html>',
+          );
+          expect(abStore.getRecord(moduleId)?.activeVersion, '1.0.0');
+          expect(manager.getInstalled(moduleId)?.version, '1.0.0');
+          expect(manager.isModuleRunnable(moduleId), isTrue);
+          expect(manager.getAvailableUpdate(moduleId)?.version, '2.0.0');
+          final leftovers = Directory(modDirPath).parent.listSync().where(
+            (e) =>
+                e.path.contains('.backup_') ||
+                e.path.contains('.staging_') ||
+                e.path.contains('.rollback_discard_'),
+          );
+          expect(leftovers, isEmpty);
+
+          // Retry succeeds cleanly once filesystem obstacle is cleared
+          manager.beforeStagingSwapForTest = null;
+          final installedV2 = await installPkg(v2Bytes, v2File, '$moduleId-v2.web.BDM');
+          expect(installedV2.version, '2.0.0');
+          expect(
+            File('$modDirPath/index.html').readAsStringSync(),
+            '<html><body>MIDSWAP_V2_NEW</body></html>',
+          );
+          expect(abStore.getRecord(moduleId)?.activeVersion, '2.0.0');
+          expect(manager.getInstalled(moduleId)?.version, '2.0.0');
+          expect(manager.getAvailableUpdate(moduleId), isNull);
+        },
+      );
+    }
+  });
+
+  group('19. Web installThirdPartyFromBytes durable save failure & prefs rollback (first install + upgrade + retry)', () {
+    Uint8List buildWebBdmZip(String id, String version, String htmlBody) {
+      final manifestBytes = utf8.encode(jsonEncode({
+        'id': id,
+        'name': 'Web $id',
+        'version': version,
+        'layer': 'secondmod',
+        'format': 'web.BDM',
+        'entry': 'index.html',
+      }));
+      final htmlBytes = utf8.encode('<html><body>$htmlBody</body></html>');
+      final archive = Archive()
+        ..addFile(ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
+        ..addFile(ArchiveFile('index.html', htmlBytes.length, htmlBytes));
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    test(
+      'restores prior web package, A/B slot, metadata, availableUpdates & durable tombstone on web save false/exception and prefs failure for both first install and upgrade, and verifies web platform never mutates _memModPackages before durable write',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        const moduleId = 'web-tx-app';
+        SharedPreferences.setMockInitialValues({
+          'bodock_uninstalled_modules_v1': <String>[moduleId],
+        });
+        final tempDir = await Directory.systemTemp.createTemp('bodock_web_tx_');
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+
+        final abStore = BodockAbSlotStore(Directory('${tempDir.path}/ab_slots'));
+        final bridge = BodockRootBridge();
+        await abStore.init();
+        await bridge.init();
+        final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+
+        final v1Bytes = buildWebBdmZip(moduleId, '1.0.0', 'WEB_V1_TRUSTED');
+        final v2Bytes = buildWebBdmZip(moduleId, '2.0.0', 'WEB_V2_PROMOTED');
+        final v2Sha = BodockModuleCrypto.sha256Hex(v2Bytes);
+
+        final httpClient = MockClient((req) async {
+          if (req.url.toString().contains('registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T09:00:00Z',
+              'modules': [
+                {
+                  'id': moduleId,
+                  'name': 'Web $moduleId',
+                  'version': '2.0.0',
+                  'layer': 'secondmod',
+                  'format': 'web.BDM',
+                  'entry': 'index.html',
+                  'url': 'https://bdo.753210.xyz/mod/$moduleId-v2.web.BDM',
+                  'sha256': v2Sha,
+                },
+              ],
+            });
+          }
+          return http.Response('not found', 404);
+        });
+
+        // Simulated browser storage (L1 memory + durable IDB/localStorage)
+        final webStore = <String, String>{};
+        var saveMode = 'ok'; // 'ok' | 'false_dirty' | 'throw_dirty'
+
+        final manager = BodockModuleManager()
+          ..attachEvcRuntime(runtime)
+          ..configureModuleHttpClientForTest(httpClient)
+          ..forceWebInstallPathForTest = true;
+        manager.webLoadModulePackageOverride = (id) async => webStore[id];
+        manager.webDeleteModulePackageOverride = (id) async {
+          webStore.remove(id);
+        };
+        manager.webSaveModulePackageOverride = (id, payload) async {
+          if (saveMode == 'false_dirty') {
+            // Simulate a partial dirty write before returning false -> rollback MUST clean it up!
+            webStore[id] = payload;
+            return false;
+          }
+          if (saveMode == 'throw_dirty') {
+            webStore[id] = payload;
+            throw Exception('simulated IndexedDB/localStorage write exception');
+          }
+          webStore[id] = payload;
+          return true;
+        };
+        addTearDown(manager.dispose);
+        await manager.loadLocalState();
+
+        // === Phase 1: First install failures (must leave ZERO leftover web package & preserve tombstone) ===
+        saveMode = 'false_dirty';
+        await expectLater(
+          manager.installThirdPartyFromBytes(v1Bytes, fileName: '$moduleId-v1.web.BDM'),
+          throwsA(isA<StateError>()),
+        );
+        expect(webStore.containsKey(moduleId), isFalse);
+        expect(abStore.getRecord(moduleId), isNull);
+        expect(manager.getInstalled(moduleId), isNull);
+        expect(
+          (await SharedPreferences.getInstance()).getStringList('bodock_uninstalled_modules_v1'),
+          contains(moduleId),
+        );
+
+        saveMode = 'throw_dirty';
+        await expectLater(
+          manager.installThirdPartyFromBytes(v1Bytes, fileName: '$moduleId-v1.web.BDM'),
+          throwsA(isA<Exception>()),
+        );
+        expect(webStore.containsKey(moduleId), isFalse);
+        expect(abStore.getRecord(moduleId), isNull);
+        expect(manager.getInstalled(moduleId), isNull);
+
+        saveMode = 'ok';
+        manager.persistInstalledOverride = (_, __) async => false;
+        await expectLater(
+          manager.installThirdPartyFromBytes(v1Bytes, fileName: '$moduleId-v1.web.BDM'),
+          throwsA(isA<StateError>()),
+        );
+        expect(webStore.containsKey(moduleId), isFalse);
+        expect(abStore.getRecord(moduleId), isNull);
+        expect(manager.getInstalled(moduleId), isNull);
+        expect(
+          (await SharedPreferences.getInstance()).getStringList('bodock_uninstalled_modules_v1'),
+          contains(moduleId),
+        );
+
+        // First install succeeds cleanly on retry
+        manager.persistInstalledOverride = null;
+        final installedV1 = await manager.installThirdPartyFromBytes(
+          v1Bytes,
+          fileName: '$moduleId-v1.web.BDM',
+        );
+        expect(installedV1.version, '1.0.0');
+        final v1StoredPayload = webStore[moduleId];
+        expect(v1StoredPayload, isNotNull);
+        expect(v1StoredPayload, contains('WEB_V1_TRUSTED'));
+        expect(abStore.getRecord(moduleId)?.activeVersion, '1.0.0');
+        expect(
+          (await SharedPreferences.getInstance()).getStringList('bodock_uninstalled_modules_v1') ?? const <String>[],
+          isNot(contains(moduleId)),
+        );
+
+        // Populate availableUpdates (2.0.0)
+        await manager.checkAllUpdates();
+        expect(manager.getAvailableUpdate(moduleId)?.version, '2.0.0');
+
+        // === Phase 2: Upgrade over v1 failures (must restore exact v1 web package + A/B + metadata + availableUpdates) ===
+        saveMode = 'false_dirty';
+        await expectLater(
+          manager.installThirdPartyFromBytes(v2Bytes, fileName: '$moduleId-v2.web.BDM'),
+          throwsA(isA<StateError>()),
+        );
+        // Note: rollback invokes saveWebPkg with previousWebPackage; switch back to ok? Wait:
+        // During false_dirty, rollback calls saveWebPkg while saveMode was still false_dirty, so
+        // test realistic transient failure where only the first (candidate) call fails and rollback succeeds!
+        saveMode = 'ok';
+        webStore[moduleId] = v1StoredPayload!;
+        var failNextSaveOnce = true;
+        manager.webSaveModulePackageOverride = (id, payload) async {
+          if (failNextSaveOnce) {
+            failNextSaveOnce = false;
+            webStore[id] = payload; // dirty write
+            return false;
+          }
+          webStore[id] = payload;
+          return true;
+        };
+        await expectLater(
+          manager.installThirdPartyFromBytes(v2Bytes, fileName: '$moduleId-v2.web.BDM'),
+          throwsA(isA<StateError>()),
+        );
+        expect(webStore[moduleId], v1StoredPayload);
+        expect(abStore.getRecord(moduleId)?.activeVersion, '1.0.0');
+        expect(manager.getInstalled(moduleId)?.version, '1.0.0');
+        expect(manager.getAvailableUpdate(moduleId)?.version, '2.0.0');
+
+        // Upgrade throws once on candidate save -> rollback restores exact v1
+        var throwNextSaveOnce = true;
+        manager.webSaveModulePackageOverride = (id, payload) async {
+          if (throwNextSaveOnce) {
+            throwNextSaveOnce = false;
+            webStore[id] = payload; // dirty write
+            throw Exception('transient IDB error');
+          }
+          webStore[id] = payload;
+          return true;
+        };
+        await expectLater(
+          manager.installThirdPartyFromBytes(v2Bytes, fileName: '$moduleId-v2.web.BDM'),
+          throwsA(isA<Exception>()),
+        );
+        expect(webStore[moduleId], v1StoredPayload);
+        expect(abStore.getRecord(moduleId)?.activeVersion, '1.0.0');
+        expect(manager.getInstalled(moduleId)?.version, '1.0.0');
+        expect(manager.getAvailableUpdate(moduleId)?.version, '2.0.0');
+
+        // Upgrade save succeeds, then prefs.setString == false -> rollback restores exact v1
+        manager.persistInstalledOverride = (_, __) async => false;
+        await expectLater(
+          manager.installThirdPartyFromBytes(v2Bytes, fileName: '$moduleId-v2.web.BDM'),
+          throwsA(isA<StateError>()),
+        );
+        expect(webStore[moduleId], v1StoredPayload);
+        expect(abStore.getRecord(moduleId)?.activeVersion, '1.0.0');
+        expect(manager.getInstalled(moduleId)?.version, '1.0.0');
+        expect(manager.getAvailableUpdate(moduleId)?.version, '2.0.0');
+
+        // Retry succeeds cleanly to v2
+        manager.persistInstalledOverride = null;
+        final installedV2 = await manager.installThirdPartyFromBytes(
+          v2Bytes,
+          fileName: '$moduleId-v2.web.BDM',
+        );
+        expect(installedV2.version, '2.0.0');
+        expect(webStore[moduleId], contains('WEB_V2_PROMOTED'));
+        expect(abStore.getRecord(moduleId)?.activeVersion, '2.0.0');
+        expect(manager.getInstalled(moduleId)?.version, '2.0.0');
+        expect(manager.getAvailableUpdate(moduleId), isNull);
+
+        // Static invariant: bodock_web_platform_web.dart must only write _memModPackages[moduleId] AFTER persistedDurably == true
+        final webPlatSrc = File('lib/src/runtime/bodock_web_platform_web.dart').readAsStringSync();
+        final fnStart = webPlatSrc.indexOf('Future<bool> bodockWebSaveModulePackage(');
+        final fnEnd = webPlatSrc.indexOf('Future<String?> bodockWebLoadModulePackage(', fnStart);
+        final fnBody = webPlatSrc.substring(fnStart, fnEnd);
+        final idbPutIdx = fnBody.indexOf('await _idbPut(moduleId, payload)');
+        final memWriteIdx = fnBody.indexOf('_memModPackages[moduleId] = payload');
+        expect(idbPutIdx, greaterThan(0));
+        expect(memWriteIdx, greaterThan(idbPutIdx));
+      },
+    );
+  });
 }
