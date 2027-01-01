@@ -326,10 +326,14 @@ void main() {
       expect(find.textContaining('codock_dialog_app.web.BDM'), findsOneWidget);
       expect(find.text('파일 변경'), findsOneWidget);
 
-      // Submit install
+      // Submit install inside runAsync and wait deterministically for real
+      // disk/prefs I/O to complete before pumpAndSettle (avoids 100ms CI race).
       await tester.runAsync(() async {
         await tester.tap(find.text('설치').last);
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (callbackInstalled == null && DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
       });
       await tester.pumpAndSettle();
 

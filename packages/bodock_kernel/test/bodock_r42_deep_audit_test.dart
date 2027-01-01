@@ -541,13 +541,14 @@ void main() {
       final manager = await _createManagerWithAbStore(tempDir, httpClient: client);
       addTearDown(manager.dispose);
 
-      const manifest = BodockModuleManifest(
+      final manifest = BodockModuleManifest(
         id: 'sys-store',
         name: 'Store Core',
         version: '2.0.0',
         layer: BodockLayer.sysmod,
         entry: 'service.js',
         downloadUrl: 'https://bdo.753210.xyz/sysmod/sys-store.bodock',
+        sha256: BodockModuleCrypto.sha256Hex(zipBytes),
       );
 
       final installed = await manager.installModule(manifest);

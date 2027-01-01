@@ -1283,4 +1283,593 @@ void main() {
       },
     );
   });
+
+  group('11. Mandatory SHA-256 on higher-version updates & non-BDM ZIP installs', () {
+    Uint8List buildZip(Map<String, List<int>> files) {
+      final archive = Archive();
+      for (final e in files.entries) {
+        archive.addFile(ArchiveFile(e.key, e.value.length, e.value));
+      }
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    test(
+      'fetchRegistry -> silentSyncAndForceUpdateAll & installModule reject missing/blank/malformed SHA while preserving installed data and pending oobe',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_sha_mandatory_');
+        addTearDown(() async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tempDir.path,
+        );
+
+        final v1Zip = buildZip({
+          'manifest.json': utf8.encode(jsonEncode({'id': 'legacy-zip', 'version': '1.0.0'})),
+          'service.js': utf8.encode('V1_TRUSTED_BYTES'),
+        });
+        final v1Sha = BodockModuleCrypto.sha256Hex(v1Zip);
+
+        final v2Zip = buildZip({
+          'manifest.json': utf8.encode(jsonEncode({'id': 'legacy-zip', 'version': '2.0.0'})),
+          'service.js': utf8.encode('V2_UNVERIFIED_BYTES'),
+        });
+
+        final bdmV1 = BodockModuleCrypto.encrypt(
+          plaintext: Uint8List.fromList([1, 2, 3, 4]),
+          moduleId: 'clock',
+        );
+        final bdmV1Sha = BodockModuleCrypto.sha256Hex(bdmV1);
+        final mealV1 = BodockModuleCrypto.encrypt(
+          plaintext: Uint8List.fromList([9, 10, 11, 12]),
+          moduleId: 'meal',
+        );
+        final mealV1Sha = BodockModuleCrypto.sha256Hex(mealV1);
+        final bdmV2 = BodockModuleCrypto.encrypt(
+          plaintext: Uint8List.fromList([5, 6, 7, 8]),
+          moduleId: 'clock',
+        );
+
+        final abStore = BodockAbSlotStore(tempDir);
+        await abStore.init();
+        final runtime = BodockEvcRuntime(abStore: abStore, bridge: BodockRootBridge());
+
+        final v2Requests = <String>[];
+        final httpClient = MockClient((req) async {
+          final url = req.url.toString();
+          if (url.contains('-v2.')) {
+            v2Requests.add(url);
+          }
+          if (url.contains('registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T08:00:00Z',
+              'modules': [
+                // Higher version non-BDM ZIP with MISSING sha256
+                {
+                  'id': 'legacy-zip',
+                  'name': 'Legacy Zip',
+                  'version': '2.0.0',
+                  'layer': 'secondmod',
+                  'entry': 'service.js',
+                  'downloadUrl': 'https://bdo.753210.xyz/modules/legacy-zip-v2.bodock',
+                },
+                // Higher version BDM with BLANK sha256
+                {
+                  'id': 'clock',
+                  'name': '시계',
+                  'version': '2.0.0',
+                  'layer': 'firstmod',
+                  'format': 'flutter.BDM',
+                  'url': 'https://bdo.753210.xyz/first/clock-v2.flutter.BDM',
+                  'sha256': '   ',
+                  'entry': 'main.evc',
+                },
+                // Higher version BDM with MALFORMED sha256
+                {
+                  'id': 'meal',
+                  'name': '급식',
+                  'version': '2.0.0',
+                  'layer': 'firstmod',
+                  'format': 'flutter.BDM',
+                  'url': 'https://bdo.753210.xyz/first/meal-v2.flutter.BDM',
+                  'sha256': 'not-a-valid-64-hex-sha',
+                  'entry': 'main.evc',
+                },
+                // Un-installable pending oobe metadata (must remain in catalog)
+                {
+                  'id': 'oobe',
+                  'name': 'OOBE',
+                  'version': '2.0.0',
+                  'layer': 'sysmod',
+                  'format': 'sys.BDM',
+                  'url': 'https://bdo.753210.xyz/sysmod/oobe.sys.BDM',
+                  'sha256': '',
+                  'pending': true,
+                  'entry': 'main.evc',
+                },
+              ],
+            });
+          }
+          if (url.endsWith('legacy-zip-v1.bodock')) {
+            return http.Response.bytes(v1Zip, 200);
+          }
+          if (url.endsWith('legacy-zip-v2.bodock')) {
+            return http.Response.bytes(v2Zip, 200);
+          }
+          if (url.endsWith('clock-v1.flutter.BDM')) {
+            return http.Response.bytes(bdmV1, 200);
+          }
+          if (url.endsWith('meal-v1.flutter.BDM')) {
+            return http.Response.bytes(mealV1, 200);
+          }
+          if (url.endsWith('clock-v2.flutter.BDM') || url.endsWith('meal-v2.flutter.BDM')) {
+            return http.Response.bytes(bdmV2, 200);
+          }
+          return http.Response('not found', 404);
+        });
+
+        final manager = BodockModuleManager()
+          ..attachEvcRuntime(runtime)
+          ..configureModuleHttpClientForTest(httpClient);
+        addTearDown(manager.dispose);
+
+        // Pre-install trusted v1 ZIP and v1 BDM
+        final installedZip = await manager.installModule(BodockModuleManifest(
+          id: 'legacy-zip',
+          name: 'Legacy Zip',
+          version: '1.0.0',
+          layer: BodockLayer.secondmod,
+          entry: 'service.js',
+          downloadUrl: 'https://bdo.753210.xyz/modules/legacy-zip-v1.bodock',
+          sha256: v1Sha,
+        ));
+        final installedClock = await manager.installModule(BodockModuleManifest(
+          id: 'clock',
+          name: '시계',
+          version: '1.0.0',
+          layer: BodockLayer.firstmod,
+          format: 'flutter.BDM',
+          url: 'https://bdo.753210.xyz/first/clock-v1.flutter.BDM',
+          sha256: bdmV1Sha,
+          entry: 'main.evc',
+        ));
+        final installedMeal = await manager.installModule(BodockModuleManifest(
+          id: 'meal',
+          name: '급식',
+          version: '1.0.0',
+          layer: BodockLayer.firstmod,
+          format: 'flutter.BDM',
+          url: 'https://bdo.753210.xyz/first/meal-v1.flutter.BDM',
+          sha256: mealV1Sha,
+          entry: 'main.evc',
+        ));
+
+        // 1. fetchRegistry preserves pending oobe metadata
+        final reg = await manager.fetchRegistry(force: true);
+        expect(reg.modules.any((m) => m.id == 'oobe' && m.isPending), isTrue);
+
+        // 2. hasAvailableModuleUpdate rejects higher version when SHA is missing/blank/malformed
+        final remoteZipMissing = reg.modules.firstWhere((m) => m.id == 'legacy-zip');
+        final remoteClockBlank = reg.modules.firstWhere((m) => m.id == 'clock');
+        final remoteMealMalformed = reg.modules.firstWhere((m) => m.id == 'meal');
+        expect(BodockModuleManager.hasAvailableModuleUpdate(remoteZipMissing, installedZip), isFalse);
+        expect(BodockModuleManager.hasAvailableModuleUpdate(remoteClockBlank, installedClock), isFalse);
+        expect(BodockModuleManager.hasAvailableModuleUpdate(remoteMealMalformed, installedMeal), isFalse);
+
+        // 3. silentSyncAndForceUpdateAll does not download or install any unverified module
+        await manager.silentSyncAndForceUpdateAll(
+          timeout: const Duration(seconds: 5),
+        );
+        expect(v2Requests, isEmpty);
+        expect(manager.getInstalled('legacy-zip')?.version, '1.0.0');
+        expect(manager.getInstalled('clock')?.version, '1.0.0');
+        expect(manager.getInstalled('meal')?.version, '1.0.0');
+
+        // 4. Direct installModule fails closed on missing, blank, and malformed SHA-256
+        for (final badSha in <String?>[null, '', '   ', 'deadbeef']) {
+          await expectLater(
+            manager.installModule(BodockModuleManifest(
+              id: 'legacy-zip',
+              name: 'Legacy Zip',
+              version: '2.0.0',
+              layer: BodockLayer.secondmod,
+              entry: 'service.js',
+              downloadUrl: 'https://bdo.753210.xyz/modules/legacy-zip-v2.bodock',
+              sha256: badSha,
+            )),
+            throwsA(isA<StateError>()),
+          );
+          await expectLater(
+            manager.installModule(BodockModuleManifest(
+              id: 'clock',
+              name: '시계',
+              version: '2.0.0',
+              layer: BodockLayer.firstmod,
+              format: 'flutter.BDM',
+              url: 'https://bdo.753210.xyz/first/clock-v2.flutter.BDM',
+              sha256: badSha,
+              entry: 'main.evc',
+            )),
+            throwsA(isA<StateError>()),
+          );
+        }
+
+        // Verify original installed ZIP bytes & metadata untouched
+        expect(manager.getInstalled('legacy-zip')?.version, '1.0.0');
+        expect(
+          File('${installedZip.localPath}/service.js').readAsStringSync(),
+          'V1_TRUSTED_BYTES',
+        );
+        expect(manager.getInstalled('clock')?.version, '1.0.0');
+        expect(abStore.getRecord('clock')?.activeVersion, '1.0.0');
+      },
+    );
+  });
+
+  group('12. Non-BDM ZIP transactional backup & disk+metadata rollback', () {
+    Uint8List buildZip(Map<String, List<int>> files) {
+      final archive = Archive();
+      for (final e in files.entries) {
+        archive.addFile(ArchiveFile(e.key, e.value.length, e.value));
+      }
+      return Uint8List.fromList(ZipEncoder().encode(archive));
+    }
+
+    test(
+      'retains backup until prefs commit completes and restores exact disk bytes, metadata, active state & availableUpdates on setString==false, exception, and file failure',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues({});
+        final tempDir = await Directory.systemTemp.createTemp('bodock_zip_tx_rollback_');
+        addTearDown(() async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tempDir.path,
+        );
+
+        final v1Bytes = buildZip({
+          'manifest.json': utf8.encode(jsonEncode({'id': 'tx-zip', 'version': '1.0.0'})),
+          'service.js': utf8.encode('V1_ORIGINAL_DISK_BYTES'),
+        });
+        final v1Sha = BodockModuleCrypto.sha256Hex(v1Bytes);
+
+        final v2Bytes = buildZip({
+          'manifest.json': utf8.encode(jsonEncode({'id': 'tx-zip', 'version': '2.0.0'})),
+          'service.js': utf8.encode('V2_NEW_DISK_BYTES'),
+        });
+        final v2Sha = BodockModuleCrypto.sha256Hex(v2Bytes);
+
+        final badSlipZip = buildZip({
+          '../escape.txt': utf8.encode('EVIL_TRAVERSAL'),
+        });
+        final badSlipSha = BodockModuleCrypto.sha256Hex(badSlipZip);
+
+        final httpClient = MockClient((req) async {
+          final url = req.url.toString();
+          if (url.endsWith('tx-zip-v1.bodock')) return http.Response.bytes(v1Bytes, 200);
+          if (url.endsWith('tx-zip-v2.bodock')) return http.Response.bytes(v2Bytes, 200);
+          if (url.endsWith('tx-zip-bad.bodock')) return http.Response.bytes(badSlipZip, 200);
+          if (url.contains('registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T09:00:00Z',
+              'modules': [
+                {
+                  'id': 'tx-zip',
+                  'name': 'TX Zip',
+                  'version': '2.0.0',
+                  'layer': 'secondmod',
+                  'entry': 'service.js',
+                  'downloadUrl': 'https://bdo.753210.xyz/modules/tx-zip-v2.bodock',
+                  'sha256': v2Sha,
+                },
+              ],
+            });
+          }
+          return http.Response('not found', 404);
+        });
+
+        final manager = BodockModuleManager()
+          ..configureModuleHttpClientForTest(httpClient);
+        addTearDown(manager.dispose);
+
+        final v1 = BodockModuleManifest(
+          id: 'tx-zip',
+          name: 'TX Zip',
+          version: '1.0.0',
+          layer: BodockLayer.secondmod,
+          entry: 'service.js',
+          downloadUrl: 'https://bdo.753210.xyz/modules/tx-zip-v1.bodock',
+          sha256: v1Sha,
+        );
+        final installedV1 = await manager.installModule(v1);
+        final modDirPath = installedV1.localPath!;
+        expect(File('$modDirPath/service.js').readAsStringSync(), 'V1_ORIGINAL_DISK_BYTES');
+
+        // Populate availableUpdates via real checkForUpdates()
+        await manager.checkAllUpdates();
+        expect(manager.getAvailableUpdate('tx-zip')?.version, '2.0.0');
+
+        final v2 = BodockModuleManifest(
+          id: 'tx-zip',
+          name: 'TX Zip',
+          version: '2.0.0',
+          layer: BodockLayer.secondmod,
+          entry: 'service.js',
+          downloadUrl: 'https://bdo.753210.xyz/modules/tx-zip-v2.bodock',
+          sha256: v2Sha,
+        );
+
+        // Failure injection A: prefs.setString returns false
+        manager.persistInstalledOverride = (_, __) async => false;
+        await expectLater(manager.installModule(v2), throwsA(isA<StateError>()));
+        expect(File('$modDirPath/service.js').readAsStringSync(), 'V1_ORIGINAL_DISK_BYTES');
+        expect(manager.getInstalled('tx-zip')?.version, '1.0.0');
+        expect(manager.getAvailableUpdate('tx-zip')?.version, '2.0.0');
+        expect(manager.isModuleRunnable('tx-zip'), isTrue);
+
+        // Failure injection B: prefs commit throws an exception
+        manager.persistInstalledOverride = (_, __) async => throw Exception('simulated prefs write error');
+        await expectLater(manager.installModule(v2), throwsA(isA<Exception>()));
+        expect(File('$modDirPath/service.js').readAsStringSync(), 'V1_ORIGINAL_DISK_BYTES');
+        expect(manager.getInstalled('tx-zip')?.version, '1.0.0');
+        expect(manager.getAvailableUpdate('tx-zip')?.version, '2.0.0');
+        expect(manager.isModuleRunnable('tx-zip'), isTrue);
+
+        // Failure injection C: file/staging failure (zip-slip)
+        manager.persistInstalledOverride = null;
+        await expectLater(
+          manager.installModule(BodockModuleManifest(
+            id: 'tx-zip',
+            name: 'TX Zip',
+            version: '2.0.0',
+            layer: BodockLayer.secondmod,
+            entry: 'service.js',
+            downloadUrl: 'https://bdo.753210.xyz/modules/tx-zip-bad.bodock',
+            sha256: badSlipSha,
+          )),
+          throwsA(isA<FormatException>()),
+        );
+        expect(File('$modDirPath/service.js').readAsStringSync(), 'V1_ORIGINAL_DISK_BYTES');
+        expect(manager.getInstalled('tx-zip')?.version, '1.0.0');
+        expect(manager.getAvailableUpdate('tx-zip')?.version, '2.0.0');
+
+        // Confirm no stale backup/staging directories left behind
+        final parentEntries = Directory(modDirPath).parent.listSync();
+        expect(
+          parentEntries.where((e) => e.path.contains('.backup_') || e.path.contains('.staging_')),
+          isEmpty,
+        );
+      },
+    );
+  });
+
+  group('13. Registry merge pending->active trust/version/SHA policy via real fetchRegistry', () {
+    test(
+      'blocks pending(2.0.0 + valid SHA) -> active(1.0.0 / missing SHA) downgrade while allowing safe pending -> active promotion and preserving 38 modules + oobe',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+
+        const baselineIds = <String>[
+          'auth', 'class-messaging', 'cloud-core', 'files-core', 'neis',
+          'office-overlay', 'pdf-viewer', 'pen-tools', 'scheduler', 'school',
+          'store', 'tbp-viewer', 'timetable', 'webview',
+          'assessment', 'calendar', 'class-msg', 'clock', 'cloud', 'meal',
+          'meal-call', 'memo', 'otp-passkey', 'pendock', 'teacher-hub',
+          'drive-manager', 'files', 'calculator', 'noise', 'random', 'search',
+          'video', 'pdf-pen', 'timer-web', 'team-scoreboard',
+          'class-routine-timer', 'pomodoro-timer',
+        ];
+
+        Map<String, dynamic> mkMod(
+          String id, {
+          String version = '2.0.0',
+          String sha = _shaA,
+          bool pending = false,
+          String layer = 'firstmod',
+          String format = 'flutter.BDM',
+        }) =>
+            {
+              'id': id,
+              'name': id,
+              'version': version,
+              'layer': layer,
+              'format': format,
+              'url': 'https://bdo.753210.xyz/mod/$id.$format',
+              'sha256': sha,
+              'pending': pending,
+              'entry': 'main.evc',
+            };
+
+        // Mirror 0 (Bodock): 37 baseline + oobe(pending), with:
+        // - `pdf-pen` pending:true at 2.0.0 with valid SHA (must NOT be downgraded by active 1.0.0/no-SHA!)
+        // - `timer-web` pending:true at 1.0.0 with empty SHA (CAN be safely promoted by active 1.0.0 + valid SHA!)
+        final bodockMods = <Map<String, dynamic>>[
+          for (final id in baselineIds)
+            if (id == 'pdf-pen')
+              mkMod(id, version: '2.0.0', sha: _shaA, pending: true)
+            else if (id == 'timer-web')
+              mkMod(id, version: '1.0.0', sha: '', pending: true)
+            else
+              mkMod(id),
+          mkMod('oobe', version: '2.0.0', sha: '', pending: true, layer: 'sysmod', format: 'sys.BDM'),
+        ];
+
+        // Mirror 1 (External): newer generatedAt, 37 modules (no oobe), with:
+        // - `pdf-pen` active (pending:false) at OLDER 1.0.0 + missing SHA -> MUST BE REJECTED!
+        // - `timer-web` active (pending:false) at 1.0.0 + valid SHA + HTTPS -> MUST BE PROMOTED!
+        final externalMods = <Map<String, dynamic>>[
+          for (final id in baselineIds)
+            if (id == 'pdf-pen')
+              mkMod(id, version: '1.0.0', sha: '', pending: false)
+            else if (id == 'timer-web')
+              mkMod(id, version: '1.0.0', sha: _shaB, pending: false)
+            else
+              mkMod(id),
+        ];
+
+        final client = MockClient((req) async {
+          final url = req.url.toString();
+          if (url.contains('Bodock/main/hosting/bodock/store/registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T01:00:00Z',
+              'modules': bodockMods,
+            });
+          }
+          if (url.contains('Bodock-store/main/registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T09:00:00Z',
+              'modules': externalMods,
+            });
+          }
+          return http.Response('not found', 404);
+        });
+
+        final manager = BodockModuleManager()
+          ..configureModuleHttpClientForTest(client);
+        addTearDown(manager.dispose);
+
+        final merged = await manager.fetchRegistry(force: true);
+        expect(merged.modules.length, 38);
+        expect(merged.modules.any((m) => m.id == 'oobe' && m.isPending), isTrue);
+
+        // pdf-pen MUST stay 2.0.0 with valid SHA (pending->active downgrade/integrity loss blocked)
+        final pdfPen = merged.modules.firstWhere((m) => m.id == 'pdf-pen');
+        expect(pdfPen.version, '2.0.0');
+        expect(pdfPen.sha256, _shaA);
+        expect(pdfPen.isPending, isTrue);
+
+        // timer-web IS safely promoted to active 1.0.0 with valid SHA
+        final timerWeb = merged.modules.firstWhere((m) => m.id == 'timer-web');
+        expect(timerWeb.version, '1.0.0');
+        expect(timerWeb.sha256, _shaB);
+        expect(timerWeb.isPending, isFalse);
+      },
+    );
+  });
+
+  group('14. Canonical alias collision handling via real fetchRegistry', () {
+    test(
+      'deduplicates clock/mod-clock and auth/sys-auth under canonical ID without duplicating or downgrading while preserving cloud + drive-manager + oobe (38 modules)',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+
+        const baselineIds = <String>[
+          'auth', 'class-messaging', 'cloud-core', 'files-core', 'neis',
+          'office-overlay', 'pdf-viewer', 'pen-tools', 'scheduler', 'school',
+          'store', 'tbp-viewer', 'timetable', 'webview',
+          'assessment', 'calendar', 'class-msg', 'clock', 'cloud', 'meal',
+          'meal-call', 'memo', 'otp-passkey', 'pendock', 'teacher-hub',
+          'drive-manager', 'files', 'calculator', 'noise', 'random', 'search',
+          'video', 'pdf-pen', 'timer-web', 'team-scoreboard',
+          'class-routine-timer', 'pomodoro-timer',
+        ];
+
+        Map<String, dynamic> mkMod(
+          String id, {
+          String version = '2.0.0',
+          String sha = _shaA,
+          bool pending = false,
+          String layer = 'firstmod',
+          String format = 'flutter.BDM',
+        }) =>
+            {
+              'id': id,
+              'name': id,
+              'version': version,
+              'layer': layer,
+              'format': format,
+              'url': 'https://bdo.753210.xyz/mod/$id.$format',
+              'sha256': sha,
+              'pending': pending,
+              'entry': 'main.evc',
+            };
+
+        // Mirror 0 (Bodock): 38 canonical modules (includes clock 2.0.0, auth 2.0.0, cloud, drive-manager, oobe)
+        final bodockMods = <Map<String, dynamic>>[
+          for (final id in baselineIds) mkMod(id, version: '2.0.0', sha: _shaA),
+          mkMod('oobe', version: '2.0.0', sha: '', pending: true, layer: 'sysmod', format: 'sys.BDM'),
+        ];
+
+        // Mirror 1 (External): uses legacy aliases `mod-clock` (newer 2.1.0) and `sys-auth` (older 1.5.0)
+        final externalMods = <Map<String, dynamic>>[
+          mkMod('mod-clock', version: '2.1.0', sha: _shaB),
+          mkMod('sys-auth', version: '1.5.0', sha: _shaB, layer: 'sysmod', format: 'sys.BDM'),
+        ];
+
+        final client = MockClient((req) async {
+          final url = req.url.toString();
+          if (url.contains('Bodock/main/hosting/bodock/store/registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T01:00:00Z',
+              'modules': bodockMods,
+            });
+          }
+          if (url.contains('Bodock-store/main/registry.json')) {
+            return _jsonResp({
+              'schemaVersion': 3,
+              'generatedAt': '2027-01-01T09:00:00Z',
+              'modules': externalMods,
+            });
+          }
+          return http.Response('not found', 404);
+        });
+
+        final manager = BodockModuleManager()
+          ..configureModuleHttpClientForTest(client);
+        addTearDown(manager.dispose);
+
+        final merged = await manager.fetchRegistry(force: true);
+
+        // Must remain exactly 38 modules (no duplicate clock + mod-clock or auth + sys-auth!)
+        expect(merged.modules.length, 38);
+
+        // clock / mod-clock collapsed into 1 entry with newer version 2.1.0
+        final clockMatches = merged.modules
+            .where((m) => BodockModuleIds.canonicalize(m.id) == 'clock')
+            .toList();
+        expect(clockMatches.length, 1);
+        expect(clockMatches.first.version, '2.1.0');
+        expect(clockMatches.first.sha256, _shaB);
+
+        // auth / sys-auth collapsed into 1 entry keeping higher 2.0.0 (no downgrade to 1.5.0)
+        final authMatches = merged.modules
+            .where((m) => BodockModuleIds.canonicalize(m.id) == 'auth')
+            .toList();
+        expect(authMatches.length, 1);
+        expect(authMatches.first.version, '2.0.0');
+        expect(authMatches.first.id, 'auth');
+
+        // Distinct packages cloud, drive-manager, and pending oobe all preserved
+        expect(merged.modules.any((m) => m.id == 'cloud'), isTrue);
+        expect(merged.modules.any((m) => m.id == 'drive-manager'), isTrue);
+        expect(merged.modules.any((m) => m.id == 'oobe' && m.isPending), isTrue);
+      },
+    );
+  });
 }

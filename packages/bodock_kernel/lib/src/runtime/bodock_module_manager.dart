@@ -4577,18 +4577,39 @@ class BodockModuleManager extends ChangeNotifier {
     return remoteSha != localSha;
   }
 
+  /// Returns `true` iff [manifest] delivers a downloadable binary package
+  /// (`.BDM` or legacy `.bodock`/`.zip` archive) that requires a valid 64-hex
+  /// SHA-256 digest before update detection or installation.
+  static bool requiresVerifiedPackageSha256(BodockModuleManifest manifest) {
+    if (manifest.isBdmPackage) {
+      return true;
+    }
+    final downloadUrl = manifest.downloadUrl?.trim() ?? '';
+    final webUrl = manifest.url?.trim() ?? '';
+    if (downloadUrl.isNotEmpty && webUrl.isEmpty) {
+      return true;
+    }
+    return false;
+  }
+
   /// Returns `true` iff [remote] should be offered as an update over [local]
   /// (either strictly newer semver, or a trusted official same-version SHA-256 change).
-  /// Rejects malformed remote versions or malformed remote SHA-256 digests.
+  /// Rejects pending entries, malformed remote versions, malformed SHA-256 digests,
+  /// and missing/blank SHA-256 digests on downloadable package modules.
   static bool hasAvailableModuleUpdate(
     BodockModuleManifest remote,
     BodockModuleManifest local,
   ) {
+    if (remote.isPending) return false;
     if (!isValidSemver(remote.version)) return false;
     final rawRemoteSha = remote.sha256?.trim();
+    final normalizedRemoteSha = _normalizeSha256(rawRemoteSha);
     if (rawRemoteSha != null &&
         rawRemoteSha.isNotEmpty &&
-        _normalizeSha256(rawRemoteSha) == null) {
+        normalizedRemoteSha == null) {
+      return false;
+    }
+    if (requiresVerifiedPackageSha256(remote) && normalizedRemoteSha == null) {
       return false;
     }
     return isNewerVersion(remote.version, local.version) ||
@@ -9364,6 +9385,28 @@ class BodockModuleManager extends ChangeNotifier {
     return rawUrl.isNotEmpty;
   }
 
+  static const Set<String> _distinctCatalogDriveManagerIds = <String>{
+    'drive-manager',
+    'mod-drive-manager',
+    'drive_manager',
+    'mod_drive_manager',
+    'drivemanager',
+    'mod-drivemanager',
+  };
+
+  /// Computes the canonical merge key for registry deduplication.
+  /// Normal aliases (e.g. `mod-clock` -> `clock`, `sys-auth` -> `auth`)
+  /// collide under their canonical ID, while distinct published packages
+  /// (`drive-manager` vs `cloud`) keep separate keys so all 38 approved
+  /// modules remain intact.
+  static String canonicalRegistryMergeKey(BodockModuleManifest mod) {
+    final lower = mod.id.trim().toLowerCase();
+    if (_distinctCatalogDriveManagerIds.contains(lower)) {
+      return 'drive-manager';
+    }
+    return BodockModuleIds.canonicalize(mod.id);
+  }
+
   static bool _shouldPreferMergedModule(
     BodockModuleManifest candidate,
     DateTime? candidateTs,
@@ -9374,76 +9417,96 @@ class BodockModuleManager extends ChangeNotifier {
   ) {
     final canonicalId = BodockModuleIds.canonicalize(existing.id);
 
+    final existingHttps = _hasTrustedHttpsModuleUrl(existing);
+    final candidateHttps = _hasTrustedHttpsModuleUrl(candidate);
+    final existingSha = _normalizeSha256(existing.sha256);
+    final candidateSha = _normalizeSha256(candidate.sha256);
+    final candidateRawSha = candidate.sha256?.trim();
+    final candidateMalformedSha = candidateRawSha != null &&
+        candidateRawSha.isNotEmpty &&
+        candidateSha == null;
+    final existingValidVer = isValidSemver(existing.version);
+    final candidateValidVer = isValidSemver(candidate.version);
+
     // Rule 0: Bodock-owned `oobe` is authoritative from the highest-priority
-    // Bodock mirror unless both come from the same priority tier and candidate
-    // is a strictly newer valid semver.
+    // Bodock mirror. Within the same priority tier, accept updates only when
+    // they do not downgrade version or weaken URL/SHA/pending integrity.
     if (canonicalId == 'oobe') {
       if (candidatePriority != existingPriority) {
         return candidatePriority < existingPriority;
       }
-      if (isValidSemver(candidate.version) &&
-          isValidSemver(existing.version) &&
+      if (!existing.isPending && candidate.isPending) return false;
+      if (existingHttps && !candidateHttps) return false;
+      if (existingSha != null && candidateSha == null) return false;
+      if (candidateMalformedSha) return false;
+      if (existingValidVer && !candidateValidVer) return false;
+      if (existingValidVer &&
+          candidateValidVer &&
           isNewerVersion(candidate.version, existing.version)) {
         return true;
       }
       return false;
     }
 
-    // Rule 1: Never weaken pending state, URL trust, or SHA-256 integrity.
+    // Rule 1: Never weaken pending state, URL trust, semver validity,
+    // version monotonicity, or SHA-256 integrity — even on pending -> active.
     if (!existing.isPending && candidate.isPending) {
       return false;
     }
-    if (existing.isPending && !candidate.isPending) {
-      if (_hasTrustedHttpsModuleUrl(candidate)) return true;
-      return false;
-    }
-
-    final existingHttps = _hasTrustedHttpsModuleUrl(existing);
-    final candidateHttps = _hasTrustedHttpsModuleUrl(candidate);
     if (existingHttps && !candidateHttps) {
       return false;
     }
-    if (!existingHttps && candidateHttps) {
-      return true;
-    }
-    if (!existingHttps && !candidateHttps && _hasAnyExplicitModuleUrl(candidate) && !_hasAnyExplicitModuleUrl(existing)) {
+    if (!existingHttps &&
+        !candidateHttps &&
+        _hasAnyExplicitModuleUrl(candidate) &&
+        !_hasAnyExplicitModuleUrl(existing)) {
       return false;
     }
-
-    final existingSha = _normalizeSha256(existing.sha256);
-    final candidateSha = _normalizeSha256(candidate.sha256);
-    final existingValidVer = isValidSemver(existing.version);
-    final candidateValidVer = isValidSemver(candidate.version);
-
     if (existingValidVer && !candidateValidVer) {
+      return false;
+    }
+    if (candidateMalformedSha) {
       return false;
     }
     if (existingSha != null && candidateSha == null) {
       return false;
     }
-    if (existingSha == null && candidateSha != null) {
-      // Upgrade missing SHA to valid SHA unless candidate is an older version.
-      if (existingValidVer &&
-          candidateValidVer &&
-          isNewerVersion(existing.version, candidate.version)) {
+    if (existingValidVer &&
+        candidateValidVer &&
+        isNewerVersion(existing.version, candidate.version)) {
+      return false;
+    }
+
+    // Pending -> active promotion is allowed ONLY after passing all trust,
+    // version, and integrity checks above, and requiring a trusted HTTPS URL
+    // plus a valid SHA-256 for downloadable packages.
+    if (existing.isPending && !candidate.isPending) {
+      if (!candidateHttps) return false;
+      if (requiresVerifiedPackageSha256(candidate) && candidateSha == null) {
         return false;
       }
       return true;
     }
 
-    // Rule 2: Strictly newer valid semver wins (never downgrade).
-    if (existingValidVer && candidateValidVer) {
-      if (isNewerVersion(candidate.version, existing.version)) {
-        return true;
-      }
-      if (isNewerVersion(existing.version, candidate.version)) {
-        return false;
-      }
+    if (!existingHttps && candidateHttps) {
+      return true;
+    }
+    if (existingSha == null && candidateSha != null) {
+      return true;
     }
 
-    // Rule 3: Same version with differing valid SHA-256 (or same SHA):
-    // strictly newer timestamp wins; ties break deterministically by mirror priority.
-    if (candidateTs != null && existingTs != null && !candidateTs.isAtSameMomentAs(existingTs)) {
+    // Rule 2: Strictly newer valid semver wins (downgrades already rejected above).
+    if (existingValidVer &&
+        candidateValidVer &&
+        isNewerVersion(candidate.version, existing.version)) {
+      return true;
+    }
+
+    // Rule 3: Same version: strictly newer timestamp wins; ties break
+    // deterministically by mirror priority, then canonical ID over legacy alias.
+    if (candidateTs != null &&
+        existingTs != null &&
+        !candidateTs.isAtSameMomentAs(existingTs)) {
       return candidateTs.isAfter(existingTs);
     }
     if (candidateTs != null && existingTs == null) {
@@ -9452,15 +9515,28 @@ class BodockModuleManager extends ChangeNotifier {
     if (candidateTs == null && existingTs != null) {
       return false;
     }
-    return candidatePriority < existingPriority;
+    if (candidatePriority != existingPriority) {
+      return candidatePriority < existingPriority;
+    }
+    final candidateIsCanonical =
+        candidate.id == canonicalRegistryMergeKey(candidate);
+    final existingIsCanonical =
+        existing.id == canonicalRegistryMergeKey(existing);
+    if (candidateIsCanonical && !existingIsCanonical) {
+      return true;
+    }
+    return false;
   }
 
   /// Deterministically merges multiple valid mirror snapshots so that:
   /// - No approved module (such as Bodock-only `oobe`) is arbitrarily dropped
   ///   when an external store mirror has a newer `generatedAt` timestamp.
+  /// - Legacy aliases (e.g. `mod-clock` vs `clock`) collide under their
+  ///   canonical ID rather than leaving duplicate entries.
   /// - Newer valid semver or newer-timestamp valid SHA-256 updates win per module.
   /// - Integrity is never weakened (never downgrades version, never drops valid
-  ///   SHA-256 or HTTPS URL, never replaces active entries with `pending: true`).
+  ///   SHA-256 or HTTPS URL, never replaces active entries with `pending: true`,
+  ///   and enforces trust/version/SHA policy even on `pending -> active`).
   static BodockRegistry mergeRegistrySnapshots(
     List<({String sourceUrl, int priority, Map<String, dynamic> rawJson, BodockRegistry registry})> snapshots,
   ) {
@@ -9469,9 +9545,6 @@ class BodockModuleManager extends ChangeNotifier {
     }
     final ordered = List.of(snapshots)
       ..sort((a, b) => a.priority.compareTo(b.priority));
-    if (ordered.length == 1) {
-      return ordered.first.registry;
-    }
 
     var portalUrl = '';
     var cdnBaseUrl = '';
@@ -9496,11 +9569,12 @@ class BodockModuleManager extends ChangeNotifier {
       }
 
       for (final mod in reg.modules) {
+        final canonicalKey = canonicalRegistryMergeKey(mod);
         final modTs = _extractModuleTimestamp(snap.rawJson, mod.id);
-        final existing = mergedModules[mod.id];
+        final existing = mergedModules[canonicalKey];
         if (existing == null) {
-          moduleOrder.add(mod.id);
-          mergedModules[mod.id] = (
+          moduleOrder.add(canonicalKey);
+          mergedModules[canonicalKey] = (
             manifest: mod,
             ts: modTs,
             priority: snap.priority,
@@ -9513,7 +9587,7 @@ class BodockModuleManager extends ChangeNotifier {
           existing.ts,
           existing.priority,
         )) {
-          mergedModules[mod.id] = (
+          mergedModules[canonicalKey] = (
             manifest: mod,
             ts: modTs,
             priority: snap.priority,
@@ -9527,7 +9601,7 @@ class BodockModuleManager extends ChangeNotifier {
       cdnBaseUrl: cdnBaseUrl,
       presets: mergedPresets,
       modules: [
-        for (final id in moduleOrder) mergedModules[id]!.manifest,
+        for (final key in moduleOrder) mergedModules[key]!.manifest,
       ],
       schemaVersion: schemaVersion == 0 ? 3 : schemaVersion,
     );
@@ -9992,19 +10066,25 @@ class BodockModuleManager extends ChangeNotifier {
     final combinedRemote = <String, BodockModuleManifest>{};
     for (final m in sysReg?.modules ?? const <BodockModuleManifest>[]) {
       if (m.isPending) continue;
-      combinedRemote[m.id] = m;
+      final key = canonicalRegistryMergeKey(m);
+      final prev = combinedRemote[key];
+      if (prev == null || _shouldPreferMergedModule(m, null, 0, prev, null, 0)) {
+        combinedRemote[key] = m;
+      }
     }
     for (final m in storeReg?.modules ?? const <BodockModuleManifest>[]) {
       if (m.isPending) continue;
-      final prev = combinedRemote[m.id];
-      if (prev == null || isNewerVersion(m.version, prev.version)) {
-        combinedRemote[m.id] = m;
+      final key = canonicalRegistryMergeKey(m);
+      final prev = combinedRemote[key];
+      if (prev == null || _shouldPreferMergedModule(m, null, 1, prev, null, 0)) {
+        combinedRemote[key] = m;
       }
     }
 
     _availableUpdates.clear();
     for (final entry in _installed.entries) {
-      final remote = combinedRemote[entry.key];
+      final key = canonicalRegistryMergeKey(entry.value);
+      final remote = combinedRemote[key];
       if (remote != null && hasAvailableModuleUpdate(remote, entry.value)) {
         _availableUpdates[entry.key] = remote;
       }
@@ -10081,53 +10161,66 @@ class BodockModuleManager extends ChangeNotifier {
 
     final combinedRemote = <String, BodockModuleManifest>{};
     for (final m in sysReg?.modules ?? const <BodockModuleManifest>[]) {
-      combinedRemote[m.id] = m;
+      final key = canonicalRegistryMergeKey(m);
+      final prev = combinedRemote[key];
+      if (prev == null || _shouldPreferMergedModule(m, null, 0, prev, null, 0)) {
+        combinedRemote[key] = m;
+      }
     }
     for (final m in storeReg?.modules ?? const <BodockModuleManifest>[]) {
-      final prev = combinedRemote[m.id];
-      if (prev == null || isNewerVersion(m.version, prev.version)) {
-        combinedRemote[m.id] = m;
+      final key = canonicalRegistryMergeKey(m);
+      final prev = combinedRemote[key];
+      if (prev == null || _shouldPreferMergedModule(m, null, 1, prev, null, 0)) {
+        combinedRemote[key] = m;
       }
+    }
+
+    BodockModuleManifest? findCombinedRemote(String id) {
+      final lower = id.trim().toLowerCase();
+      final key = _distinctCatalogDriveManagerIds.contains(lower)
+          ? 'drive-manager'
+          : BodockModuleIds.canonicalize(id);
+      return combinedRemote[key];
     }
 
     final targets = <String, BodockModuleManifest>{};
 
     // 1. Check ALL required sysmod modules (install missing + update strictly newer versions or trusted SHA changes; never downgrade).
     for (final reqId in requiredSystemModuleIds) {
-      final remote = combinedRemote[reqId];
+      final remote = findCombinedRemote(reqId);
       if (remote == null || remote.shouldSkipBootstrapDownload) continue;
-      final local = _installed[reqId];
+      if (requiresVerifiedPackageSha256(remote) &&
+          _normalizeSha256(remote.sha256) == null) {
+        continue;
+      }
+      final local = _findInstalledByCanonicalId(BodockModuleIds.canonicalize(reqId));
       if (local == null || hasAvailableModuleUpdate(remote, local)) {
-        targets[reqId] = remote;
+        targets[BodockModuleIds.canonicalize(reqId)] = remote;
       }
     }
     for (final remote in sysReg?.modules ?? const <BodockModuleManifest>[]) {
       if (remote.layer != BodockLayer.sysmod) continue;
       if (remote.shouldSkipBootstrapDownload) continue;
-      final local = _installed[remote.id];
+      if (requiresVerifiedPackageSha256(remote) &&
+          _normalizeSha256(remote.sha256) == null) {
+        continue;
+      }
+      final canonical = BodockModuleIds.canonicalize(remote.id);
+      final local = _findInstalledByCanonicalId(canonical);
       if (local == null || hasAvailableModuleUpdate(remote, local)) {
-        targets[remote.id] = remote;
+        targets[canonical] = remote;
       }
     }
 
-    // 2. Check ALL installed sysmod, firstmod, and third-party modules (never downgrade).
+    // 2. Check ALL installed sysmod, firstmod, and third-party modules (never downgrade or skip SHA verification).
     for (final entry in _installed.entries) {
       final id = entry.key;
       final local = entry.value;
-      final remote = combinedRemote[id];
+      final canonical = BodockModuleIds.canonicalize(id);
+      final remote = findCombinedRemote(canonical);
       if (remote == null) continue;
-      if (local.layer == BodockLayer.sysmod ||
-          remote.layer == BodockLayer.sysmod ||
-          local.layer == BodockLayer.firstmod ||
-          remote.layer == BodockLayer.firstmod) {
-        if (hasAvailableModuleUpdate(remote, local)) {
-          targets[id] = remote;
-        }
-      } else if (local.isThirdParty || remote.isThirdParty) {
-        if (isValidSemver(remote.version) &&
-            isNewerVersion(remote.version, local.version)) {
-          targets[id] = remote;
-        }
+      if (hasAvailableModuleUpdate(remote, local)) {
+        targets[canonical] = remote;
       }
     }
 
@@ -10383,14 +10476,17 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
 
-      final expectedSha = manifest.sha256?.trim();
-      if (expectedSha != null && expectedSha.isNotEmpty) {
-        final digest = sha256.convert(bytes).toString();
-        if (digest.toLowerCase() != expectedSha.toLowerCase()) {
-          throw StateError(
-            '모듈(${manifest.id}) 무결성(SHA-256) 검증에 실패했습니다 (예상 $expectedSha, 실제 $digest). 기존 설치된 모듈은 유지됩니다.',
-          );
-        }
+      final expectedSha = _normalizeSha256(manifest.sha256);
+      if (expectedSha == null) {
+        throw StateError(
+          '모듈(${manifest.id})의 유효한 SHA-256 다이제스트가 누락되었거나 형식이 올바르지 않습니다. 기존 설치된 모듈은 유지됩니다.',
+        );
+      }
+      final digest = sha256.convert(bytes).toString().toLowerCase();
+      if (digest != expectedSha) {
+        throw StateError(
+          '모듈(${manifest.id}) 무결성(SHA-256) 검증에 실패했습니다 (예상 $expectedSha, 실제 $digest). 기존 설치된 모듈은 유지됩니다.',
+        );
       }
 
       final String? extractedHtml = (isPlainZipWebBdm || kIsWeb)
@@ -10549,13 +10645,17 @@ class BodockModuleManager extends ChangeNotifier {
         '모듈(${manifest.id}) 다운로드 응답이 HTML 페이지입니다 (${contentType.isEmpty ? 'content-type 없음' : contentType}).',
       );
     }
-    if (manifest.sha256 != null && manifest.sha256!.isNotEmpty) {
-      final digest = sha256.convert(bytes).toString();
-      if (digest.toLowerCase() != manifest.sha256!.trim().toLowerCase()) {
-        throw StateError(
-          'SHA-256 mismatch for ${manifest.id}: expected ${manifest.sha256}, got $digest',
-        );
-      }
+    final expectedSha = _normalizeSha256(manifest.sha256);
+    if (expectedSha == null) {
+      throw StateError(
+        'Missing or invalid SHA-256 for ${manifest.id}: refusing unverified ZIP installation',
+      );
+    }
+    final digest = sha256.convert(bytes).toString().toLowerCase();
+    if (digest != expectedSha) {
+      throw StateError(
+        'SHA-256 mismatch for ${manifest.id}: expected $expectedSha, got $digest',
+      );
     }
 
     preflightBdmZipCentralDirectory(bytes);
@@ -10656,32 +10756,81 @@ class BodockModuleManager extends ChangeNotifier {
       }
 
       Directory? backupDir;
-      if (await modDir.exists()) {
-        backupDir = Directory(
-          '${root.path}${Platform.pathSeparator}.backup_${safeModuleId}_$ts',
-        );
-        await modDir.rename(backupDir.path);
-      }
-
+      var swappedModDir = false;
       try {
+        if (await modDir.exists()) {
+          backupDir = Directory(
+            '${root.path}${Platform.pathSeparator}.backup_${safeModuleId}_$ts',
+          );
+          await modDir.rename(backupDir.path);
+        }
+
         await stagingDir.rename(modDir.path);
+        swappedModDir = true;
+
+        final installed =
+            _withBodockBrandName(manifest).copyWith(localPath: modDir.path);
+        // Keep backupDir intact until durable prefs commit succeeds so any
+        // persistence failure restores exact prior disk bytes + metadata.
+        await _commitAndPersistInstalledModule(installed);
+
+        if (backupDir != null && await backupDir.exists()) {
+          try {
+            await backupDir.delete(recursive: true);
+          } catch (err) {
+            debugPrint('[BodockModuleManager] backup cleanup error: $err');
+          }
+        }
+
+        notifyListeners();
+        return BodockModuleInstallResult(
+          manifest: installed,
+          status: BodockModuleInstallStatus.installed,
+        );
       } catch (e) {
-        if (backupDir != null && await backupDir.exists() && !await modDir.exists()) {
+        // Restore previous modDir from backupDir if it was moved/swapped.
+        if (swappedModDir && await modDir.exists()) {
+          final discardDir = Directory(
+            '${root.path}${Platform.pathSeparator}.rollback_discard_${safeModuleId}_$ts',
+          );
+          var movedAside = false;
+          try {
+            await modDir.rename(discardDir.path);
+            movedAside = true;
+          } catch (err) {
+            debugPrint('[BodockModuleManager] rollback move-aside failed: $err');
+            try {
+              await modDir.delete(recursive: true);
+            } catch (delErr) {
+              debugPrint('[BodockModuleManager] rollback delete failed: $delErr');
+            }
+          }
+          if (backupDir != null &&
+              await backupDir.exists() &&
+              !await modDir.exists()) {
+            try {
+              await backupDir.rename(modDir.path);
+            } catch (err) {
+              debugPrint('[BodockModuleManager] rollback restore failed: $err');
+            }
+          }
+          if (movedAside && await discardDir.exists()) {
+            try {
+              await discardDir.delete(recursive: true);
+            } catch (err) {
+              debugPrint('[BodockModuleManager] discard cleanup failed: $err');
+            }
+          }
+        } else if (backupDir != null &&
+            await backupDir.exists() &&
+            !await modDir.exists()) {
           try {
             await backupDir.rename(modDir.path);
           } catch (err) {
-            debugPrint('[BodockModuleManager] suppressed error: $err');
+            debugPrint('[BodockModuleManager] backup restore failed: $err');
           }
         }
         rethrow;
-      }
-
-      if (backupDir != null && await backupDir.exists()) {
-        try {
-          await backupDir.delete(recursive: true);
-        } catch (err) {
-          debugPrint('[BodockModuleManager] suppressed error: $err');
-        }
       }
     } catch (e) {
       debugPrint(
@@ -10696,15 +10845,6 @@ class BodockModuleManager extends ChangeNotifier {
       }
       rethrow;
     }
-
-    final installed =
-        _withBodockBrandName(manifest).copyWith(localPath: modDir.path);
-    await _commitAndPersistInstalledModule(installed);
-    notifyListeners();
-    return BodockModuleInstallResult(
-      manifest: installed,
-      status: BodockModuleInstallStatus.installed,
-    );
   }
 
   Future<BodockModuleManifest> installById(String id) async {
