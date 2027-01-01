@@ -375,7 +375,7 @@ void main() {
       // apps/boteach removed in R35 (BDK-R35-12)
 
       final workflow = File(
-        '$root/.github/workflows/deploy-web.yml',
+        '$root/.github/workflows/ci-bodock-web.yml',
       ).readAsStringSync();
       expect(workflow, contains('"family":"Roboto"'));
       expect(workflow, contains('fontFallbackBaseUrl'));

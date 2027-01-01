@@ -1,0 +1,329 @@
+name: CI - Bodock Web Build & Verification
+
+# Split CI workflow (Pickle seq 33 + PR #383 blocker hardening):
+# - Runs ONLY Bodock web unit tests, static security/hosting/CSP audits, and Flutter Web build verification.
+# - Completely decoupled from hiJiwho/Codock checkout/build (handled separately by ci-codock-web.yml)
+#   and from Firebase Hosting CD deployment (handled separately by fail-closed cd-bodock-hosting.yml).
+# - ZERO deployment secrets (FIREBASE_SERVICE_ACCOUNT_*), ZERO firebase-tools execution,
+#   ZERO jiwhosboardest references, and ZERO Cloudflare Workers usage.
+# - Runs on pull_request (to main), feature branch push, and main push.
+#   BODOCK_FIREBASE_API_KEY is gated in this YAML to `push && refs/heads/main`.
+#   NOTE: A YAML expression alone is a workflow hygiene guard, NOT an independent security
+#   boundary against a same-repo branch author who has write permission to modify workflow YAML;
+#   real secret isolation requires GitHub Environment/branch protection or fork PR isolation.
+# - Fail-closed API key verification: on refs/heads/main push, missing or unembedded API key FAILS
+#   the workflow and NEVER marks `eligibleForLivePromotion: true`.
+# - Packages ALL 10 Bodock web/hosting artifact paths into a single `ci-dist` root with strict
+#   hidden-file allowlisting (ONLY `hosting/clouddock/.well-known/assetlinks.json` and
+#   `hosting/clouddock/.well-known/webauthn`), deterministic `SHA256SUMS.txt` + `artifact-manifest.json`,
+#   and post-upload `download-artifact` + `sha256sum -c` round-trip verification.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-bodock-web-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  ci-bodock-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Bodock
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test Firebase Functions (full local unit suite, zero network/deploy)
+        working-directory: functions
+        run: |
+          test -f test/bdm_cloud.test.mjs
+          node --test test/*.test.mjs
+
+      - name: Test Cross-Subdomain SSO Bridge, Landing Pages, Hosting/CSP & CI/CD Split Guards
+        run: |
+          node --test tools/sso_tests/test_sso_bridge.mjs
+          node --test tools/landing_tests/test_landing_pages.mjs
+          node --test tools/installer_tests/test_round29_sdk_and_hosting.mjs
+          node --test tools/installer_tests/test_round30_csp_and_regressions.mjs
+          node --test tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs
+          node --test tools/installer_tests/test_round32_deep_audit.mjs
+          node --test tools/installer_tests/test_cicd_split_guard.mjs
+
+      - name: Build Bo-dock Web (static bundle verification only; zero deploy)
+        working-directory: apps/bodock_class
+        env:
+          # Hygiene guard: unmodified PR and feature-branch runs do not bind the web API key.
+          # (Not an independent security boundary against a writer who edits this YAML.)
+          BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}
+        run: |
+          flutter pub get
+          flutter build web --release --no-tree-shake-icons --no-wasm-dry-run --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
+          grep -q "login\.bodock\.753210\.xyz" build/web/main.dart.js
+          ! grep -q "bodock-login\.web\.app" build/web/main.dart.js
+          grep -q "NotoSansKR-Regular\.otf" build/web/assets/FontManifest.json
+          grep -q '"family":"Roboto"' build/web/assets/FontManifest.json
+          grep -q "SEOLEIMcool\.ttf" build/web/assets/FontManifest.json
+          grep -q "fontFallbackBaseUrl" build/web/flutter_bootstrap.js
+          test -s build/web/assets/assets/fonts/NotoSansKR-Regular.otf
+          test -s build/web/assets/packages/bodock_kernel/assets/fonts/NotoSansKR-Regular.otf
+
+      - name: Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle (fail-closed on main push)
+        id: verify_api_key
+        working-directory: apps/bodock_class
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}
+        run: |
+          set -euo pipefail
+          write_output() {
+            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+              printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          if [[ "${GITHUB_EVENT_NAME}" != "push" || "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            write_output "api_key_verified" "false"
+            write_output "api_key_status" "skipped_non_main_push"
+            echo "Non-main-push CI run (${GITHUB_EVENT_NAME} / ${GITHUB_REF}); secret not bound and eligibleForLivePromotion=false."
+            exit 0
+          fi
+          if [[ -z "${BODOCK_FIREBASE_API_KEY:-}" ]]; then
+            write_output "api_key_verified" "false"
+            write_output "api_key_status" "missing_secret"
+            echo "::error title=API Key Secret Missing (Fail-Closed)::BODOCK_FIREBASE_API_KEY secret is required on refs/heads/main push; failing closed so unverified builds cannot pass or become eligible for live promotion."
+            exit 1
+          fi
+          if [[ ! -f build/web/main.dart.js ]]; then
+            write_output "api_key_verified" "false"
+            write_output "api_key_status" "missing_bundle"
+            echo "::error::Expected build/web/main.dart.js not found."
+            exit 1
+          fi
+          if ! printf '%s' "${BODOCK_FIREBASE_API_KEY}" | grep -Fqf - build/web/main.dart.js; then
+            write_output "api_key_verified" "false"
+            write_output "api_key_status" "not_embedded"
+            echo "::error::BODOCK_FIREBASE_API_KEY was not embedded in build/web/main.dart.js."
+            exit 1
+          fi
+          write_output "api_key_verified" "true"
+          write_output "api_key_status" "verified"
+          echo "Verified BODOCK_FIREBASE_API_KEY is embedded in build/web/main.dart.js."
+
+      - name: Generate Immutable Artifact Digest & Provenance Manifest
+        env:
+          API_KEY_VERIFIED: ${{ steps.verify_api_key.outputs.api_key_verified }}
+          API_KEY_STATUS: ${{ steps.verify_api_key.outputs.api_key_status }}
+        run: |
+          set -euo pipefail
+          rm -rf ci-dist
+          mkdir -p ci-dist/bodock-web ci-dist/hosting
+          cp -R apps/bodock_class/build/web/. ci-dist/bodock-web/
+          # Remove Flutter internal build metadata dotfile so only allowlisted public hidden files remain.
+          rm -f ci-dist/bodock-web/.last_build_id
+          HOSTING_DIRS=(
+            bodock
+            bdo
+            codock
+            bodock-login
+            bodock-admin
+            bodock-shell
+            bdm
+            clouddock
+            install
+          )
+          for dir in "${HOSTING_DIRS[@]}"; do
+            if [[ ! -d "hosting/${dir}" ]]; then
+              echo "::error::Missing required hosting directory: hosting/${dir}"
+              exit 1
+            fi
+            mkdir -p "ci-dist/hosting/${dir}"
+            cp -R "hosting/${dir}/." "ci-dist/hosting/${dir}/"
+          done
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+
+          root = Path("ci-dist")
+          allowed_hidden = {
+              "hosting/clouddock/.well-known/assetlinks.json",
+              "hosting/clouddock/.well-known/webauthn",
+          }
+          found_hidden = set()
+          for p in root.rglob("*"):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(root).as_posix()
+              if any(part.startswith(".") for part in rel.split("/")):
+                  found_hidden.add(rel)
+
+          unexpected = sorted(found_hidden - allowed_hidden)
+          missing = sorted(allowed_hidden - found_hidden)
+          if unexpected:
+              print(f"::error::Unexpected hidden file(s) in ci-dist: {unexpected}", file=sys.stderr)
+              sys.exit(1)
+          if missing:
+              print(f"::error::Missing required public hidden file(s) in ci-dist: {missing}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified hidden-file allowlist in ci-dist: {sorted(found_hidden)}")
+          PY
+          (
+            cd ci-dist
+            LC_ALL=C find bodock-web hosting -type f -print0 \
+              | LC_ALL=C sort -z \
+              | xargs -0 sha256sum > SHA256SUMS.txt
+            test -s SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt >/dev/null
+          )
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, sys
+          from pathlib import Path
+
+          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          ref = os.environ.get("GITHUB_REF", "")
+          api_key_verified = os.environ.get("API_KEY_VERIFIED", "") == "true"
+          api_key_status = os.environ.get("API_KEY_STATUS", "unverified")
+
+          # Defense-in-depth fail-closed guard: main push MUST have verified API key.
+          if event_name == "push" and ref == "refs/heads/main" and not api_key_verified:
+              print(
+                  f"::error::Refusing to generate live-eligible manifest on refs/heads/main push without verified API key (status={api_key_status}).",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          eligible_for_live = (
+              event_name == "push"
+              and ref == "refs/heads/main"
+              and api_key_verified
+          )
+
+          sums_path = Path("ci-dist/SHA256SUMS.txt")
+          bundle_sha256 = hashlib.sha256(sums_path.read_bytes()).hexdigest()
+          manifest = {
+              "workflow": "ci-bodock-web.yml",
+              "runId": os.environ.get("GITHUB_RUN_ID", ""),
+              "runAttempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+              "commitSha": os.environ.get("GITHUB_SHA", ""),
+              "ref": ref,
+              "eventName": event_name,
+              "apiKeyVerified": api_key_verified,
+              "apiKeyVerificationStatus": api_key_status,
+              "eligibleForLivePromotion": eligible_for_live,
+              "includedPaths": [
+                  "bodock-web",
+                  "hosting/bodock",
+                  "hosting/bdo",
+                  "hosting/codock",
+                  "hosting/bodock-login",
+                  "hosting/bodock-admin",
+                  "hosting/bodock-shell",
+                  "hosting/bdm",
+                  "hosting/clouddock",
+                  "hosting/install",
+              ],
+              "allowedHiddenFiles": [
+                  "hosting/clouddock/.well-known/assetlinks.json",
+                  "hosting/clouddock/.well-known/webauthn",
+              ],
+              "bundleSha256": bundle_sha256,
+              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          }
+          Path("ci-dist/artifact-manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          print(
+              f"CI Artifact bundleSha256={bundle_sha256} "
+              f"apiKeyVerified={api_key_verified} "
+              f"eligibleForLivePromotion={eligible_for_live}"
+          )
+          PY
+
+      - name: Upload Bodock Web CI Artifact (Read-Only Build Output)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodock-web-ci-artifact
+          path: ci-dist
+          include-hidden-files: true
+          retention-days: 14
+
+      - name: Download Bodock Web CI Artifact for Round-Trip Integrity Verification
+        uses: actions/download-artifact@v4
+        with:
+          name: bodock-web-ci-artifact
+          path: ci-verify-download
+
+      - name: Verify Uploaded Bodock Artifact Layout, Hidden Files & SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd ci-verify-download
+          test -f SHA256SUMS.txt
+          test -f artifact-manifest.json
+          test -f hosting/clouddock/.well-known/assetlinks.json
+          test -f hosting/clouddock/.well-known/webauthn
+          sha256sum -c SHA256SUMS.txt >/dev/null
+          python3 - <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          root = Path(".")
+          manifest = json.loads((root / "artifact-manifest.json").read_text(encoding="utf-8"))
+          sums_bytes = (root / "SHA256SUMS.txt").read_bytes()
+          actual_bundle_sha = hashlib.sha256(sums_bytes).hexdigest()
+          if actual_bundle_sha != manifest["bundleSha256"]:
+              print("::error::Downloaded SHA256SUMS.txt digest mismatch with artifact-manifest.json", file=sys.stderr)
+              sys.exit(1)
+
+          for rel_dir in manifest["includedPaths"]:
+              d = root / rel_dir
+              if not d.is_dir() or not any(p.is_file() for p in d.rglob("*")):
+                  print(f"::error::Missing or empty includedPath in downloaded artifact: {rel_dir}", file=sys.stderr)
+                  sys.exit(1)
+
+          hashed_files = {
+              line.split("  ", 1)[1]
+              for line in sums_bytes.decode("utf-8").splitlines()
+              if line.strip()
+          }
+          actual_files = {
+              p.relative_to(root).as_posix()
+              for p in root.rglob("*")
+              if p.is_file() and p.name not in {"SHA256SUMS.txt", "artifact-manifest.json"}
+          }
+          if hashed_files != actual_files:
+              print(
+                  f"::error::Downloaded artifact file set mismatch. missing={sorted(hashed_files - actual_files)} extra={sorted(actual_files - hashed_files)}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          allowed_hidden = set(manifest["allowedHiddenFiles"])
+          actual_hidden = {
+              f for f in actual_files if any(part.startswith(".") for part in f.split("/"))
+          }
+          if actual_hidden != allowed_hidden:
+              print(
+                  f"::error::Downloaded hidden file set mismatch. actual={sorted(actual_hidden)} allowed={sorted(allowed_hidden)}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          print(f"Round-trip verified {len(actual_files)} files (including {len(actual_hidden)} allowlisted .well-known files).")
+          PY

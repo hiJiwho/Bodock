@@ -27,15 +27,11 @@ void main() {
     );
   });
 
-  test('deploy-web.yml uses least-privilege contents: read at top-level and on deploy-firebase', () {
-    final yml = File('${repoRoot.path}/.github/workflows/deploy-web.yml').readAsStringSync();
-    expect(yml, contains('permissions:\n  contents: read\n'));
-    expect(yml.contains('\npermissions:\n  contents: write\n'), isFalse);
-    expect(yml.contains('contents: write'), isFalse);
-    expect(
-      RegExp(r'  deploy-firebase:[\s\S]*?    permissions:\n      contents: read\n')
-          .hasMatch(yml),
-      isTrue,
-    );
+  test('ci-bodock-web.yml, ci-codock-web.yml, cd-bodock-hosting.yml, and retired deploy-web.yml use least-privilege contents: read', () {
+    for (final name in ['ci-bodock-web.yml', 'ci-codock-web.yml', 'cd-bodock-hosting.yml', 'deploy-web.yml']) {
+      final yml = File('${repoRoot.path}/.github/workflows/$name').readAsStringSync();
+      expect(yml, contains('permissions:\n  contents: read\n'), reason: '$name top-level permissions');
+      expect(yml.contains('contents: write'), isFalse, reason: '$name must never request contents: write');
+    }
   });
 }

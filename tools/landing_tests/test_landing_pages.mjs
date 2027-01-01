@@ -137,9 +137,13 @@ const teacherHosting = firebaseJson.hosting.find((h) => h.target === 'bodock-tea
 assert.ok(teacherHosting, 'firebase.json must contain bodock-teacher target');
 assert.equal(teacherHosting.public, 'apps/bodock_class/build/web');
 
-// Verify deploy-web.yml does not deploy hosting:bodock-shell
+// Verify web workflows do not deploy hosting:bodock-shell
 const deployWebYml = fs.readFileSync(path.join(root, '.github/workflows/deploy-web.yml'), 'utf8');
-assert.ok(!deployWebYml.includes('hosting:bodock-shell'), 'deploy-web.yml must not deploy hosting:bodock-shell');
+const ciBodockWebYml = fs.readFileSync(path.join(root, '.github/workflows/ci-bodock-web.yml'), 'utf8');
+const cdBodockHostingYml = fs.readFileSync(path.join(root, '.github/workflows/cd-bodock-hosting.yml'), 'utf8');
+for (const [name, yml] of [['deploy-web.yml', deployWebYml], ['ci-bodock-web.yml', ciBodockWebYml], ['cd-bodock-hosting.yml', cdBodockHostingYml]]) {
+  assert.ok(!yml.includes('hosting:bodock-shell'), `${name} must not deploy hosting:bodock-shell`);
+}
 
 // --- Fix 4: bodock-login dead 404 origin removal & boteach/clouddock responsive CSS ---
 const loginHtml = fs.readFileSync(path.join(root, 'hosting/bodock-login/index.html'), 'utf8');
@@ -187,9 +191,11 @@ for (const removedTarget of ['bodock', 'bdo', 'codock', 'codock-edit', 'bodock-l
     `.firebaserc targets.bodock.hosting must not contain removed target '${removedTarget}'`,
   );
 }
+const stripYamlComments = (src) => src.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
 assert.ok(
-  deployWebYml.includes('--only hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho'),
-  'deploy-web.yml must deploy only hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho',
+  !stripYamlComments(deployWebYml).includes('firebase-tools') &&
+    !stripYamlComments(ciBodockWebYml).includes('firebase-tools'),
+  'retired deploy-web.yml and ci-bodock-web.yml must not run live firebase-tools deploys',
 );
 for (const keptTarget of ['bodock', 'bdo', 'codock', 'codock-edit', 'bodock-login', 'bdmsys', 'bdmmod', 'bodock-by-jiwho']) {
   assert.ok(

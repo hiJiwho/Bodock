@@ -218,10 +218,11 @@ void main() {
       );
     });
 
-    test('deploy-web.yml explicitly warns and writes GITHUB_STEP_SUMMARY when secret is missing', () {
-      final yml = File('${root.path}/.github/workflows/deploy-web.yml').readAsStringSync();
-      expect(yml, contains('::warning title=Live Hosting Deploy Skipped::'));
-      expect(yml, contains('GITHUB_STEP_SUMMARY'));
+    test('cd-bodock-hosting.yml and retired deploy-web.yml are fail-closed with zero live deploys in draft', () {
+      final cdYml = File('${root.path}/.github/workflows/cd-bodock-hosting.yml').readAsStringSync();
+      final legacyYml = File('${root.path}/.github/workflows/deploy-web.yml').readAsStringSync();
+      expect(cdYml, contains('::error title=CD Fail-Closed Draft::'));
+      expect(legacyYml, contains('::error title=Retired Workflow::'));
     });
 
     test('bdo sysmod registry.json remains consistent with requiredSystemModuleIds', () {

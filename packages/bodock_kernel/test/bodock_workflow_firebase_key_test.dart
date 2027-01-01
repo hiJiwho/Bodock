@@ -71,17 +71,17 @@ void main() {
       expect(buildYml, isNot(contains('bodock-tools-')));
     });
 
-    test('deploy-web.yml passes BODOCK_FIREBASE_API_KEY to Bo-dock Web build and safely verifies main.dart.js', () {
+    test('ci-bodock-web.yml passes BODOCK_FIREBASE_API_KEY only on main push and safely verifies main.dart.js', () {
       final root = _findRepoRoot();
-      final deployWebYml =
-          File('${root.path}/.github/workflows/deploy-web.yml').readAsStringSync();
+      final ciWebYml =
+          File('${root.path}/.github/workflows/ci-bodock-web.yml').readAsStringSync();
 
       final buildWebBlock =
-          _extractStepBlock(deployWebYml, 'Build Bo-dock Web (fast.bodock.753210.xyz & teach.753210.xyz)');
-      expect(buildWebBlock, contains('working-directory: Bodock/apps/bodock_class'));
+          _extractStepBlock(ciWebYml, 'Build Bo-dock Web (static bundle verification only; zero deploy)');
+      expect(buildWebBlock, contains('working-directory: apps/bodock_class'));
       expect(
         buildWebBlock,
-        contains(r'BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}'),
+        contains(r"BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}"),
       );
       expect(
         buildWebBlock,
@@ -89,16 +89,18 @@ void main() {
       );
 
       final verifyWebBlock = _extractStepBlock(
-        deployWebYml,
-        'Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle',
+        ciWebYml,
+        'Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle (fail-closed on main push)',
       );
-      expect(verifyWebBlock, contains('working-directory: Bodock/apps/bodock_class'));
+      expect(verifyWebBlock, contains('working-directory: apps/bodock_class'));
       expect(
         verifyWebBlock,
-        contains(r'BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}'),
+        contains(r"BODOCK_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.BODOCK_FIREBASE_API_KEY || '' }}"),
       );
       expect(verifyWebBlock, contains('build/web/main.dart.js'));
       expect(verifyWebBlock, contains('grep -Fqf - build/web/main.dart.js'));
+      expect(verifyWebBlock, contains('missing_secret'));
+      expect(verifyWebBlock, isNot(contains('::warning title=API Key Secret Missing')));
       expect(
         verifyWebBlock,
         isNot(contains(r'echo "$BODOCK_FIREBASE_API_KEY"')),
