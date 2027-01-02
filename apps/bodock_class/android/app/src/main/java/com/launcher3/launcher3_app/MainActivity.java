@@ -115,6 +115,11 @@ public class MainActivity extends FlutterActivity {
                         result.success(bridge.openHomeSettings());
                         break;
                     }
+                    case "installApk": {
+                        String filePath = call.argument("filePath");
+                        result.success(bridge.installApk(filePath));
+                        break;
+                    }
                     case "openUrl": {
                         String url = call.argument("url");
                         result.success(bridge.openUrl(url));

@@ -173,7 +173,7 @@ void main() {
       });
       final manager = await _createManagerWithAbStore(tempDir, httpClient: mockClient);
 
-      const mod = BodockModuleManifest(
+      final mod = BodockModuleManifest(
         id: 'com.test.gzipzip',
         name: 'GzipZip',
         version: '1.0.0',
@@ -181,6 +181,7 @@ void main() {
         entry: 'index.html',
         category: 'tools',
         downloadUrl: 'https://example.com/gzipzip.bodock',
+        sha256: BodockModuleCrypto.sha256Hex(zipBytes),
       );
       final installed = await manager.installModule(mod);
       expect(installed.id, 'com.test.gzipzip');

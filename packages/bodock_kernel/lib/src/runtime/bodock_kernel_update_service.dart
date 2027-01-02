@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -550,13 +551,38 @@ class BodockKernelUpdateService {
       client: client,
       installedVersion: installedVersion,
     );
-    if (fromBdo != null) return fromBdo;
+    if (fromBdo != null && normalizeSha256Digest(fromBdo.sha256) != null) {
+      return fromBdo;
+    }
 
-    return _checkGithubLatestRelease(
+    // When version.json returns null (e.g. stale version or unreachable) OR
+    // lacks a valid SHA-256 digest (which downloadAndInstall refuses fail-closed),
+    // also consult GitHub Releases so verified digests and newer releases are used.
+    final fromGithub = await _checkGithubLatestRelease(
       edition: edition,
       client: client,
       installedVersion: installedVersion,
     );
+    if (fromBdo == null) return fromGithub;
+    if (fromGithub == null) return fromBdo;
+
+    final githubHasSha = normalizeSha256Digest(fromGithub.sha256) != null;
+    final bdoIsStrictlyNewer = _isNewer(
+      fromBdo.latestVersion,
+      fromBdo.buildNumber,
+      installedVersion: fromGithub.latestVersion,
+    );
+    if (githubHasSha && !bdoIsStrictlyNewer) {
+      return fromGithub;
+    }
+    if (_isNewer(
+      fromGithub.latestVersion,
+      fromGithub.buildNumber,
+      installedVersion: fromBdo.latestVersion,
+    )) {
+      return fromGithub;
+    }
+    return fromBdo;
   }
 
   /// Returns [raw] as a string-keyed map when it is a JSON object, else `{}`.
@@ -832,6 +858,9 @@ class BodockKernelUpdateService {
   static Future<bool> downloadAndInstall(
     BodockKernelUpdateInfo info, {
     void Function(double progress)? onProgress,
+    @visibleForTesting http.Client? client,
+    @visibleForTesting Directory? tempDirOverride,
+    @visibleForTesting bool forceAndroid = false,
   }) async {
     if (kIsWeb) return false;
     final uri = Uri.tryParse(info.downloadUrl);
@@ -858,6 +887,8 @@ class BodockKernelUpdateService {
         info,
         uri,
         onProgress,
+        client: client,
+        tempDirOverride: tempDirOverride,
         enforceHostAllowlist: true,
         enforceSha256: true,
       );
@@ -878,6 +909,8 @@ class BodockKernelUpdateService {
           info,
           uri,
           onProgress,
+          client: client,
+          tempDirOverride: tempDirOverride,
           enforceHostAllowlist: true,
           enforceSha256: true,
         );
@@ -891,19 +924,32 @@ class BodockKernelUpdateService {
 
     onProgress?.call(1.0);
 
-    final launched = await _launchPlatformInstaller(downloadedFile, info);
-    if (launched && info.publishedAt != null && info.publishedAt!.isNotEmpty) {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_lastPublishedAtPrefKey, info.publishedAt!);
-      } catch (e) {
-        debugPrint(
-          '[BodockKernelUpdateService] Failed to persist installed publishedAt: $e',
-        );
+    final isAndroidTarget = Platform.isAndroid || forceAndroid;
+    final prevForceAndroid = _debugForceAndroid;
+    _debugForceAndroid = forceAndroid;
+    try {
+      final launched = await _launchPlatformInstaller(downloadedFile, info);
+      // On Android, launching the system package installer Activity does NOT mean
+      // installation completed (the user can cancel or the package install can
+      // fail). Never persist `_lastPublishedAtPrefKey` on Android launch so a
+      // cancelled dialog cannot permanently suppress future update checks/retries.
+      if (launched && info.publishedAt != null && info.publishedAt!.isNotEmpty) {
+        if (!isAndroidTarget) {
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_lastPublishedAtPrefKey, info.publishedAt!);
+          } catch (e) {
+            debugPrint(
+              '[BodockKernelUpdateService] Failed to persist installed publishedAt: $e',
+            );
+          }
+        }
       }
-    }
 
-    return launched;
+      return launched;
+    } finally {
+      _debugForceAndroid = prevForceAndroid;
+    }
   }
 
   static int _tmpDownloadSeq = 0;
@@ -1184,10 +1230,35 @@ class BodockKernelUpdateService {
     return 'bodock_update.zip';
   }
 
-  static Future<bool> _launchPlatformInstaller(
+  static const MethodChannel _androidBridgeChannel =
+      MethodChannel('com.launcher3.flutter/bridge');
+
+  static bool _debugForceAndroid = false;
+
+  @visibleForTesting
+  static Future<bool> Function(
     File downloadedFile,
     BodockKernelUpdateInfo info,
-  ) async {
+  )? androidInstallerOverride;
+
+  @visibleForTesting
+  static Future<bool> launchPlatformInstallerForTest(
+    File downloadedFile,
+    BodockKernelUpdateInfo info, {
+    bool forceAndroid = false,
+  }) {
+    return _launchPlatformInstaller(
+      downloadedFile,
+      info,
+      forceAndroid: forceAndroid,
+    );
+  }
+
+  static Future<bool> _launchPlatformInstaller(
+    File downloadedFile,
+    BodockKernelUpdateInfo info, {
+    bool forceAndroid = false,
+  }) async {
     try {
       if (Platform.isWindows) {
         final exePath = Platform.resolvedExecutable;
@@ -1291,20 +1362,28 @@ Start-Process -FilePath \$exePath
         return true;
       }
 
-      if (Platform.isAndroid) {
-        try {
-          await Process.start(
-            'am',
-            ['start', '-a', 'android.intent.action.VIEW', '-d', info.downloadUrl],
-            mode: ProcessStartMode.detached,
-          );
-        } catch (e) {
-          // File is already downloaded in temp dir as fallback.
-          debugPrint(
-            '[BodockKernelUpdateService] Android am start fallback triggered: $e',
-          );
+      if (Platform.isAndroid || forceAndroid || _debugForceAndroid) {
+        if (androidInstallerOverride != null) {
+          return await androidInstallerOverride!(downloadedFile, info);
         }
-        return true;
+        try {
+          final launched = await _androidBridgeChannel.invokeMethod<bool>(
+            'installApk',
+            <String, dynamic>{'filePath': downloadedFile.path},
+          );
+          if (launched == true) {
+            return true;
+          }
+          debugPrint(
+            '[BodockKernelUpdateService] Android native APK installer declined or returned false.',
+          );
+          return false;
+        } catch (e) {
+          debugPrint(
+            '[BodockKernelUpdateService] Android native APK installer failed: $e',
+          );
+          return false;
+        }
       }
 
       await Process.start(

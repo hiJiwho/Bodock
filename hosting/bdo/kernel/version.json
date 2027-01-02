@@ -9,5 +9,12 @@
       "macos": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-macos.zip",
       "android": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-android.apk"
     }
+  },
+  "sha256": {
+    "launcher": {
+      "windows": "c11aebe0d2654ea2665fa09841bdc5829361f3ad614bda53db206d8ecbc2eb8a",
+      "macos": "36c3440787a8213d44ebb435deecda6165e01bdde12c8fb35bbd14da460e3fe5",
+      "android": "1641c5cec9c1f6f0f2763c8ffa658cf56c6b7865164f060bb6a8426b7c348c40"
+    }
   }
 }
