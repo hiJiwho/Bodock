@@ -2193,6 +2193,7 @@ class BodockModuleManager extends ChangeNotifier {
   String _cloudSelectedFolder = 'bst-save';
   final Map<String, List<Map<String, dynamic>>> _cloudDriveFiles = {};
   Timer? _cloudQrPollTimer;
+  Timer? _cloudOtpRotateTimer;
   DateTime? _cloudQrStartedAt;
   bool _isCloudPolling = false;
 
@@ -11094,6 +11095,8 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   void _stopCloudQrPolling() {
     _cloudQrPollTimer?.cancel();
     _cloudQrPollTimer = null;
+    _cloudOtpRotateTimer?.cancel();
+    _cloudOtpRotateTimer = null;
   }
 
   static final RegExp _otpSixDigitRegex = RegExp(r'^\d{6}$');
@@ -11739,7 +11742,39 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
     if (rtdbReady && !_disposed && !_cloudConnected) {
       _startCloudQrPolling(sessionId, challenge);
+    } else if (!rtdbReady && !_disposed && !_cloudConnected) {
+      // BDK-R61-02: when the RTDB PUT fails (e.g. no auth token on a fresh
+      // install) the 1.5 s QR poll timer - the only code path that recomputed
+      // the minute-based Stegano OTP - was never started, so the CloudDock
+      // widget kept showing the creation-time OTP forever. Keep rotating it.
+      _startCloudOtpRotation();
     }
+  }
+
+  /// Recomputes the minute-based Stegano OTP for an offline QR session
+  /// (`rtdbReady == false`) so CloudDock's OTP does not freeze at creation time.
+  void _startCloudOtpRotation() {
+    _cloudOtpRotateTimer?.cancel();
+    var lastMinuteKey = -1;
+    _cloudOtpRotateTimer =
+        Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (_disposed || _cloudConnected || _cloudQrUrl == null) return;
+      if (_cloudQrPollTimer != null && _cloudQrPollTimer!.isActive) return;
+      final now = DateTime.now();
+      final minuteKey = now.year * 100000000 +
+          now.month * 1000000 +
+          now.day * 10000 +
+          now.hour * 100 +
+          now.minute;
+      if (minuteKey == lastMinuteKey) return;
+      lastMinuteKey = minuteKey;
+      final nextOtp = await _computeCurrentSteganoOtp();
+      if (_disposed || _cloudConnected) return;
+      if (nextOtp != _cloudOtp) {
+        _cloudOtp = nextOtp;
+        _safeNotifyListeners();
+      }
+    });
   }
 
   void _startCloudQrPolling(String sessionId, String challenge) {

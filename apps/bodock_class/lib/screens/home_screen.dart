@@ -350,6 +350,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   DateTime get _now => _clockNotifier.value;
   Timer? _clockTimer;
 
+  // BDK-R61-01: `_clockNotifier` previously had no listeners, so the 1-second
+  // timer updated the notifier without rebuilding the dashboard. ClockDock
+  // (and every other time-dependent widget) only refreshed on some unrelated
+  // rebuild and then froze at that timestamp.
+  void _onClockChanged() {
+    if (mounted) setState(() {});
+  }
+
   static bool _shouldUseVerticalBar(Size size) {
     return size.width > size.height && size.width >= 600.0;
   }
@@ -444,6 +452,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _clockNotifier = ValueNotifier<DateTime>(
       widget.fixedClock ?? DateTime.now().toUtc().add(const Duration(hours: 9)),
     );
+    _clockNotifier.addListener(_onClockChanged);
     if (widget.fixedClock == null) {
       _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
@@ -473,6 +482,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     _clockTimer?.cancel();
+    _clockNotifier.removeListener(_onClockChanged);
     _clockNotifier.dispose();
     _pageController.dispose();
     _allAppsController.dispose();
