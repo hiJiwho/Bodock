@@ -159,10 +159,19 @@ assert.ok(ctaBtnMatch[1].includes('gap: 8px;'), 'hosting/clouddock/index.html .c
 assert.ok(ctaBtnMatch[1].includes('justify-content: center;'), 'hosting/clouddock/index.html .cta-btn must include justify-content: center;');
 
 // --- /brand/** CORS headers for fast.bodock.753210.xyz -> bodock.753210.xyz/brand/identity.json ---
-const bodockHosting = firebaseJson.hosting.find((h) => h.target === 'bodock');
-assert.ok(bodockHosting, 'firebase.json must contain bodock target');
+// The landing site (bodock.753210.xyz) is hosted in the `bodock` project as site
+// `bodock-landing-753210` (target name == site id), never in the legacy project.
+const BODOCK_LANDING_TARGET = 'bodock-landing-753210';
+const bodockHosting = firebaseJson.hosting.find((h) => h.target === BODOCK_LANDING_TARGET);
+assert.ok(bodockHosting, `firebase.json must contain ${BODOCK_LANDING_TARGET} target`);
+assert.equal(bodockHosting.public, 'hosting/bodock');
+assert.equal(
+  bodockHosting.rewrites,
+  undefined,
+  `${BODOCK_LANDING_TARGET} target must not declare function rewrites: the functions (bdmCloud, comcigan, cloudAuth) do not exist in the bodock project and Hosting API rejects unresolved function rewrites`,
+);
 const brandHeaderRule = bodockHosting.headers.find((r) => r.source === '/brand/**');
-assert.ok(brandHeaderRule, 'firebase.json bodock target must include /brand/** header rule');
+assert.ok(brandHeaderRule, `firebase.json ${BODOCK_LANDING_TARGET} target must include /brand/** header rule`);
 const brandHeaderMap = Object.fromEntries(brandHeaderRule.headers.map((h) => [h.key, h.value]));
 assert.equal(brandHeaderMap['Access-Control-Allow-Origin'], '*');
 assert.equal(brandHeaderMap['Cache-Control'], 'public, max-age=3600');
@@ -177,8 +186,13 @@ assert.match(bodockHeadersFile, /\/brand\/\*[\s\S]*?Cache-Control:\s*public,\s*m
 const bodockProjectTargets = firebaserc.targets?.bodock?.hosting || {};
 assert.deepEqual(
   Object.keys(bodockProjectTargets).sort(),
-  ['bdmmod', 'bdmsys', 'bodock-by-jiwho', 'install'],
-  '.firebaserc targets.bodock.hosting must keep only bdmsys, bdmmod, bodock-by-jiwho, and install',
+  ['bdmmod', 'bdmsys', 'bodock-by-jiwho', 'bodock-landing-753210', 'install'],
+  '.firebaserc targets.bodock.hosting must keep only bdmsys, bdmmod, bodock-by-jiwho, bodock-landing-753210, and install',
+);
+assert.deepEqual(
+  bodockProjectTargets['bodock-landing-753210'],
+  ['bodock-landing-753210'],
+  '.firebaserc targets.bodock.hosting.bodock-landing-753210 must map to ["bodock-landing-753210"]',
 );
 assert.deepEqual(
   bodockProjectTargets.install,
@@ -197,7 +211,7 @@ assert.ok(
     !stripYamlComments(ciBodockWebYml).includes('firebase-tools'),
   'retired deploy-web.yml and ci-bodock-web.yml must not run live firebase-tools deploys',
 );
-for (const keptTarget of ['bodock', 'bdo', 'codock', 'codock-edit', 'bodock-login', 'bdmsys', 'bdmmod', 'bodock-by-jiwho']) {
+for (const keptTarget of ['bodock-landing-753210', 'bdo', 'codock', 'codock-edit', 'bodock-login', 'bdmsys', 'bdmmod', 'bodock-by-jiwho']) {
   assert.ok(
     firebaseJson.hosting.some((h) => h.target === keptTarget),
     `firebase.json must keep hosting block for '${keptTarget}'`,
@@ -245,7 +259,7 @@ assert.deepEqual(
   '.firebaserc.example must include targets.bodock.hosting.install = ["bodock-install"]',
 );
 
-// Verify existing bodock and bdm hosting targets are unaffected
+// Verify existing landing and bdm hosting targets are unaffected
 assert.equal(bodockHosting.public, 'hosting/bodock');
 const bdmHosting = firebaseJson.hosting.find((h) => h.target === 'bdm');
 assert.ok(bdmHosting, 'firebase.json must contain bdm target');

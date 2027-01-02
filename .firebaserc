@@ -18,6 +18,9 @@
         ],
         "install": [
           "bodock-install"
+        ],
+        "bodock-landing-753210": [
+          "bodock-landing-753210"
         ]
       }
     },
